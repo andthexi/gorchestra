@@ -6,7 +6,7 @@
 
 A Workflow is a continuing identity with runtime configuration. Executable-definition edits create an immutable Workflow Revision; changing runtime settings does not itself create a Revision. No new Project layer is part of this design.
 
-A Workflow Revision contains serializable Node construction data, not live functions, Pipes, Node instances, or Scope. Its imported definitions are pinned to exact immutable returned versions when accepted. A moving selector can select different versions for a later Revision, but must not redirect an already accepted Revision. The full AST shape and construction boundary are in [Nodes AST](../nodes/AST.md).
+A Workflow Revision contains the prepared serializable Node AST, including exact immutable identities for its imported definitions—not live functions, Pipes, constructed Nodes, or Scope. The immutable domain record is accepted/stored separately from AST preparation; it does not itself start execution. Nodes owns the generic AST and preparation rules; see [Nodes AST](../nodes/AST.md).
 
 ## Explicit selection and Run snapshot
 
@@ -16,7 +16,7 @@ The public creation/selection methods, metadata, exact record schemas and identi
 
 ## Preparation, acceptance, and execution are distinct
 
-`prepareRevision` is one shared preparation operation for authored and already-pinned Revisions. It owns one detached `structuredClone` snapshot of caller data from entry through validation, acquisition, construction and result formation. It returns `{ valid: true, value: { revision, node } }`, where `revision` is prepared serializable data and `node` is executable construction. A returned validation failure is `{ valid: false, error: PipeError }`; acquisition/construction exceptions retain their own boundary. It has no authored/accepted mode or separate loader entrypoint. It does not execute code or persist records.
+To prepare a Workflow Revision, the Portfolio boundary passes its serializable Node AST and a Registry to Nodes' shared `prepareNode(ast, registry)` operation. The operation owns one detached `structuredClone` snapshot of caller data from entry through validation, acquisition, construction and result formation. It handles authored selectors and already-pinned exact versions; there is no authored/accepted mode or separate loader entrypoint. Success returns `{ valid: true, value: { ast, node } }`: Portfolio stores the prepared `ast` as the immutable Workflow Revision body, not the constructed live Node. A returned validation failure is `{ valid: false, error: PipeError }`; acquisition/construction exceptions retain their exception boundary. Preparation neither accepts/stores domain records nor executes code.
 
 ## Existing Core remains current
 

@@ -2,11 +2,11 @@
 
 This page records actual open boundaries and agreed deferrals for the future Nodes package. A deferral is not a selected implementation. Do not turn these into inferred APIs or schema rules.
 
-## Nested absence at a checkpoint
+## Nested absence in serialized values
 
-**Status: unresolved and deferred.** Bindings may preserve an accepted absent whole value as an object member or array element until the receiving Pipe processes it. If nested `undefined` survives processing, ordinary JSON persistence loses information: `{ decision: undefined }` reloads as `{}`, and `[undefined, "Draft"]` reloads as `[null, "Draft"]`. That can change program meaning across restart.
+**Status: unresolved and deferred.** Bindings may preserve an accepted absent whole value as an object member or array element until the receiving Pipe processes it. If nested `undefined` survives processing, ordinary JSON serialization loses information: `{ decision: undefined }` reloads as `{}`, and `[undefined, "Draft"]` reloads as `[null, "Draft"]`. That can change program meaning when the serialized value is later restored.
 
-No policy is selected to reject such a value, normalize/strip it, substitute null, or encode it losslessly. Revisit before qualifying durable processed-value checkpoints that may contain nested absence. Coverage should include own object members, array positions, undefined-versus-null, input/return boundaries, crash after input checkpoint but before execute, and restart reads without Pipe/effect replay. Portfolio's [checkpoint deferral](../portfolio/FUTURE.md#nested-undefined-checkpoint) is the canonical place for its durable execution implications.
+No policy is selected to reject such a value, normalize/strip it, substitute null, or encode it losslessly. Revisit before qualifying serialization/restoration of processed values that may contain nested absence. Coverage should include own object members, array positions, undefined-versus-null, input/return boundaries, interruption after input processing but before execute, and restored reads without Pipe/effect replay. A consuming runtime decides whether and how it durably checkpoints these values.
 
 ## Remaining Nodes design/qualification
 
@@ -15,4 +15,4 @@ No policy is selected to reject such a value, normalize/strip it, substitute nul
 - Runtime readonly enforcement for authored/prepared AST data must protect definition state without recursively freezing trusted live Pipes or their compilation caches. Documentation records the trust boundary, not a mechanism or proof.
 - Exact retention/retrievability guarantees of backend immutable module identities need qualification. Cache behavior is a design contract, not a tested Registry.
 - Imported module code is trusted executable behavior, not sandboxed by Scope or frozen tables.
-- Workflow record/storage methods, adapter transactions/locks, worker scheduling, native Input, cancellation and artifact representation are Portfolio/runtime responsibilities or deferrals; they do not belong in Nodes API assumptions.
+- Persistence adapters, transactions/locks, scheduling, native Input, cancellation and artifact representation are host/runtime responsibilities or deferrals, not Nodes API assumptions.

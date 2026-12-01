@@ -1,12 +1,12 @@
 # Node composition
 
-**Design status:** Accepted composition behavior for future `libs/nodes`; not an implemented SDK or persistence contract.
+**Design status:** Accepted composition behavior for future `libs/nodes`; not an implemented SDK. Node runtime contracts are defined here; durable checkpoint and persistence guarantees belong to consuming runtime hosts, not this package.
 
 ## Immutable ordered extension
 
 `.step(id, node, inputFactory)` returns a new Node definition. It does not mutate its source. `id` is a nonblank string preserved exactly; duplicate IDs within one local chain throw `TypeError`. Nested chains have independent identifier scopes. The reusable child Node and synchronous, pure, repeat-safe input factory are both supplied at construction; the factory is not optional.
 
-The supplied child `node` is static at definition construction. Its `inputFactory` runs only when preceding work succeeded and selects raw input for that child from the captured local context `{ initial, steps }`; it does not construct or select the child definition. `initial` exposes processed `{ input, output }`; `steps.get(id)` exposes the detached processed `{ input, output }` summary of a prior successful local step. The factory cannot observe current/future steps or another chain's private results. The returned value is the child's explicit raw input; no parent/prior value is implicitly forwarded when the AST input Binding is omitted. The child owns processing and checkpointing its own input. For AST conversion, the framework resolves the named `type` to a static Node at build time and supplies a factory that evaluates the optional parent-local Binding at runtime; when `input` is omitted, that adapter supplies `undefined`.
+The supplied child `node` is static at definition construction. Its `inputFactory` runs only when preceding work succeeded and selects raw input for that child from the captured local context `{ initial, steps }`; it does not construct or select the child definition. `initial` exposes processed `{ input, output }`; `steps.get(id)` exposes the detached processed `{ input, output }` summary of a prior successful local step. The factory cannot observe current/future steps or another chain's private results. The returned value is the child's explicit raw input; no parent/prior value is implicitly forwarded when the AST input Binding is omitted. The child owns processing its own input. For AST conversion, the framework resolves the named `type` to a static Node at build time and supplies a factory that evaluates the optional parent-local Binding at runtime; when `input` is omitted, that adapter supplies `undefined`. The runtime host may save and reuse processed values; this does not define a Nodes storage contract.
 
 ## Public output and return declaration
 
@@ -32,4 +32,4 @@ Where an initial/child stage has an error Pipe, chain construction combines avai
 
 ## Durable boundaries
 
-The initial stage alone processes the enclosing chain input. Its processed input/output summary is reused; the enclosing framework must not run its input Pipe again. Each appended or nested stage processes its own explicit raw input at its own boundary. Stable stage execution, start/resume invocations, checkpoint admission and no-replay rules are owned by [Portfolio execution](../portfolio/EXECUTION.md), not specified as a Nodes storage API here.
+The initial stage alone processes the enclosing chain input. Its processed input/output summary is reused; the enclosing framework must not run its input Pipe again. Each appended or nested stage processes its own explicit raw input at its own boundary. A runtime host must preserve stable stage identity, invocation/checkpoint rules and no-replay guarantees; those are host/runtime responsibilities, not a Nodes storage API.

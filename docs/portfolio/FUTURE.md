@@ -4,9 +4,7 @@ This page owns unresolved Portfolio/runtime boundaries. Accepted semantic requir
 
 ## Nested undefined checkpoint
 
-**Canonical unresolved issue.** Bindings may assemble a nested absent value and pass it unchanged to a receiving Pipe. If the Pipe preserves that value, ordinary JSON checkpointing is lossy: an own object field with `undefined` can disappear, and an array `undefined` may reload as `null`. A crash/restart can therefore alter the meaning the Pipe accepted.
-
-No solution is selected: do not normalize before the receiving Pipe, strip members, substitute `null`, reject the value, or invent a storage encoding. Revisit before implementing or qualifying durable processed-value checkpoints that may contain nested absence. Test object-member ownership, array position and undefined/null distinction at input and return boundaries, crash after input save before execute, and restart without Pipe/effect replay. Nodes describes the binding side in [its future note](../nodes/FUTURE.md#nested-absence-at-a-checkpoint); this Portfolio section is canonical for persistence/recovery implications.
+**Canonical durable runtime consequence.** Nodes documents the generic loss that occurs if nested `undefined` survives Pipe processing and a value is serialized/restored: an object member can disappear, while an array element can return as `null`. No policy is selected for the durable boundary. Revisit before qualifying processed-value checkpoints with nested absence; do not infer a normalization, rejection, stripping or storage encoding. Test object-member ownership, array positions and undefined/null at input/return boundaries, interruption after the input checkpoint but before execute, and restored reads without Pipe/effect replay. See the [Nodes binding note](../nodes/FUTURE.md#nested-absence-in-serialized-values) for generic value semantics.
 
 ## Adapter and runtime qualification
 

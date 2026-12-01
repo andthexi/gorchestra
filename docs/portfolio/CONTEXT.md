@@ -13,7 +13,7 @@ An author-owned continuing identity with runtime configuration. Executable-defin
 _Avoid_: mutable executable definition, implicit current Revision
 
 **Workflow Revision**:
-An immutable serializable construction definition, including the exact selected imported Node identities and root AST. It is prepared separately from accepting/storing the Revision and does not itself start execution.
+An immutable version of a Workflow's executable definition, whose serializable body is a prepared Node AST with imported definitions pinned to exact returned identities. The constructed Node, Scope and live exports are not stored as the AST. Preparation is separate from accepting/storing the Revision and does not start execution.
 _Avoid_: live executable Node object, Workflow Run
 
 **Workflow Run**:

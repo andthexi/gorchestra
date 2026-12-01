@@ -20,7 +20,7 @@ Dependency declarations live in package manifests; shared overrides in `pnpm-wor
 
 The following documents describe agreed future designs only. Neither package is implemented or available for use; no source package, API, runtime or migration is delivered by these documents.
 
-- [Nodes design](docs/nodes/AST.md) — future reusable Node definitions, composition, Registry/Scope and Revision AST.
+- [Nodes design](docs/nodes/AST.md) — future reusable Node definitions, composition, Registry/Scope and generic Node AST preparation.
 - [Portfolio design](docs/portfolio/WORKFLOWS.md) — future Workflow/Revisions/Runs and durable execution; existing Core remains current.
 
 ## Common commands

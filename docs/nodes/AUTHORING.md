@@ -4,11 +4,11 @@
 
 ## Node definition boundary
 
-A Node definition has required input and output Pipes and a required `execute`; domain `error` and `continuation` Pipes are optional capabilities. Without a continuation Pipe, the Node cannot return `wait` or `callChildren` and does not receive a normal resume. Explicitly supplying `v.eq(null)` is a stateless-continuation Pipe that enables suspension; omitting the Pipe disables it. An error Pipe separately enables domain-error outcomes. The definition members are immutable after construction. Definitions are reusable: keep per-execution input, continuation, child state and progress in invocation/runtime data, not mutable Node fields or shared closure state.
+A Node definition has required input and output Pipes and a required `execute`; domain `error` and `continuation` Pipes are optional capabilities. Without a continuation Pipe, the Node cannot return `wait` or `callChildren` and does not receive a normal resume. Explicitly supplying `v.eq(null)` is a stateless-continuation Pipe that enables suspension; omitting the Pipe disables it. An error Pipe separately enables domain-error outcomes. The definition members are immutable after construction. Definitions are reusable: per-execution input, continuation, child results and progress belong to the runtime host's invocation data, not mutable Node fields or shared closure state.
 
 Execution may complete synchronously or asynchronously. `execute` receives processed input and, on resume when enabled, its processed continuation. It returns an allowed success, domain error, runtime failure, wait, or child-call outcome according to the Node's declared capabilities. `none` and `pending` are child-result lookup states, never Node outcomes. Runtime failure remains distinct from a domain error; domain errors require the Node's error capability, while framework/runtime failure does not.
 
-Each applicable Pipe processes its raw boundary value once before the saved checkpoint becomes authoritative. Processed JSON is detached and reused on resume/result reads without producer-pipe replay. Missing payloads enter their declared Pipe as `undefined`; the Pipe decides acceptance or defaulting. Accepted whole-value absence remains absence, distinct from explicit `null`. Nested `undefined` that survives a Pipe remains a known checkpointing deferral; see [future questions](FUTURE.md#nested-absence-at-a-checkpoint).
+Each applicable Pipe processes its raw boundary value once; a runtime may save the detached processed JSON and reuse it on resume/result reads without producer-pipe replay. Missing payloads enter their declared Pipe as `undefined`; the Pipe decides acceptance or defaulting. Accepted whole-value absence remains absence, distinct from explicit `null`. Nested `undefined` that survives a Pipe remains a known serialization/restoration deferral; see [future questions](FUTURE.md#nested-absence-in-serialized-values).
 
 ## Repeatable definition work versus effects
 
@@ -31,4 +31,4 @@ Successful outcomes expose processed values to later local steps. Factories read
 
 ## Author-facing isolation limits
 
-A saved processed result is not permission to repeat effects. Ownership loss does not establish that physical code stopped; uncertain persistence does not establish that a return was absent or authorize replay. Portfolio owns those durable execution decisions. For run-time child results and resource limits, see [Portfolio execution](../portfolio/EXECUTION.md).
+The saved processed result alone does not authorize effect replay. A runtime host must treat ownership loss and uncertain persistence as insufficient evidence that code stopped or a return was absent; those facts do not authorize replay. The host/runtime contract defines durable execution and child-result/resource-limit policy; these are not Node definition APIs.
