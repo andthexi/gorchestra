@@ -16,6 +16,13 @@ The foundation at `libs/core` provides schema-derived domain records, Portfolio 
 
 Dependency declarations live in package manifests; shared overrides in `pnpm-workspace.yaml` apply across the workspace, including transitive dependencies. Change shared resolutions centrally and refresh the lockfile through pnpm. This is a prerelease with no client migrations applied using the old ledger format; backward conversion is out of scope. Core checks concrete adapter dependencies at admission and uses a fixed storage contract internally.
 
+## Accepted future design documentation
+
+The following documents describe agreed future designs only. Neither package is implemented or available for use; no source package, API, runtime or migration is delivered by these documents.
+
+- [Nodes design](docs/nodes/AST.md) — future reusable Node definitions, composition, Registry/Scope and Revision AST.
+- [Portfolio design](docs/portfolio/WORKFLOWS.md) — future Workflow/Revisions/Runs and durable execution; existing Core remains current.
+
 ## Common commands
 
 Install dependencies from the repository root:

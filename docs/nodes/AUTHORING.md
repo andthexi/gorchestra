@@ -1,0 +1,34 @@
+# Authoring Nodes
+
+**Design status:** The contracts below are accepted for a future `libs/nodes` package, not working SDK usage. Illustrative fragments show agreed syntax only; no complete execute/context signature, TypeScript generic surface, or compiled example is claimed.
+
+## Node definition boundary
+
+A Node definition has required input and output Pipes and a required `execute`; domain `error` and `continuation` Pipes are optional capabilities. Without a continuation Pipe, the Node cannot return `wait` or `callChildren` and does not receive a normal resume. Explicitly supplying `v.eq(null)` is a stateless-continuation Pipe that enables suspension; omitting the Pipe disables it. An error Pipe separately enables domain-error outcomes. The definition members are immutable after construction. Definitions are reusable: keep per-execution input, continuation, child state and progress in invocation/runtime data, not mutable Node fields or shared closure state.
+
+Execution may complete synchronously or asynchronously. `execute` receives processed input and, on resume when enabled, its processed continuation. It returns an allowed success, domain error, runtime failure, wait, or child-call outcome according to the Node's declared capabilities. `none` and `pending` are child-result lookup states, never Node outcomes. Runtime failure remains distinct from a domain error; domain errors require the Node's error capability, while framework/runtime failure does not.
+
+Each applicable Pipe processes its raw boundary value once before the saved checkpoint becomes authoritative. Processed JSON is detached and reused on resume/result reads without producer-pipe replay. Missing payloads enter their declared Pipe as `undefined`; the Pipe decides acceptance or defaulting. Accepted whole-value absence remains absence, distinct from explicit `null`. Nested `undefined` that survives a Pipe remains a known checkpointing deferral; see [future questions](FUTURE.md#nested-absence-at-a-checkpoint).
+
+## Repeatable definition work versus effects
+
+Chain input and return factories are synchronous, pure and repeat-safe. Given the same saved context and pinned code, they return equivalent raw child-input or final raw-return values. The child Node is supplied statically; these factories select neither a Node nor another definition. They do not perform business effects. External/business effects belong in `execute`.
+
+```ts
+DocumentNode.step('review', ReviewNode, ({ initial }) => ({ document: initial.output })).returns(
+	booleanPipe,
+	({ steps }) => steps.get('review').output,
+)
+```
+
+This is an agreed illustrative syntax, not a verified signature or a compile-tested sample. The step supplies a static Node and a required runtime input factory. Factory capture does not itself supply child input: the factory's returned value is the explicit child input. In AST conversion only, an omitted optional `input` Binding is represented by the framework adapter as `undefined`; this does not make the code-authored `.step` factory optional.
+
+## Outcomes and error boundaries
+
+A domain error is processed once by its originating Node's error Pipe. A chain stops on that error and later steps/final return do not run. An error-capable chain propagates the saved processed error unchanged; it must not apply the combined error Pipe a second time. Runtime failures remain failures and are not converted into domain errors. If author code invokes a child directly inside its own `execute`, that author must explicitly translate the child's terminal result into its own Node outcome.
+
+Successful outcomes expose processed values to later local steps. Factories read detached saved summaries; they do not re-run a producer's output Pipe. Input/output/error/continuation processing and outcome/result snapshots isolate author-owned mutable objects from canonical saved values.
+
+## Author-facing isolation limits
+
+A saved processed result is not permission to repeat effects. Ownership loss does not establish that physical code stopped; uncertain persistence does not establish that a return was absent or authorize replay. Portfolio owns those durable execution decisions. For run-time child results and resource limits, see [Portfolio execution](../portfolio/EXECUTION.md).
