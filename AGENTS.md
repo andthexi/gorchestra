@@ -27,7 +27,9 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 
 ### Domain map
 
-- **Core** is reusable Portfolio-level orchestration, implemented in `libs/core` and documented in `docs/core`.
+- **Core** is the current reusable Portfolio-level orchestration package, implemented in `libs/core` and documented in `docs/core`; it remains the sole implemented package until source migration.
+- **Nodes** is the future reusable-definition/composition package targeted at `libs/nodes`, with accepted design docs in `docs/nodes`; it is not implemented.
+- **Portfolio** is the future revamp of Core targeted at `libs/portfolio`, with accepted design docs in `docs/portfolio`; it is not implemented, and `docs/core` continues to describe current Core until source migration.
 - **Consumers** are application layers that consume Core and provide user experience, authentication, authorization, and deployment-specific runtime concerns.
 - No Consumer application or root process entrypoint is currently implemented.
 
