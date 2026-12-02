@@ -5,7 +5,7 @@ This glossary describes the accepted design vocabulary for a future Nodes packag
 ## Language
 
 **Node**:
-A reusable executable definition with required input/output processing and execution behavior, and optional domain-error and continuation capabilities. A Node definition is not a particular execution.
+A reusable executable definition with required input/output processing and authored `run` behavior, and optional domain-error and continuation capabilities. Its public instance method delegates to that authored behavior, not Engine orchestration. A Node definition is not a particular execution.
 _Avoid_: execution record
 
 **Processed value**:

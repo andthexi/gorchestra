@@ -10,7 +10,7 @@ The supplied child `node` is static at definition construction. Its `inputFactor
 
 ## Public output and return declaration
 
-A chain's public result is independent of execution order. Initially it is the processed result of the Node's initial `execute`. Appending `.step` preserves the current public output selection and type; it does not automatically return the last child. `.returns(outputPipe, factory)` explicitly replaces the final value assembly and output contract. The synchronous factory reads `{ initial, steps }`, assembles a raw value, and the supplied output Pipe processes it into the public result.
+A chain's public result is independent of execution order. Initially it is the processed result of the Node instance's initial authored `run`. Appending `.step` preserves the current public output selection and type; it does not automatically return the last child. `.returns(outputPipe, factory)` explicitly replaces the final value assembly and output contract. The synchronous factory reads `{ initial, steps }`, assembles a raw value, and the supplied output Pipe processes it into the public result.
 
 For example, a chain can declare `.returns(booleanPipe, ({ steps }) => steps.get("review").output)` and then append `cleanup`. The finalizer must still wait for `cleanup` to succeed; the earlier return's declared scope does not gain a `cleanup` entry, and a later failure prevents public success.
 

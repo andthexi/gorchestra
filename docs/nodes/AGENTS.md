@@ -14,5 +14,6 @@
 - [Registry](REGISTRY.md) — import resolution and captured scope.
 - [AST](AST.md) — serializable Node construction data and preparation.
 - [Future](FUTURE.md) — unresolved questions and explicit deferrals.
+- `adr/` — individual architectural decisions; read relevant records before changing their boundaries. Do not add an ADR README or decision inventory.
 
 Keep each accepted behavior in its owning focused document. Context is glossary/relationships; Future records only unresolved matters and deferrals. Do not convert proposals into decisions or use these docs as implementation plans.

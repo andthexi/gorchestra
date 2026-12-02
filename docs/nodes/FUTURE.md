@@ -6,7 +6,7 @@ This page records actual open boundaries and agreed deferrals for the future Nod
 
 **Status: unresolved and deferred.** Bindings may preserve an accepted absent whole value as an object member or array element until the receiving Pipe processes it. If nested `undefined` survives processing, ordinary JSON serialization loses information: `{ decision: undefined }` reloads as `{}`, and `[undefined, "Draft"]` reloads as `[null, "Draft"]`. That can change program meaning when the serialized value is later restored.
 
-No policy is selected to reject such a value, normalize/strip it, substitute null, or encode it losslessly. Revisit before qualifying serialization/restoration of processed values that may contain nested absence. Coverage should include own object members, array positions, undefined-versus-null, input/return boundaries, interruption after input processing but before execute, and restored reads without Pipe/effect replay. A consuming runtime decides whether and how it durably checkpoints these values.
+No policy is selected to reject such a value, normalize/strip it, substitute null, or encode it losslessly. Revisit before qualifying serialization/restoration of processed values that may contain nested absence. Coverage should include own object members, array positions, undefined-versus-null, input/return boundaries, interruption after input processing but before authored run, and restored reads without Pipe/effect replay. A consuming runtime decides whether and how it durably checkpoints these values.
 
 ## Remaining Nodes design/qualification
 
