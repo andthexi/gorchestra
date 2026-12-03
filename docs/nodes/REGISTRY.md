@@ -2,6 +2,8 @@
 
 **Design status:** Accepted behavior for a future `libs/nodes`; interface details and runtime qualification remain unimplemented. This document states semantic boundaries, not a backend SDK signature catalog.
 
+Registry provides access to live registered Node definitions for Engine resolution. Engine admission and Node references in child requests or invocation input use serializable identifiers or AST data, not live Node values. Exact identifier syntax, supported admission/request forms and Engine lookup/construction methods remain unresolved; this boundary does not by itself change the acquisition, immutable-version or captured Scope contracts below.
+
 ## Acquisition and exact identity
 
 One acquisition operation snapshots the configured backend list and order. It tries backends sequentially; the first non-null module result wins. A null module continues to the next backend. Once a backend supplies a module, all requested exports come from that module: a missing export does not fall through to another backend or merge export tables. A non-null module with an absent export remains a module-level hit. Operational errors stop acquisition; they are not absence and trigger no automatic retry. For example, if the first backend misses `document-tools`, the next may provide it; if that selected module lacks `Review`, a later backend cannot fill that export.

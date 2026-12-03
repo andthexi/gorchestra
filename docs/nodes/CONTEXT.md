@@ -5,7 +5,7 @@ This glossary describes the accepted design vocabulary for a future Nodes packag
 ## Language
 
 **Node**:
-A reusable executable definition with required input/output processing and authored `run` behavior, and optional domain-error and continuation capabilities. Its public instance method delegates to that authored behavior, not Engine orchestration. A Node definition is not a particular execution.
+A reusable executable definition with required input/output processing and authored `run` behavior, and optional domain-error and continuation capabilities. InvocationHistory interprets its private composition alongside supplied execution records; a Node definition is not a particular execution.
 _Avoid_: execution record
 
 **Processed value**:
@@ -23,6 +23,18 @@ _Avoid_: global execution identifier, implicit data edge
 **Step summary**:
 The processed input and successful public output of an earlier step in the same chain, available by exact local identifier.
 _Avoid_: mutable result map, ancestor or sibling-chain data
+
+**InvocationHistory**:
+A transient compiled view of execution-family records, preserving separate composition state per execution and determining local progression and child-completion joins. Authored execution produces a raw return; outcome processing establishes validated values, and read-only progression calculates which new Invocations are needed from those checkpoints and fresh family evidence. Concurrent local runs share pending execution; runtime ownership remains separate. The instance is not persisted or passed as a child request.
+_Avoid_: shared Node execution state, worker claim, database record
+
+**Composition scope**:
+The path identifying a nested composition's Invocation bundle within one execution. Local initial/step/final stages belong to that scope; parent-child executions created by `callChildren` are a separate relationship.
+_Avoid_: flattened step namespace, child-execution parent, Registry Scope
+
+**Run path**:
+A nonempty path identifying an execution and its ancestry on an Invocation. The first segment is the root execution ID supplied by the caller at admission; each later segment is the exact child ID supplied by its parent. The full path groups that execution's turns; child IDs alone are not globally unique.
+_Avoid_: composition scope, sequence predecessor, separate parent field, last-segment-only identity
 
 **Binding**:
 A serializable instruction for selecting or assembling values from one definition's local processed input and successful steps. It is data selection, not arbitrary code.
@@ -48,7 +60,10 @@ _Avoid_: stored execution record, live Node instance
 
 - Code authors define reusable Nodes; immutable composition adds ordered work without mutating the source definition.
 - A chain's initial execution owns processing its input. Step input factories read saved `{initial, steps}` summaries, and the child Node owns its own input processing.
+- Raw authored returns and processed outcomes are distinct checkpoints; later factories and resumptions consume processed values, not raw return evidence.
+- Nodes calculates new Invocations, including parent resumption, from compiled processed checkpoints and terminal child execution history; the consuming runtime verifies the outcome’s origin and settlement authority and supplies fresh guarded reads and atomic admission, not a separate child-completion supervisor algorithm.
 - Preparing a Node AST resolves imported definitions into a captured Scope; AST bindings remain local to their containing chain.
+- Engine and authored child/input requests identify Nodes through serializable registry identifiers or AST data; live registered definitions remain behind the resolution boundary. Exact supported reference forms are not yet selected.
 - A nested chain is one outer step. Its internal progress is private; its processed input and public output are the outer summary.
 - Preparation constructs reusable Node values; callers choose how and when to execute them and manage persistence or lifecycle around their runtime.
 - These relationships describe accepted design, not implemented or qualified behavior.
