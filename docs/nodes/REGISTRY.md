@@ -2,7 +2,7 @@
 
 **Design status:** Accepted behavior for a future `libs/nodes`; interface details and runtime qualification remain unimplemented. This document states semantic boundaries, not a backend SDK signature catalog.
 
-Registry provides access to live registered Node definitions for Engine resolution. Engine admission and Node references in child requests or invocation input use serializable identifiers or AST data, not live Node values. Exact identifier syntax, supported admission/request forms and Engine lookup/construction methods remain unresolved; this boundary does not by itself change the acquisition, immutable-version or captured Scope contracts below.
+Registry provides access to live registered Node definitions. The [Node AST](AST.md) uses one flat reference/sequence union both for standalone Nodes and named definitions: a reference carries module/export/optional authored version, while a sequence is constructed from its serialized contracts, steps and bindings. There is no competing import-definition format. Engine requests remain serializable rather than containing live Nodes; exact runtime integration, scope restoration and selector-versus-pinned representation remain unresolved. These boundaries do not change the acquisition, immutable-version or captured Scope contracts below.
 
 ## Acquisition and exact identity
 
@@ -24,6 +24,6 @@ The Scope surface is `get`, `has`, and `build`. `has` is nonconstructing and doe
 
 ## Validation and construction order
 
-Node AST preparation validates authored definition shapes and authored cycles before Registry work. It then prepares all definitions and a captured Scope, validates the full AST and every declared import (including unused imports and non-Node exports), checks all step type references before materializing local Nodes, and only then constructs every local definition and the root. Invalid imports block later local construction. Scope construction never executes Nodes or evaluates runtime bindings. Binding-reference availability is runtime `steps.get` work, not an AST construction prepass.
+Node AST preparation validates reference/sequence shapes and authored cycles before Registry work. It then acquires references and prepares a captured Scope for a sequence, validates the full AST and every declared Registry reference (including unused references and non-Node exports), checks all step type references before materializing local sequences, and only then constructs every local sequence and the root. A standalone reference returns its acquired Node without a synthetic sequence wrapper. Invalid references block later local construction. Scope construction never executes Nodes or evaluates runtime bindings. Binding-reference availability is runtime `steps.get` work, not an AST construction prepass.
 
 Validation stages collect ordinary sibling errors through the selected Valleyed all-errors behavior, then stop at the next stage if invalid. Genuine construction/acquisition exceptions retain their own boundaries; Scope does not convert a construction exception to null.

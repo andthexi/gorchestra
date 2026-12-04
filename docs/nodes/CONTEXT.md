@@ -37,11 +37,11 @@ A nonempty path identifying an execution and its ancestry on an Invocation. The 
 _Avoid_: composition scope, sequence predecessor, separate parent field, last-segment-only identity
 
 **Binding**:
-A serializable instruction for selecting or assembling values from one definition's local processed input and successful steps. It is data selection, not arbitrary code.
+An immutable live class instance retaining serializable selection/assembly instructions for one definition's local processed input and successful steps. Static input/step/literal/object/array factories construct Bindings; composition retains them instead of arbitrary input/return functions. Binding evaluation is scoped data selection, not authored execution.
 _Avoid_: expression evaluator, ambient scope lookup
 
 **Definition**:
-A root-named authored Node AST or imported Node declaration available in one Node AST's prepared Scope. Name lookup is distinct from execution-value lookup.
+A root-named Node AST value, either a Registry reference or a self-defined sequence, available in a root sequence's prepared Scope. Name lookup is distinct from execution-value lookup.
 _Avoid_: invocation, global mutable registration
 
 **Registry**:
@@ -53,17 +53,17 @@ A prepared captured name-to-definition view. Local names take precedence over gl
 _Avoid_: parent execution-value scope, live Registry callback
 
 **Node AST**:
-Serializable root construction data containing required input/output schemas and final return binding, optional named definitions, and optional ordered steps. It contains no executable functions or pipes.
+Serializable construction data with two flat variants: a Registry `reference` identifies an existing Node by module/export/version, while a `sequence` declares input/output schemas, a final return binding and optional ordered steps. A root sequence may declare named definitions using the same reference/sequence union. It contains no executable functions or pipes, and execution arguments remain separate.
 _Avoid_: stored execution record, live Node instance
 
 ## Relationships
 
 - Code authors define reusable Nodes; immutable composition adds ordered work without mutating the source definition.
-- A chain's initial execution owns processing its input. Step input factories read saved `{initial, steps}` summaries, and the child Node owns its own input processing.
-- Raw authored returns and processed outcomes are distinct checkpoints; later factories and resumptions consume processed values, not raw return evidence.
+- A chain's initial execution owns processing its input. Step input Bindings select/assemble saved local processed values, and the child Node owns its own input processing.
+- Raw authored returns and processed outcomes are distinct checkpoints; later Bindings and resumptions consume processed values, not raw return evidence.
 - Nodes calculates new Invocations, including parent resumption, from compiled processed checkpoints and terminal child execution history; the consuming runtime verifies the outcome’s origin and settlement authority and supplies fresh guarded reads and atomic admission, not a separate child-completion supervisor algorithm.
-- Preparing a Node AST resolves imported definitions into a captured Scope; AST bindings remain local to their containing chain.
-- Engine and authored child/input requests identify Nodes through serializable registry identifiers or AST data; live registered definitions remain behind the resolution boundary. Exact supported reference forms are not yet selected.
+- Preparing a Node AST acquires Registry references and constructs self-defined sequences. A root sequence's named definitions share its captured Scope; AST bindings remain local to their containing chain.
+- The serializable Node representation is the reference/sequence AST union; registered definitions remain live behind the resolution boundary. Engine integration and restoration of permitted scopes remain separate runtime concerns.
 - A nested chain is one outer step. Its internal progress is private; its processed input and public output are the outer summary.
 - Preparation constructs reusable Node values; callers choose how and when to execute them and manage persistence or lifecycle around their runtime.
 - These relationships describe accepted design, not implemented or qualified behavior.
