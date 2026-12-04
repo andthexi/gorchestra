@@ -24,4 +24,4 @@ Every authoritative Run transition may touch multiple records, so supported adap
 
 Adapter APIs, lock acquisition/release recovery, and clock contract still require qualification. No current adapter or deployment is certified by this design, and no specific broker/pool API is selected.
 
-Claim and owner/heartbeat state are committed before implementation execution. Code and author Pipes run outside short transactions, so a worker never holds the Run lock while calling user code. If required storage or coordination is unreachable, the attempted operation fails rather than introducing local outage backoff, retry scheduling, or speculative ownership.
+Claim and owner/heartbeat state are committed before implementation execution. Code and compiled payload validation/defaulting run outside short transactions, so a worker never holds the Run lock while calling user code. Authoring Pipes supply schemas/types only and are not executed. If required storage or coordination is unreachable, the attempted operation fails rather than introducing local outage backoff, retry scheduling, or speculative ownership.

@@ -9,7 +9,7 @@ A reusable executable definition with required input/output processing and autho
 _Avoid_: execution record
 
 **Processed value**:
-A value accepted and produced by the applicable declared pipe. Later composition reads the saved processed value; it does not re-run its producer's pipe to retrieve it.
+A value established by boundary validation and supported schema defaults. Later composition reads the saved processed value; it does not re-run its producer's validator or authoring Pipe to retrieve it.
 _Avoid_: raw input, revalidated producer output
 
 **Chain**:
@@ -44,8 +44,12 @@ _Avoid_: expression evaluator, ambient scope lookup
 A root-named Node AST value, either a Registry reference or a self-defined sequence, available in a root sequence's prepared Scope. Name lookup is distinct from execution-value lookup.
 _Avoid_: invocation, global mutable registration
 
+**NodeContract**:
+A validation-intended code-authoring Pipe with one JSON type entering and leaving it. Input, output, continuation and error each declare an independent contract; its exported JSON Schema defines runtime validation, not executable transformation behavior.
+_Avoid_: runtime transformer, serialized function, separate schema language
+
 **Registry**:
-A composed ordered set of backends used to acquire imported module/export values and exact identities for Node AST preparation.
+A boundary resolving serializable Node ASTs into live Nodes with retained prepared definitions, using ordered backends for imported module/export values and exact identities. Resolution constructs definitions; it does not execute them.
 _Avoid_: runtime result cache, dynamic fallback at every lookup
 
 **Scope**:
@@ -53,8 +57,12 @@ A prepared captured name-to-definition view. Local names take precedence over gl
 _Avoid_: parent execution-value scope, live Registry callback
 
 **Node AST**:
-Serializable construction data with two flat variants: a Registry `reference` identifies an existing Node by module/export/version, while a `sequence` declares input/output schemas, a final return binding and optional ordered steps. A root sequence may declare named definitions using the same reference/sequence union. It contains no executable functions or pipes, and execution arguments remain separate.
+Serializable construction data with two flat variants: a Registry `reference` identifies an existing Node by module/export/version, while a `sequence` declares an optional input schema, an output schema, a final return binding and optional ordered steps. Sequence contracts are JSON Schema Draft 2020-12, compiled to Ajv validators; omitted input uses an unconstrained contract without skipping preparation. A root sequence may declare named definitions using the same reference/sequence union. It contains no executable functions or validators, and execution arguments remain separate.
 _Avoid_: stored execution record, live Node instance
+
+**Prepared Node AST**:
+The validated, resolved serializable Node definition used for runs, with Registry references pinned to exact immutable identities and used global definitions captured in the root namespace. It is independent of later selector resolution or global mapping changes, but still requires the referenced executable code to be available.
+_Avoid_: unresolved authored definition, executable bundle, live Scope
 
 ## Relationships
 
@@ -62,8 +70,8 @@ _Avoid_: stored execution record, live Node instance
 - A chain's initial execution owns processing its input. Step input Bindings select/assemble saved local processed values, and the child Node owns its own input processing.
 - Raw authored returns and processed outcomes are distinct checkpoints; later Bindings and resumptions consume processed values, not raw return evidence.
 - Nodes calculates new Invocations, including parent resumption, from compiled processed checkpoints and terminal child execution history; the consuming runtime verifies the outcome’s origin and settlement authority and supplies fresh guarded reads and atomic admission, not a separate child-completion supervisor algorithm.
-- Preparing a Node AST acquires Registry references and constructs self-defined sequences. A root sequence's named definitions share its captured Scope; AST bindings remain local to their containing chain.
-- The serializable Node representation is the reference/sequence AST union; registered definitions remain live behind the resolution boundary. Engine integration and restoration of permitted scopes remain separate runtime concerns.
+- Registry resolves a Node AST by acquiring references and constructing self-defined sequences. The returned Node retains its prepared AST for serialization. A root sequence's named definitions share its captured Scope; AST bindings remain local to their containing chain.
+- Each execution retains its prepared definition beside raw input on the first root initial-start Invocation; later work reuses it without a caller-supplied live Node. Node-requiring execution inputs and child-call outputs carry prepared reference/sequence ASTs, not live Nodes or unresolved authored definitions. Registered behavior remains behind the resolution boundary; Engine integration and permitted-scope restoration remain separate runtime concerns.
 - A nested chain is one outer step. Its internal progress is private; its processed input and public output are the outer summary.
 - Preparation constructs reusable Node values; callers choose how and when to execute them and manage persistence or lifecycle around their runtime.
 - These relationships describe accepted design, not implemented or qualified behavior.

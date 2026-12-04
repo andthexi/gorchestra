@@ -25,7 +25,7 @@ A stable initial, nested-entry, exact local step or finalization position within
 _Avoid_: invocation turn, flattened nested-chain step
 
 **Invocation**:
-One eligible start/resume turn for a stable stage execution, with saved input, continuation, outcome and processing progress.
+One eligible start/resume turn for a stable stage execution, with saved outcome and processing progress. The execution's first root initial start retains its prepared Node definition and raw input; subsequent turns recover established input and continuation through lineage.
 _Avoid_: new stage on every resume
 
 **Worker**:
