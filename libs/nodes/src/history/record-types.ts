@@ -1,7 +1,12 @@
-import type { PreparedNodeAST } from './ast'
-import type { Node } from './node'
-import type { StageAddressTypes } from './node-types'
-import type { Failure, ProcessedCallChildrenOutcome } from './types'
+import type { PreparedNodeAST } from '../ast'
+import type { Node, StageAddressTypes, ChildRequest, CallChildrenOutcome, Failure } from '../node'
+
+export type ProcessedCallChildrenOutcome<Continuation = unknown> = Omit<
+	CallChildrenOutcome<Continuation>,
+	'children' | 'continuation'
+> & {
+	children: readonly (ChildRequest & { run: readonly string[] })[]
+} & (undefined extends Continuation ? { continuation?: Continuation } : { continuation: Continuation })
 
 export type Checkpoint<T> = { readonly at: string; readonly outcome: T }
 type PreparationFailure =

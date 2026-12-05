@@ -1,8 +1,8 @@
 import { PipeError, v } from 'valleyed'
 
+import { Registry } from '../registry'
 import type { HistoryContext } from './history'
-import { validateInvocations, validateChildren, validateWait, validateFailure } from './invocation'
-import { Registry } from './registry'
+import { validateInvocations, validateChildren, validateWait, validateFailure } from './records'
 
 const validateContext = v.compile(
 	v.object({

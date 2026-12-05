@@ -1,10 +1,10 @@
 import type { AnySchema } from 'ajv/dist/2020.js'
 
-import type { Binding } from './binding'
-import type { CompiledContract } from './contracts'
-import type { JSONValue } from './json'
+import type { Binding } from '../binding'
+import type { CompiledContract } from '../contracts'
+import type { JSONValue } from '../json'
+import type { NodeOutcome } from './callbacks'
 import type { Node } from './node'
-import type { NodeOutcome } from './types'
 
 export type StageAddressTypes = {
 	continuation: JSONValue

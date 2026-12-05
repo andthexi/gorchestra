@@ -1,11 +1,11 @@
 import type { AnySchema } from 'ajv/dist/2020.js'
 import { v } from 'valleyed'
 
-import { bindingInstruction, type Binding, type LiteralInstruction } from './binding'
-import { compileContract, compileSchema, type CompiledContract, type NodeContract } from './contracts'
-import type { JSONValue } from './json'
+import { bindingInstruction, type Binding, type LiteralInstruction } from '../binding'
+import { compileContract, compileSchema, type CompiledContract, type NodeContract } from '../contracts'
+import type { JSONValue } from '../json'
+import type { NodeDefinition, NodeOutcome, NodeRun } from './callbacks'
 import type { StageTypes, InitialTypes, RetainedDefinition } from './node-types'
-import type { NodeDefinition, NodeOutcome, NodeRun } from './types'
 
 const definitions = new WeakMap<object, RetainedDefinition>()
 const passthroughOutput = compileSchema<JSONValue>({})
@@ -188,7 +188,7 @@ if (import.meta.vitest) {
 	const { it, expect } = import.meta.vitest
 
 	it('retains immutable construction, initial capability, default and explicit finalizers', async () => {
-		const { Binding } = await import('./binding')
+		const { Binding } = await import('../binding')
 		let calls = 0
 		const original = Node.from({
 			input: v.string(),
@@ -236,7 +236,7 @@ if (import.meta.vitest) {
 	})
 
 	it('rejects forged children and Bindings and compiles return contracts immediately', async () => {
-		const { Binding } = await import('./binding')
+		const { Binding } = await import('../binding')
 		const node = Node.from({
 			input: v.string(),
 			output: v.string(),

@@ -3,7 +3,7 @@ import MissingRefError from 'ajv/dist/compile/ref_error.js'
 import addFormats from 'ajv-formats'
 import { v, type Pipe } from 'valleyed'
 
-import type { JSONValue } from './json'
+import type { JSONValue } from '../json'
 import { validateSchemaReferences } from './schema-validation'
 
 export type NodeContract<T extends JSONValue> = Pipe<T, T>

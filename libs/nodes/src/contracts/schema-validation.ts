@@ -4,7 +4,7 @@ import MissingRefError from 'ajv/dist/compile/ref_error.js'
 import { getFullPath, resolveUrl } from 'ajv/dist/compile/resolve.js'
 import { unescapeFragment } from 'ajv/dist/compile/util.js'
 
-import type { JSONValue } from './json'
+import type { JSONValue } from '../json'
 
 type ContractSchema = boolean | { readonly [keyword: string]: JSONValue }
 

@@ -1,6 +1,6 @@
-import type { PreparedNodeAST } from './ast'
-import type { NodeContract } from './contracts'
-import type { JSONValue } from './json'
+import type { PreparedNodeAST } from '../ast'
+import type { NodeContract } from '../contracts'
+import type { JSONValue } from '../json'
 
 export type Failure = {
 	status: 'failure'
@@ -32,13 +32,6 @@ export type CallChildrenOutcome<Continuation = unknown> = {
 	children: readonly ChildRequest[]
 	continuation: Continuation
 }
-export type ProcessedCallChildrenOutcome<Continuation = unknown> = Omit<
-	CallChildrenOutcome<Continuation>,
-	'children' | 'continuation'
-> & {
-	children: readonly (ChildRequest & { run: readonly string[] })[]
-} & (undefined extends Continuation ? { continuation?: Continuation } : { continuation: Continuation })
-
 export type StartInvocation<Input extends JSONValue> = { type: 'start'; input: Input }
 export type ResumeInvocation<Input extends JSONValue, Continuation extends JSONValue> = {
 	type: 'resume'

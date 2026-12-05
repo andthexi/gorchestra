@@ -1,4 +1,4 @@
-import { copyJSON, type JSONValue, type MutableJSON, type JsonValue } from './json'
+import { copyJSON, type JSONValue, type MutableJSON, type JsonValue } from '../json'
 
 export type LiteralInstruction<T = JSONValue> = { readonly bind: 'literal'; readonly value: T }
 const literalValues = new WeakMap<object, LiteralInstruction>()
@@ -43,7 +43,7 @@ if (import.meta.vitest) {
 	const { it, expect } = import.meta.vitest
 
 	it('reconstructs and evaluates detached literals without default contamination', async () => {
-		const { compileSchema } = await import('./contracts')
+		const { compileSchema } = await import('../contracts')
 		const ast: { bind: 'literal'; value: JSONValue } = { bind: 'literal', value: { nested: { bind: 'input' } } }
 		const binding = bindingFromAST(ast)
 		ast.value = { changed: true }

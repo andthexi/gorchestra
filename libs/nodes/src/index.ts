@@ -1,7 +1,5 @@
-import { Node } from './node'
-
 export { Binding } from './binding'
-export { Node }
+export { Node } from './node'
 export { Registry } from './registry'
 export { InvocationHistory } from './history'
 export type {
@@ -11,8 +9,9 @@ export type {
 	PreparationOutcome,
 	RawOutcome,
 	ProcessedOutcome,
-} from './invocation'
-export type { HistoryContext } from './history'
+	HistoryContext,
+	ProcessedCallChildrenOutcome,
+} from './history'
 export type { NodeAST, PreparedNodeAST, ReferenceNodeAST, PreparedReferenceNodeAST } from './ast'
 export type { BackendLoadRequest, BackendLoadResult, RegistryBackend, ResolutionError, ResolveResult } from './registry'
 export type { JSONValue } from './json'
@@ -21,9 +20,8 @@ export type {
 	ChildResult,
 	ChildRequest,
 	CallChildrenOutcome,
-	ProcessedCallChildrenOutcome,
 	Failure,
 	Invocation,
 	NodeOutcome,
 	RunContext,
-} from './types'
+} from './node'

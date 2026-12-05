@@ -55,7 +55,7 @@ it('executes the exact README checkpoint example with typed cumulative records a
 		"import { v } from 'valleyed'\nimport { InvocationHistory, Node, Registry, type InvocationRecord } from '@gorchestra/nodes'\n\n" +
 		body.trimEnd() +
 		'\n\nawait checkpointExample()'
-	const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+	const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
 	const executionSection = readme.slice(readme.indexOf('## Invocation execution'))
 	const documented = executionSection.slice(
 		executionSection.indexOf('```ts\n') + 6,

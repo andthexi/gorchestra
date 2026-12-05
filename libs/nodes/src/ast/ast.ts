@@ -1,7 +1,7 @@
 import { PipeError, v, type Pipe, type PipeInput } from 'valleyed'
 
-import type { LiteralInstruction } from './binding'
-import type { JSONValue } from './json'
+import type { LiteralInstruction } from '../binding'
+import type { JSONValue } from '../json'
 
 export type ReferenceNodeAST = {
 	type: 'reference'
