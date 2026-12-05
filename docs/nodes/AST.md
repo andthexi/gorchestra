@@ -1,35 +1,43 @@
 # Node AST and bindings
 
-**Design status:** Accepted serialized-construction behavior for the future Nodes package; exact runtime schemas and implementation are not delivered. A Node AST is serializable construction data, not executable code. A caller may retain the prepared AST and manage its own records and runtime lifecycle.
+**Status:** Reference/sequence preparation and literal Binding runtime/typing are implemented in `libs/nodes`. The broader Binding design below remains future #89. A Node AST is serializable construction data, not executable code. A caller may retain the prepared AST and manage its own records and runtime lifecycle.
 
 ## Shape and preparation boundary
 
 A Node AST is a flat discriminated union with `type: "reference"` or `type: "sequence"`. The same union describes a standalone Node and every named value in `definitions`; there is no separate `def` discriminator or import-definition representation.
 
-- A `reference` selects a registered Node using `module`, `export`, and optional authored `version`. Registry supplies its existing behavior, contracts and optional capabilities; these are not duplicated in the AST. In the validated prepared form, `version` is required and identifies the exact returned immutable version, not an unresolved selector. Selector interpretation and exact-identity acquisition follow [Registry and Scope](REGISTRY.md).
+- A `reference` selects a registered Node using `module` and `export`, with mutually exclusive optional `selector` or `version` fields. `selector` is a backend-interpreted moving request; `version` always identifies exact immutable code, regardless of its spelling. Omitting both requests the backend's default; supplying both is invalid. Registry supplies behavior, contracts and optional capabilities without duplicating them in the AST. In the prepared form, `version` is required and `selector` is absent. Selector interpretation and exact-identity acquisition follow [Registry and Scope](REGISTRY.md).
 - A `sequence` constructs a Node with optional `input` and required `output` JSON Schemas and required `returns` Binding. `steps` is optional; omission means no authored steps. Locally authored sequences compose other Nodes; they do not embed executable callbacks or validators.
 
-`definitions` is optional and belongs only to a root sequence; omission is an empty local definition set while shared globals remain available. Each value is a reference or a sequence, with no additional definition wrapper. Nested sequences cannot declare another definitions map. Definition names are exact nonblank strings. References through step names may name a later root definition; authored definition cycles fail before Registry acquisition. Both local forms override same-named globals. A Registry reference identifies a module/export, not a name in this definitions map; a step's `type` selects a scoped definition name.
+`definitions` is optional and belongs only to a root sequence; omission is an empty definition set. There are no ambient globals, built-in global modules or implicit imports in this delivery. Every step's `type` must name an explicitly declared root definition. Each value is a reference or a sequence, with no additional definition wrapper. Nested sequences cannot declare another definitions map. Definition names are exact nonblank strings. References through step names may name a later root definition; authored definition cycles fail before Registry acquisition. A Registry reference identifies a module/export, not a name in this definitions map.
 
 Execution input remains separate from the reusable Node AST. A sequence's `input` field is its JSON Schema, not the argument value for an execution.
 
 ### Complete prepared form
 
-Successful preparation produces the complete serializable definition used for runs. It pins every retained Registry reference and captures used global definitions in the root sequence's `definitions` under their existing scoped names. This includes globals used by retained local sequences; local declarations still override globals, and nested sequences continue to share the root definition namespace. Unrelated globals are not copied merely because they are available. Preparation must establish the serializable definitions and exact identities needed for that captured form before reporting success; live Nodes, callbacks, Scope objects and compiled validators are not saved in it.
+Successful preparation produces the complete serializable definition used for runs. It pins every declared Registry reference in the root sequence's `definitions`, including references used by retained local sequences. Nested sequences share that explicit root namespace. Preparation must establish all declared definitions and exact identities before reporting success; live Nodes, callbacks, Scope objects and compiled validators are not saved in it.
 
-For example, an authored sequence may use the current global `Review` without declaring it locally:
+For example, an authored sequence explicitly declares `Review`:
 
 ```ts
 {
   type: "sequence",
   input: { type: "string" },
-  output: { type: "boolean" },
-  steps: [{ id: "review", type: "Review", input: { bind: "input" } }],
-  returns: { bind: "step", step: "review", channel: "output" },
+  output: { type: "string" },
+  definitions: {
+    Review: {
+      type: "reference",
+      module: "review-tools",
+      export: "Review",
+      selector: "stable",
+    },
+  },
+  steps: [{ id: "review", type: "Review", input: { bind: "literal", value: "Draft" } }],
+  returns: { bind: "literal", value: "Done" },
 }
 ```
 
-If that global resolves to `review-tools`' `Review` at exact version `release-7`, the saved prepared form includes:
+If that reference resolves at exact version `release-7`, the saved prepared form includes:
 
 ```ts
 definitions: {
@@ -42,11 +50,11 @@ definitions: {
 }
 ```
 
-The sequence's steps and Bindings remain unchanged. A restart reconstructs from this saved prepared form and requires the exact `release-7` identity, regardless of the current global `Review` mapping or a selector's later resolution. A missing exact module/export fails restoration rather than selecting a replacement. This is a complete definition snapshot, not executable-code bundling or a guarantee that a backend retains its code. Preparation remains the shared operation for authored and prepared input; it does not introduce a separate loader or authored/accepted mode. Concrete public types for the authored and prepared forms remain implementation work.
+The sequence's steps and literal Bindings remain unchanged. A restart requires the saved exact `release-7` identity regardless of a selector's later resolution. Removing the `Review` declaration makes the sequence invalid; no ambient name or module is substituted. Missing exact code fails restoration. This is a complete definition snapshot, not executable-code bundling or a backend-retention guarantee. Preparation remains one shared operation for authored and prepared input without a loader mode. Source owns the implemented authored/prepared public types.
 
 ### Prepared ASTs at execution boundaries
 
-Execution inputs that require a Node carry its prepared AST, not a live Node, an unresolved authored AST or a bare definition name. The same rule applies to `callChildren` output requests: each request's `node` is a prepared reference or sequence obtained from successful Registry resolution through `node.toAST()`. Every retained reference has its exact version and every required definition is captured. The raw return, processed child request and admission instruction preserve that prepared Node value; processing does not resolve selectors or fill missing definitions. This rule concerns Node-valued fields, not an extra scan of arbitrary JSON payloads.
+Execution inputs that require a Node carry its prepared AST, not a live Node, an unresolved authored AST or a bare definition name. The same rule applies to `callChildren` output requests: each request's `node` is a prepared reference or sequence obtained as `result.ast` from successful Registry resolution. Every retained reference has its exact version and every required definition is captured. The raw return, processed child request and admission instruction preserve that prepared Node value; processing does not resolve selectors or fill missing definitions. This rule concerns Node-valued fields, not an extra scan of arbitrary JSON payloads.
 
 For example, a prepared child reference can be passed in a Node-requiring input and then selected by authored behavior for a child request:
 
@@ -62,7 +70,7 @@ For example, a prepared child reference can be passed in a Node-requiring input 
 }
 ```
 
-This is illustrative design syntax assuming the corresponding input and null continuation contracts. `preparedReviewAST` may be `{ type: "reference", module: "review-tools", export: "Review", version: "release-7" }`; an unresolved `"stable"` selector is not accepted as that runtime Node value. `process()` checks the child-request contract but does not call Registry; `next()` reads established values and performs no validation or resolution. The Engine reconstructs the live child from the saved prepared AST within its permitted scope. Concrete prepared-AST types, validation and Engine integration remain implementation/qualification work; preparation does not itself authorize an otherwise out-of-scope Node. Code-authored `.step()` still accepts a live Node at definition construction, not at these execution-payload boundaries.
+This is illustrative design syntax assuming the corresponding input and null continuation contracts. `preparedReviewAST` may be `{ type: "reference", module: "review-tools", export: "Review", version: "release-7" }`; an unresolved `"stable"` selector is not accepted as that runtime Node value. `process()` checks the child-request contract but does not call Registry; `next()` reads established values and performs no validation or resolution. Asynchronous history compilation reconstructs the live child from its saved initial prepared AST through the host context Registry; the Engine remains responsible for permitted scope. Prepared-AST types and validation are implemented; Engine integration remains unimplemented; preparation does not itself authorize an otherwise out-of-scope Node. Code-authored `.step()` still accepts a live Node at definition construction, not at these execution-payload boundaries.
 
 ### Sequence schema validation
 
@@ -74,7 +82,7 @@ Configure `allErrors: true` to collect all validation errors reported by Ajv for
 
 Register format validators through `ajv-formats` and keep `validateFormats: true`. Supported formats such as email, UUID and date-time impose runtime value constraints; an unknown format fails strict schema compilation rather than being ignored. For example, `{ type: "string", format: "date-time" }` accepts `"2026-12-04T10:00:00Z"` and rejects `"tomorrow"`. Workflow definitions cannot supply executable format callbacks or override registered format behavior. Format implementations require suitability and security qualification for untrusted input; installing the plugin alone does not establish that qualification. The plugin's additional non-standard comparison keywords are not selected by this format-validation decision. See [Ajv format validation](https://ajv.js.org/guide/formats.html) and [ajv-formats](https://github.com/ajv-validator/ajv-formats).
 
-Each contract schema is self-contained: `$ref` targets must resolve within that individual input/output contract, including definitions embedded in its `$defs`. Local recursive schemas are allowed; missing targets or external schema dependencies fail construction. Do not fetch referenced schemas over the network, read files, consult Registry or resolve against schemas previously compiled for another contract. Include reusable schema data inside the contract instead. Schema `$defs` names schema values; Node AST `definitions` names reusable Nodes, and neither namespace supplies the other. A schema `$id` is an identifier, not permission to retrieve a document. See [Ajv reference resolution](https://ajv.js.org/guide/combining-schemas.html#reference-resolution).
+Each contract schema is self-contained: references target actual schema locations within that individual input/output contract, including the root, `$defs`, `properties`, and other supported schema-bearing keywords. Annotation/default data and schema containers are not eligible targets: `#/$defs/Reviewer` is eligible, while `#/examples/0`, `#/properties/reviewer/default`, and `#/$defs` fail before native acquisition. Eligible targets retain native URI/JSON-pointer semantics, anchors, embedded resource IDs and local recursion; `$schema` declares the dialect rather than an executable dependency. See the [reference-target decision](adr/2026-12-05-1932-contract-schema-reference-targets.md). Local recursive schemas are allowed; missing targets or external schema dependencies fail construction. Do not fetch referenced schemas over the network, read files, consult Registry or resolve against schemas previously compiled for another contract. Include reusable schema data inside the contract instead. Schema `$defs` names schema values; Node AST `definitions` names reusable Nodes, and neither namespace supplies the other. A schema `$id` is an identifier, not permission to retrieve a document. See [Ajv reference resolution](https://ajv.js.org/guide/combining-schemas.html#reference-resolution).
 
 For example, an input schema can reuse a local email contract:
 
@@ -105,7 +113,7 @@ Ajv defaults do not replace an absent whole root value or invent an absent paren
 
 An omitted sequence `input` uses `{}` as its effective input schema. Preparation still runs and establishes its normal checkpoint; omission does not skip preparation or bypass the existing lifecycle. The unconstrained compiled validator accepts the supplied input unchanged, including whole-value absence. A supplied `input` must be a valid, compilable schema: for example, `{ type: "string" }` rejects `undefined`, while `{}` accepts it. Valid boolean schemas are not omissions: `true` accepts every value and `false` rejects every value. Do not use truthiness to choose the default. The effective default does not require inserting an `input` property into the authored AST.
 
-The schema is retained as serializable construction data; compiled validation functions are live derived values and are not serialized. Schema compilation does not evaluate Bindings or execute authored Nodes. Final output validation uses the compiled output contract only at finalization, not on the initial passthrough value. Code authors supply typed NodeContracts whose schemas are exported at consumption; see [typed contract authoring](AUTHORING.md#typed-contract-authoring-and-runtime-validation). Complete public generic declarations and exporter integration remain unimplemented.
+The schema is retained as serializable construction data; compiled validation functions are live derived values and are not serialized. Schema compilation does not evaluate Bindings or execute authored Nodes. Final output validation uses the compiled output contract only at finalization, not on the initial passthrough value. Code authors supply typed NodeContracts whose schemas are exported at consumption; see [typed contract authoring](AUTHORING.md#typed-contract-authoring-and-runtime-validation). The literal-only public types and Valleyed exporter integration are implemented; source owns exact declarations.
 
 For example, this sequence prepares without imposing an input constraint and returns a validated boolean literal:
 
@@ -165,20 +173,20 @@ These are design examples, not executed SDK usage. The root passes input explici
 
 Every step is flat: `{ id, type, input? }`. `type` names a definition in the completed Scope; optional `input` is a Binding evaluated in the parent chain. Omission means no Binding and no implicit parent-input forwarding. Step order is array order, not a graph inferred from bindings. Duplicate local step IDs fail full validation, and `.step` independently throws on duplicate direct construction.
 
-`registry.resolve(ast)` takes one detached `structuredClone` snapshot of the caller's serializable AST at entry, then uses that snapshot through all validation, acquisition, construction and result formation. One operation handles authored selectors and already-pinned exact versions; there is no authored/accepted mode, separate loader entrypoint, or implicit persistence or execution. Success yields `{ status: "success", node }`, with a live Node retaining its complete prepared AST, available through `node.toAST()`, not an `{ ast, node }` payload. Invalid AST data, unresolved definitions, schema compilation failures and acquisition/construction exceptions yield `{ status: "failure", error }`, not a thrown error or rejected Promise. The ResolutionError payload remains open. Registry owns this boundary rather than a separate `prepareNode` function; see [AST resolution and retained prepared form](REGISTRY.md#ast-resolution-and-retained-prepared-form).
+`registry.resolve(ast)` takes one detached `structuredClone` snapshot of the caller's serializable AST at entry, then uses that snapshot through all validation, acquisition, construction and result formation. One operation handles authored selectors and already-pinned exact versions; there is no authored/accepted mode, separate loader entrypoint, or implicit persistence or execution. Success yields `{ status: "success", node, ast }`, pairing the executable Node with its detached complete prepared AST. Nodes have no `toAST()` method or resolution-specific identity requirement. Invalid AST data, unresolved definitions, schema compilation failures and acquisition/construction exceptions yield `{ status: "failure", error }`, not a thrown error or rejected Promise. ResolutionError is `{ code: "validation", pipeError: PipeError } | { code: "resolution", message: string }`, retaining native Valleyed paths/messages for validation without a separate Registry path format. Invalid AST/schema and unavailable or non-Node definitions/exports are validation; backend failures, exact-version mismatches and unexpected acquisition/construction exceptions are resolution. Forward explicit backend error strings unchanged, with the host backend responsible for safe public messages; unexpected acquisition/construction exceptions use `Node resolution failed` without raw exception details. Registry owns this boundary rather than a separate `prepareNode` function; see [AST resolution and retained prepared form](REGISTRY.md#ast-resolution-and-retained-prepared-form).
 
 The preparation stages are:
 
 1. Validate definition shape and authored-reference cycles before Registry access.
-2. Resolve/acquire Registry references and create the captured Scope for a sequence; exact returned versions replace selectors in the prepared AST, and used globals are captured as root definitions. A standalone reference acquires its selected export without inventing a sequence wrapper.
+2. Resolve/acquire explicitly declared Registry references and create the captured Scope for a sequence; exact returned versions replace selectors in the prepared AST. A standalone reference acquires its selected export without inventing a sequence wrapper.
 3. Validate the full AST, compile every sequence's effective JSON Schema contracts with Ajv2020, validate every declared Registry reference including unused ones and `instanceof Node`, and check all scoped step/type references. An available non-Node export is rejected here, not hidden as missing or filled from another backend. Schema compilation failures prevent later construction.
-4. Construct every authored local sequence and the root using its established validators, or provide the acquired Node behavior for a root reference. The returned Node retains the complete prepared AST for `toAST()`. Construction does not execute any Node, process child input or evaluate runtime Bindings.
+4. Construct every authored local sequence and the root using its established validators, or provide the acquired Node behavior for a root reference. Return the executable Node together with the complete prepared AST as the success result's `node` and `ast` fields. Construction does not execute any Node, process child input or evaluate runtime Bindings.
 
 Invalid data stops later stages. Scope details and Registry precedence/cache are in [Registry and Scope](REGISTRY.md).
 
 An initial sequence passthrough lets the effective input and final output schemas differ: a sequence may accept a string, run a boolean-producing step, then validate a boolean return. The compiled final output validator applies only at return, never to the initial string. With no steps, the required explicit `returns` Binding may select processed input, a literal, or another valid assembly; binding input is one example, not a restriction.
 
-Each stage is also fail-closed: missing modules/exports or a non-Node imported export prevent preparation; registry operational failures stop preparation rather than becoming authored validation or triggering automatic retries. Local declarations override globals, while a missing explicit local override never falls through to the global implementation.
+Each stage is also fail-closed: missing modules/exports or a non-Node imported export prevent preparation; registry operational failures stop preparation rather than becoming authored validation or triggering automatic retries. Every step name requires an explicit root definition; missing or invalid definitions have no ambient fallback.
 
 Every AST record is validated against its defined known keys before an object Pipe can strip fields. Unknown fields, including obsolete step fields such as `args`, are rejected with path-aware validation rather than silently discarded. This strict-key rule applies to AST records only; literal payloads and embedded JSON Schema data remain opaque to Binding/AST-key validation.
 
@@ -187,6 +195,8 @@ Every AST record is validated against its defined known keys before an object Pi
 Binding AST uses `bind`: `input`, `step`, `literal`, `object`, or `array`.
 
 ### Live Binding class
+
+Only `Binding.literal(value)` is implemented. The other factories, path selection and composite examples in this section describe accepted future #89 behavior; their AST variants reject today.
 
 `Binding` is an immutable class. Its static methods `Binding.input`, `Binding.step`, `Binding.literal`, `Binding.object` and `Binding.array` each create a new Binding instance. Object fields and array items contain other Binding instances; literal containers remain ordinary JSON data. Construction records selection/assembly instructions without evaluating execution values.
 
@@ -227,7 +237,38 @@ Binding.step('reviews', 'output', [-1, 'approved'])
 // { bind: 'step', step: 'reviews', channel: 'output', path: [-1, 'approved'] }
 ```
 
-Preserve precise selected-value types, legal prior-step identifiers, path-selected types and receiving-contract compatibility when implementing the class; do not replace those constraints with caller-asserted arbitrary generics. The Binding class, variants, factory argument forms and existing traversal semantics are settled. Concrete generic declarations and conversion/evaluation method names remain work without reopening that behavior.
+Preserve precise selected-value types, legal prior-step identifiers, path-selected types and receiving-contract compatibility when implementing the class; do not replace those constraints with caller-asserted arbitrary generics. The Binding class, variants, factory argument forms and existing traversal semantics are settled. Literal typing, reconstruction and evaluation are implemented. Full selection/composite generic declarations remain #89 work without reopening accepted behavior.
+
+### Generic resolution boundary
+
+A Binding's generic describes its retained instruction, not a caller-asserted result type. Static constructors preserve literal step IDs, channels, paths and composite descriptions. The consuming `.step()` or `.returns()` supplies the owning composition's input type and declaration-visible prior-step map to resolve the selected/assembled value type and check receiving-contract compatibility. Object/array Bindings resolve their members recursively; they carry no stored execution context. `Binding<Description>` and `BindingValue<Description, Input, Steps>` illustrate this type-level separation, not finalized exported declarations or implemented APIs.
+
+`Binding.literal(value)` infers a value type constrained by Nodes' recursive `JSONValue`, preserving primitive and nested literal precision and array tuple positions without `as const`. For example, `Binding.literal('Draft')` retains value type `"Draft"`, not string, and `Binding.literal({ document: 'Draft', flags: [true, false] })` retains the document literal and both flag positions. An already-widened argument retains its supplied type; for `text: string`, `Binding.literal(text)` retains string. The argument itself supplies this type without a composition input or step map; consumption checks that value type against the receiving contract without widening the contract. Reject typed non-JSON values, including nested undefined, functions and bigint; the constraint is not proof that arbitrary runtime values serialize faithfully, and adds no independent encoding/scan gate. String patterns and other schema refinements still require runtime validation. The literal remains opaque JSON, not recursively interpreted Binding instructions. Literal generic declarations are implemented; full selection/composite Binding qualification belongs to [sub-issue #89](https://github.com/andthexi/gorchestra/issues/89).
+
+Accept readonly JSON-compatible literal containers, including readonly tuples. For receiving-contract compatibility, recursively remove readonly container modifiers while preserving literals, tuple positions and existing optional properties. This describes detached runtime values, not permission to mutate caller-owned data or the retained Binding definition. For example, `Binding.literal({ document: 'Draft', flags: [true, false] } as const)` can satisfy `{ document: string; flags: boolean[] }` without widening the document literal or losing flag positions. The exact recursive JSON constraint and type-level mechanics must support both mutable and readonly inputs; their implementation remains unqualified, not a reason to fall back to a broad JSON type.
+
+A path through a union must be legal for every variant at every traversal segment; selecting a field available in only some variants is a type error, not an inferred successful-variant-only value. For example:
+
+```ts
+type ReviewOutput = { status: 'approved'; ticket: string } | { status: 'rejected'; reason: string }
+
+Binding.step('review', 'output', ['status'])
+Binding.step('review', 'output', ['ticket'])
+```
+
+When consumed in a composition whose review output is `ReviewOutput`, the first selection resolves to `"approved" | "rejected"`; the second is rejected because the rejected variant has no ticket. Selecting the whole output remains valid; an authored Node can narrow the discriminator and handle both cases. These are design examples, not compiler-tested declarations; runtime traversal checks are still required.
+
+Object path segments must select required properties in every variant. Reject paths selecting or traversing an optional property: an accepted value may omit it, and missing-path traversal fails rather than returning `undefined`. Selecting the whole object remains legal, preserving its optional fields for receiving-contract compatibility. A schema default does not establish a stronger property-presence type than the authoring contract's inferred `T`.
+
+For example, `Binding.step('review', 'output', ['ticket'])` is rejected when the output type is `{ approved: boolean; ticket?: string }`. With `{ approved: boolean; ticket: string | null }`, the same selection is valid and resolves to `string | null`; a receiving contract must accept both. Further traversal through that nullable value is invalid on the null variant.
+
+For fixed required tuples, literal integer indices resolve the exact element type and known out-of-range indices are rejected. Negative indices count from the end under the same rule. For ordinary arrays, integer indices resolve the element type; runtime bounds checks remain authoritative because the type does not establish length. Missing elements cause traversal failure, not a successful `undefined` value. For an input `[string, boolean]`, `Binding.input([0])` resolves to string, `Binding.input([-1])` to boolean and `Binding.input([2])` is rejected at consumption. For `{ approved: boolean }[]`, `Binding.input([-1, 'approved'])` resolves to boolean but fails at runtime for an empty array. Optional/rest tuples still need design/qualification.
+
+`Binding.array()` preserves an inline list's tuple shape without requiring `as const`, resolving each position independently. For example, `Binding.array([Binding.input(['document']), Binding.step('review', 'output', ['approved'])])` resolves to `[string, boolean]` when document is string and approved is boolean, not `(string | boolean)[]`. The result can satisfy a matching tuple contract or a compatible ordinary array contract. An already-widened Binding array retains array inference; do not invent positions or length lost from its supplied type. `Binding.object()` preserves exact supplied field names and resolves each member independently. These inference requirements do not change runtime selection/assembly or finalize generic declarations.
+
+Typed composition requires a known path tuple, preserving its length and traversal order. Inline paths retain that shape without `as const`; an already-widened `string[]` or `(string | number)[]` path is rejected at consumption, not inferred as `any` or typed from the receiving contract. For example, `Binding.input(['document', 'title'])` retains its path, while `const path = ['document', 'title']; Binding.input(path)` loses that tuple information. Declaring the variable with `as const` preserves it for precise checking. Serialized AST paths still use runtime validation; this is a code-authored inference constraint.
+
+Individual path segments may be finite unions of string literals or integer literals, provided every alternative is legal against every source variant and the remaining path. Resolve to the union of all possible selected value types; receiving-contract compatibility must hold for that entire union. For `{ title: string; approved: boolean }` and `key: 'title' | 'approved'`, `Binding.input([key])` resolves to `string | boolean`. Including `'missing'` rejects the selection. Broad `string`/`number` segments are rejected even in known-length path tuples; numeric literals must be integers, and negative indices retain their established meaning. No incompatible alternative may disappear during type resolution.
 
 For a Review Node accepting `{ document: string }` and returning boolean, a chain can explicitly select its original processed string input:
 

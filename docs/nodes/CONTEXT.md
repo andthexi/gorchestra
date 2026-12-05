@@ -1,6 +1,6 @@
 # Nodes context
 
-This glossary describes the accepted design vocabulary for a future Nodes package at `libs/nodes`; it is not evidence of an implemented package.
+This glossary defines Nodes vocabulary and relationships, independent of consuming-domain storage or worker APIs.
 
 ## Language
 
@@ -37,7 +37,7 @@ A nonempty path identifying an execution and its ancestry on an Invocation. The 
 _Avoid_: composition scope, sequence predecessor, separate parent field, last-segment-only identity
 
 **Binding**:
-An immutable live class instance retaining serializable selection/assembly instructions for one definition's local processed input and successful steps. Static input/step/literal/object/array factories construct Bindings; composition retains them instead of arbitrary input/return functions. Binding evaluation is scoped data selection, not authored execution.
+An immutable live class instance retaining serializable selection/assembly instructions for one definition's local processed input and successful steps. Composition retains Bindings instead of arbitrary input/return functions; literals contain definition-owned data, while the broader design includes scoped selection and assembly. Binding evaluation is scoped data selection, not authored execution.
 _Avoid_: expression evaluator, ambient scope lookup
 
 **Definition**:
@@ -49,11 +49,11 @@ A validation-intended code-authoring Pipe with one JSON type entering and leavin
 _Avoid_: runtime transformer, serialized function, separate schema language
 
 **Registry**:
-A boundary resolving serializable Node ASTs into live Nodes with retained prepared definitions, using ordered backends for imported module/export values and exact identities. Resolution constructs definitions; it does not execute them.
+A boundary resolving serializable Node ASTs into paired executable Nodes and prepared AST data, using ordered backends for imported module/export values and exact identities. Resolution constructs definitions; it does not execute them.
 _Avoid_: runtime result cache, dynamic fallback at every lookup
 
 **Scope**:
-A prepared captured name-to-definition view. Local names take precedence over globals, and runtime composition reads do not consult a changing Registry.
+A prepared captured view of explicitly declared root definitions. Runtime composition reads do not consult a changing Registry or an ambient namespace.
 _Avoid_: parent execution-value scope, live Registry callback
 
 **Node AST**:
@@ -61,7 +61,7 @@ Serializable construction data with two flat variants: a Registry `reference` id
 _Avoid_: stored execution record, live Node instance
 
 **Prepared Node AST**:
-The validated, resolved serializable Node definition used for runs, with Registry references pinned to exact immutable identities and used global definitions captured in the root namespace. It is independent of later selector resolution or global mapping changes, but still requires the referenced executable code to be available.
+The validated, resolved serializable Node definition used for runs, with explicitly declared Registry references pinned to exact immutable identities. It is independent of later selector resolution but still requires the referenced executable code to be available.
 _Avoid_: unresolved authored definition, executable bundle, live Scope
 
 ## Relationships
@@ -70,8 +70,8 @@ _Avoid_: unresolved authored definition, executable bundle, live Scope
 - A chain's initial execution owns processing its input. Step input Bindings select/assemble saved local processed values, and the child Node owns its own input processing.
 - Raw authored returns and processed outcomes are distinct checkpoints; later Bindings and resumptions consume processed values, not raw return evidence.
 - Nodes calculates new Invocations, including parent resumption, from compiled processed checkpoints and terminal child execution history; the consuming runtime verifies the outcome’s origin and settlement authority and supplies fresh guarded reads and atomic admission, not a separate child-completion supervisor algorithm.
-- Registry resolves a Node AST by acquiring references and constructing self-defined sequences. The returned Node retains its prepared AST for serialization. A root sequence's named definitions share its captured Scope; AST bindings remain local to their containing chain.
-- Each execution retains its prepared definition beside raw input on the first root initial-start Invocation; later work reuses it without a caller-supplied live Node. Node-requiring execution inputs and child-call outputs carry prepared reference/sequence ASTs, not live Nodes or unresolved authored definitions. Registered behavior remains behind the resolution boundary; Engine integration and permitted-scope restoration remain separate runtime concerns.
+- Registry resolves a Node AST by acquiring references and constructing self-defined sequences. The success result pairs the executable Node with its prepared AST for persistence. A root sequence's named definitions share its captured Scope; AST bindings remain local to their containing chain.
+- Each execution retains its prepared definition beside raw input on the first root initial-start Invocation; later work reuses it without a caller-supplied live Node. Node-requiring execution inputs and child-call outputs carry prepared reference/sequence ASTs, not live Nodes or unresolved authored definitions. Asynchronous InvocationHistory compilation resolves the saved definitions through the host context Registry before work begins. Authored callbacks receive a restricted context without Registry access; Engine freshness/transaction integration and permitted-scope restoration remain separate runtime concerns.
 - A nested chain is one outer step. Its internal progress is private; its processed input and public output are the outer summary.
 - Preparation constructs reusable Node values; callers choose how and when to execute them and manage persistence or lifecycle around their runtime.
-- These relationships describe accepted design, not implemented or qualified behavior.
+- Consumers own persistence, authorization and worker lifecycle; Nodes owns reusable definitions and deterministic progression over supplied evidence.
