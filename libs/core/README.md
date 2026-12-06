@@ -1,6 +1,6 @@
 # @gorchestra/core
 
-Private ESM workspace package for the Core foundation and the repository's sole implementation package. Core owns Portfolio data and domain operations; Consumer applications supply user experience, authorization, storage configuration and the Portfolio encryption key or explicit plaintext selection; Core owns Secret protection.
+Private ESM workspace package for the Core foundation. Core owns Portfolio data and domain operations; Consumer applications supply user experience, authorization, storage configuration and the Portfolio encryption key or explicit plaintext selection; Core owns Secret protection. [`@gorchestra/nodes`](../nodes/README.md) is a separate reusable-definition/composition package with literal-only construction, Registry preparation and InvocationHistory execution/family progression; Engine, persistence and worker scheduling remain host concerns.
 
 Core uses Equipped for persistence. See [why we chose Equipped](../../docs/core/adr/2026-11-14-1432-equipped-storage.md) for the dependency's responsibilities and the boundary with Core and Consumers.
 

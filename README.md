@@ -1,6 +1,6 @@
 # Gorchestra
 
-Gorchestra is a goal-oriented delivery orchestration project. This repository currently contains the reusable Core orchestration package; no application entrypoint or Consumer app is implemented.
+Gorchestra is a goal-oriented delivery orchestration project. This repository currently contains the reusable Core orchestration and Nodes definition/composition packages; no application entrypoint or Consumer app is implemented.
 
 ## Workspace layout
 
@@ -8,7 +8,8 @@ This repo is a private pnpm workspace. The root `package.json` owns shared TypeS
 
 Current workspace packages:
 
-- `libs/core` (`@gorchestra/core`) — the sole implementation package, exported directly from TypeScript source. It provides native storage opening, explicit setup/migration, shared cleanup, attributed Project/Secret/Asset operations, Core-owned Secret protection, derived Secret usages, Memory hierarchy and immutable Revision operations, plus encrypted Portfolio export and atomic import. See [package status](libs/core/README.md) and [domain context](docs/core/CONTEXT.md).
+- `libs/core` (`@gorchestra/core`) — exported directly from TypeScript source. It provides native storage opening, explicit setup/migration, shared cleanup, attributed Project/Secret/Asset operations, Core-owned Secret protection, derived Secret usages, Memory hierarchy and immutable Revision operations, plus encrypted Portfolio export and atomic import. See [package status](libs/core/README.md) and [domain context](docs/core/CONTEXT.md).
+- `libs/nodes` (`@gorchestra/nodes`) — reusable Node definitions, immutable literal-only composition, contract schema validation, reference/sequence Registry preparation and InvocationHistory execution/family progression. Engine, persistence and worker scheduling remain host concerns; broader Binding forms are deferred. See [package usage and status](libs/nodes/README.md) and [domain context](docs/nodes/CONTEXT.md).
 
 ## Core documentation
 
@@ -18,9 +19,8 @@ Dependency declarations live in package manifests; shared overrides in `pnpm-wor
 
 ## Accepted future design documentation
 
-The following documents describe agreed future designs only. Neither package is implemented or available for use; no source package, API, runtime or migration is delivered by these documents.
+Portfolio documents describe agreed future designs only. The package is not implemented or available for use; no source package, API, runtime or migration is delivered by these documents. Nodes' [future work](docs/nodes/FUTURE.md) remains separate from its implemented package surface.
 
-- [Nodes design](docs/nodes/AST.md) — future reusable Node definitions, composition, Registry/Scope and generic Node AST preparation.
 - [Portfolio design](docs/portfolio/WORKFLOWS.md) — future Workflow/Revisions/Runs and durable execution; existing Core remains current.
 
 ## Common commands

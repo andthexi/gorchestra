@@ -38,5 +38,5 @@ The `docs/` tree contains canonical domain context, ADRs, and focused documentat
 ## Child DOX Index
 
 - `docs/core/AGENTS.md` — current Core language and architectural decisions at `libs/core`. Start at [context](core/CONTEXT.md) and relevant [ADRs](core/adr/).
-- `docs/nodes/AGENTS.md` — accepted, unimplemented Nodes design ownership and navigation. Start at [context](nodes/CONTEXT.md).
+- `docs/nodes/AGENTS.md` — Nodes ownership and navigation; literal composition, Registry and InvocationHistory are implemented in `libs/nodes`; broader Binding design is deferred. Start at [context](nodes/CONTEXT.md).
 - `docs/portfolio/AGENTS.md` — accepted, unimplemented Portfolio design ownership and navigation. Start at [context](portfolio/CONTEXT.md).

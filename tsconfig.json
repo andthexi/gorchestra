@@ -15,5 +15,5 @@
 		"noUnusedParameters": false
 	},
 	"files": [],
-	"references": [{ "path": "./libs/core" }]
+	"references": [{ "path": "./libs/core" }, { "path": "./libs/nodes" }]
 }

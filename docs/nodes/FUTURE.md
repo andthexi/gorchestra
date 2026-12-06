@@ -1,18 +1,15 @@
 # Nodes future questions
 
-This page records actual open boundaries and agreed deferrals for the future Nodes package. A deferral is not a selected implementation. Do not turn these into inferred APIs or schema rules.
+This page records unresolved boundaries and explicit deferrals. Current implemented usage belongs to the [Nodes package](../../libs/nodes/README.md); accepted contracts belong to their focused documents.
 
-## Nested absence in serialized values
+## Full Binding design
 
-**Status: unresolved and deferred.** Bindings may preserve an accepted absent whole value as an object member or array element until the receiving Pipe processes it. If nested `undefined` survives processing, ordinary JSON serialization loses information: `{ decision: undefined }` reloads as `{}`, and `[undefined, "Draft"]` reloads as `[null, "Draft"]`. That can change program meaning when the serialized value is later restored.
+Only `Binding.literal()` is implemented, both runtime and precise authoring typing. [Binding type safety #89](https://github.com/andthexi/gorchestra/issues/89) retains the accepted input/step/object/array factory, reconstruction, evaluation and consumption design in [AST](AST.md#live-binding-class). Unsupported AST variants reject today; no runtime-only substitute or generic escape hatch is selected. Optional/rest tuple path behavior remains unresolved. Schema defaults must not imply stronger property presence than the declared type.
 
-No policy is selected to reject such a value, normalize/strip it, substitute null, or encode it losslessly. Revisit before qualifying serialization/restoration of processed values that may contain nested absence. Coverage should include own object members, array positions, undefined-versus-null, input/return boundaries, interruption after input processing but before authored run, and restored reads without Pipe/effect replay. A consuming runtime decides whether and how it durably checkpoints these values.
+## Execution hosts
 
-## Remaining Nodes design/qualification
+[Execution engines #88](https://github.com/andthexi/gorchestra/issues/88) owns runtime interfaces, storage support/qualification, guarded freshness/preload, transaction locks, checkpoint provenance, worker ownership/deadlines, physical cancellation/isolation and atomic admission. Registry/backend I/O must remain outside short storage transactions while progression uses fresh guarded family evidence; no production preload/cached-only API or host mechanism is selected here. Public compilation of an entire prospective family qualifies required/forbidden input against actual referenced definitions before child admission. This test-host protocol and deterministic JSON/backend/child-result checks establish no DB atomic commit, freshness, physical restart or authorization guarantee. An interruption checkpoint does not prove executable code or external effects stopped.
 
-- Exact exported schemas, Node/Registry/Scope public signatures and TypeScript generic contracts remain unimplemented; illustrative forms in focused docs do not select those details.
-- The concrete prepared AST/validation schema and diagnostics require implementation. Accepted stage order and semantics must remain intact.
-- Runtime readonly enforcement for authored/prepared AST data must protect definition state without recursively freezing trusted live Pipes or their compilation caches. Documentation records the trust boundary, not a mechanism or proof.
-- Exact retention/retrievability guarantees of backend immutable module identities need qualification. Cache behavior is a design contract, not a tested Registry.
-- Imported module code is trusted executable behavior, not sandboxed by Scope or frozen tables.
-- Persistence adapters, transactions/locks, scheduling, native Input, cancellation and artifact representation are host/runtime responsibilities or deferrals, not Nodes API assumptions.
+Hosts must retain/retrieve executable code at saved exact module versions, bind child lookup to authorized parent scope and safeguard runtime definitions without recursively freezing trusted live Nodes or validator internals. Concrete filesystem/package/network loaders remain host-provided and unqualified by this package. Imported module code is trusted executable behavior, not sandboxed by Scope or frozen tables. No ambient globals or built-in global module is selected; a future host-module facility requires its own decision.
+
+Native Input, cancellation and artifact representation remain explicit deferrals rather than inferred Nodes APIs. Portfolio/Core migration is separate; current Core contracts remain authoritative until approved source migration. Included AST/preparation work does not claim full issue #80 completion.

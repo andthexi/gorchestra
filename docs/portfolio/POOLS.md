@@ -6,7 +6,7 @@
 
 A PoolManager is application-lifetime and discovers persisted Runs to activate and supervise their individual pools. Every WorkPool is specific to one Workflow Run; two Runs do not share a logical pool even when their settings match. The Workflow Run retains its initial runtime-settings snapshot across restart; later Workflow configuration edits affect only new Runs. Pinned implementation/runtime scope belongs to its Run.
 
-A Run's concurrency limit is enforced across cooperating hosts. Only a running invocation claim consumes logical capacity; queued, returned, interrupted and processed work do not. Physical thread/process capacity remains distinct. A `maxWorkers` option is implementation-specific, not a required common WorkPool contract or a replacement for persisted Run admission.
+A Run's concurrency limit is enforced across cooperating hosts. Only a running invocation claim consumes logical capacity; queued, returned and processed work do not; interruption is a processed Failure, not a separate state. Physical thread/process capacity remains distinct. A `maxWorkers` option is implementation-specific, not a required common WorkPool contract or a replacement for persisted Run admission.
 
 ## Worker and supervisor separation
 
@@ -24,4 +24,4 @@ Every authoritative Run transition may touch multiple records, so supported adap
 
 Adapter APIs, lock acquisition/release recovery, and clock contract still require qualification. No current adapter or deployment is certified by this design, and no specific broker/pool API is selected.
 
-Claim and owner/heartbeat state are committed before implementation execution. Code and author Pipes run outside short transactions, so a worker never holds the Run lock while calling user code. If required storage or coordination is unreachable, the attempted operation fails rather than introducing local outage backoff, retry scheduling, or speculative ownership.
+Claim and owner/heartbeat state are committed before implementation execution. Code and compiled payload validation/defaulting run outside short transactions, so a worker never holds the Run lock while calling user code. Authoring Pipes supply schemas/types only and are not executed. If required storage or coordination is unreachable, the attempted operation fails rather than introducing local outage backoff, retry scheduling, or speculative ownership.
