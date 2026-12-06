@@ -172,7 +172,7 @@ export class Registry {
 						errors,
 					)
 					if (failure !== undefined) return failure
-					const contracts = compileSequences(parsed, errors)
+					const contracts = compileSequences(parsed, imports, errors)
 					if (errors.length > 0)
 						return {
 							status: 'failure',

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { Node, Registry } from '@gorchestra/nodes'
 
 import { nodeDefinition } from '../node'
-import { sequence, validation, success } from '../registry/sequence-fixture'
+import { sequence, validation, success, declaredInput } from '../registry/sequence-fixture'
 
 describe('native contract schema qualification', () => {
 	it('uses direct false/true schemas without Valleyed export conversion or truthiness defaults', async () => {
@@ -12,8 +12,9 @@ describe('native contract schema qualification', () => {
 		for (const input of [false, true, {}, { type: 'string' }]) {
 			const result = success(await registry.resolve({ ...sequence(), input, output: false }))
 			const retained = nodeDefinition(result.node)
-			expect(retained.input.schema).toEqual(input)
-			expect(retained.input.validate(undefined)).toBe(
+			const compiledInput = declaredInput(result.node)
+			expect(compiledInput.schema).toEqual(input)
+			expect(compiledInput.validate(undefined)).toBe(
 				input !== false && !(typeof input === 'object' && 'type' in input),
 			)
 			expect(retained.publicOutput.schema).toBe(false)
@@ -34,13 +35,13 @@ describe('native contract schema qualification', () => {
 			required: ['email', 'score'],
 			additionalProperties: false,
 		}
-		const retained = nodeDefinition(success(await registry.resolve({ ...sequence(), input })).node)
+		const compiledInput = declaredInput(success(await registry.resolve({ ...sequence(), input })).node)
 		const value = { tree: { next: {} }, email: 'a@example.test' }
-		expect(retained.input.validate(value)).toBe(true)
+		expect(compiledInput.validate(value)).toBe(true)
 		expect(value).toEqual({ tree: { next: {} }, email: 'a@example.test', score: 0 })
 		const invalid = { email: false, score: '0', extra: true }
-		expect(retained.input.validate(invalid)).toBe(false)
-		expect(retained.input.validate.errors).toHaveLength(3)
+		expect(compiledInput.validate(invalid)).toBe(false)
+		expect(compiledInput.validate.errors).toHaveLength(3)
 		expect(invalid).toEqual({ email: false, score: '0', extra: true })
 	})
 
@@ -103,7 +104,7 @@ describe('native contract schema qualification', () => {
 					definitions: { Valid: { ...sequence(), input: schema, output: schema } },
 				}),
 			)
-			const contract = nodeDefinition(resolved.node).input
+			const contract = declaredInput(resolved.node)
 			expect(contract.validate(schema.type === 'object' ? {} : 'text')).toBe(true)
 			expect(resolved.ast).toEqual({
 				...sequence(),
@@ -135,7 +136,7 @@ describe('native contract schema qualification', () => {
 				}),
 			)
 			const value = {}
-			expect(nodeDefinition(resolved.node).input.validate(value)).toBe(true)
+			expect(declaredInput(resolved.node).validate(value)).toBe(true)
 			expect(value).toEqual({ value: target })
 			expect(resolved.ast).toEqual({
 				...sequence(),
@@ -152,7 +153,7 @@ describe('native contract schema qualification', () => {
 			$defs: { Tree: { type: 'object', properties: { next: { $ref: '#/$defs/Tree' } } } },
 		}
 		const resolved = success(await new Registry({ backends: [] }).resolve({ ...sequence(), input: schema }))
-		expect(nodeDefinition(resolved.node).input.validate({ next: { next: {} } })).toBe(true)
+		expect(declaredInput(resolved.node).validate({ next: { next: {} } })).toBe(true)
 		expect(resolved.ast).toEqual({ ...sequence(), input: schema })
 	})
 
@@ -165,7 +166,7 @@ describe('native contract schema qualification', () => {
 			definitions: { Valid: { ...sequence(), input: schema, output: schema } },
 		}
 		const resolved = success(await new Registry({ backends: [] }).resolve(ast))
-		expect(nodeDefinition(resolved.node).input.validate('text')).toBe(true)
+		expect(declaredInput(resolved.node).validate('text')).toBe(true)
 		expect(resolved.ast).toEqual(ast)
 		const pipe = v.define<string, string>(() => '', { schema: () => schema })
 		for (const construct of [

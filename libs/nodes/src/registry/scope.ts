@@ -9,13 +9,16 @@ export class Scope {
 	readonly #imports: Readonly<Record<string, AnyNode>>
 	readonly #contracts: ReadonlyMap<
 		object,
-		{ input: CompiledContract<JSONValue>; output: CompiledContract<JSONValue> }
+		{ input: CompiledContract<JSONValue> | undefined; output: CompiledContract<JSONValue> }
 	>
 
 	constructor(
 		definitions: Record<string, PreparedLocalNodeAST>,
 		imports: Record<string, AnyNode>,
-		contracts: ReadonlyMap<object, { input: CompiledContract<JSONValue>; output: CompiledContract<JSONValue> }>,
+		contracts: ReadonlyMap<
+			object,
+			{ input: CompiledContract<JSONValue> | undefined; output: CompiledContract<JSONValue> }
+		>,
 	) {
 		this.#definitions = Object.freeze({ ...definitions })
 		this.#imports = Object.freeze({ ...imports })

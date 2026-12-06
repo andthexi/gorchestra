@@ -87,10 +87,13 @@ type AdvanceStage =
 type InitialStartStage<Input = unknown> = {
 	readonly type: 'initial'
 	readonly node: PreparedNodeAST
-	readonly input?: Input
 	readonly previous?: never
 	readonly stepId?: never
-}
+} & ([Input] extends [undefined]
+	? { readonly input?: never }
+	: undefined extends Input
+		? { readonly input?: Input }
+		: { readonly input: Input })
 type ResumeStage =
 	| {
 			readonly type: 'initial'

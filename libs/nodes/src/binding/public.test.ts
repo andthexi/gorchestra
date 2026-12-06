@@ -96,5 +96,14 @@ function bindingRejections() {
 	// @ts-expect-error callers cannot select an arbitrary receiving type
 	const invalidReceiving: Binding<unknown, number> = Binding.literal('Draft')
 	void invalidReceiving
+	const literal = Binding.literal('Draft')
+	// @ts-expect-error the declaration-preserved generic marker is not public
+	void literal.bindingType
+	// @ts-expect-error instruction precision cannot widen to an unrelated literal
+	const wrongInstruction: Binding<{ readonly bind: 'literal'; readonly value: 'Other' }, string> = literal
+	void wrongInstruction
+	// @ts-expect-error structural objects cannot forge the protected Binding marker
+	const forged: typeof literal = {}
+	void forged
 }
 void bindingRejections

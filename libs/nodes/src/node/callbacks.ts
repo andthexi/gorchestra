@@ -32,14 +32,23 @@ export type CallChildrenOutcome<Continuation = unknown> = {
 	children: readonly ChildRequest[]
 	continuation: Continuation
 }
-export type StartInvocation<Input extends JSONValue> = { type: 'start'; input: Input }
-export type ResumeInvocation<Input extends JSONValue, Continuation extends JSONValue> = {
+type InvocationInput<Input extends JSONValue | undefined> = [Input] extends [undefined]
+	? Record<never, never>
+	: { input: Input }
+type DefinitionInput<Input extends JSONValue | undefined> = [Input] extends [undefined]
+	? [Input] extends [never]
+		? { input: never }
+		: { input?: never }
+	: { input: NodeContract<Exclude<Input, undefined>> }
+export type StartInvocation<Input extends JSONValue | undefined> = { type: 'start' } & InvocationInput<Input>
+export type ResumeInvocation<Input extends JSONValue | undefined, Continuation extends JSONValue> = {
 	type: 'resume'
-	input: Input
 	continuation: Continuation
-}
+} & InvocationInput<Input>
 
-export type Invocation<Input extends JSONValue, Continuation extends JSONValue = never> = [Continuation] extends [never]
+export type Invocation<Input extends JSONValue | undefined, Continuation extends JSONValue = never> = [
+	Continuation,
+] extends [never]
 	? StartInvocation<Input>
 	: StartInvocation<Input> | ResumeInvocation<Input, Continuation>
 
@@ -56,7 +65,7 @@ export type NodeOutcome<
 			: { status: 'wait'; duration: number; continuation: Continuation } | CallChildrenOutcome<Continuation>)
 
 export type NodeRun<
-	Input extends JSONValue,
+	Input extends JSONValue | undefined,
 	Output extends JSONValue,
 	Error extends JSONValue = never,
 	Continuation extends JSONValue = never,
@@ -68,14 +77,14 @@ export type NodeRun<
 	| PromiseLike<NodeOutcome<NoInfer<Output>, NoInfer<Error>, NoInfer<Continuation>>>
 
 export type NodeDefinition<
-	Input extends JSONValue,
+	Input extends JSONValue | undefined,
 	Output extends JSONValue,
 	Error extends JSONValue = never,
 	Continuation extends JSONValue = never,
 > = {
 	[key: string]: unknown
-	input: NodeContract<Input>
 	output: NodeContract<Output>
 	run: NodeRun<Input, Output, Error, Continuation>
-} & ([Error] extends [never] ? { error?: never } : { error: NodeContract<Error> }) &
+} & DefinitionInput<Input> &
+	([Error] extends [never] ? { error?: never } : { error: NodeContract<Error> }) &
 	([Continuation] extends [never] ? { continuation?: never } : { continuation: NodeContract<Continuation> })

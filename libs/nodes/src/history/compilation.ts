@@ -54,6 +54,26 @@ function validateResume(
 		throw new TypeError('Invalid invocation history')
 }
 
+function validateInputEvidence(selected: Definition, evidence: Evidence) {
+	if (evidence.stage.type === 'initial' && evidence.turn.type === 'start') {
+		const supplied = Object.hasOwn(evidence.stage, 'input')
+		if (supplied !== (selected.input !== undefined)) throw new TypeError('Invalid invocation history')
+		if (supplied && evidence.stage.input === undefined) throw new TypeError('Invalid invocation history')
+	}
+	if (
+		selected.input === undefined &&
+		evidence.prepared?.status === 'success' &&
+		evidence.prepared.value !== undefined
+	)
+		throw new TypeError('Invalid invocation history')
+	if (
+		evidence.stage.type === 'final' &&
+		evidence.prepared !== undefined &&
+		(evidence.prepared.status !== 'success' || evidence.prepared.value !== undefined)
+	)
+		throw new TypeError('Invalid invocation history')
+}
+
 function validateCapabilities(definition: Definition, evidence: Evidence) {
 	let selected = definition
 	switch (evidence.stage.type) {
@@ -73,19 +93,11 @@ function validateCapabilities(definition: Definition, evidence: Evidence) {
 	}
 	if (evidence.processed?.status === 'error' && (evidence.stage.type === 'final' || selected.error === undefined))
 		throw new TypeError('Invalid invocation history')
-	if (
-		evidence.stage.type === 'final' &&
-		evidence.prepared !== undefined &&
-		(evidence.prepared.status !== 'success' || evidence.prepared.value !== undefined)
-	)
-		throw new TypeError('Invalid invocation history')
-	if (
-		(evidence.turn.type === 'resume' ||
-			evidence.processed?.status === 'wait' ||
-			evidence.processed?.status === 'callChildren') &&
-		(evidence.stage.type === 'final' || selected.continuation === undefined)
-	)
-		throw new TypeError('Invalid invocation history')
+	validateInputEvidence(selected, evidence)
+	if (evidence.stage.type !== 'final' && selected.continuation !== undefined) return
+	if (evidence.turn.type === 'resume') throw new TypeError('Invalid invocation history')
+	if (evidence.processed?.status === 'wait') throw new TypeError('Invalid invocation history')
+	if (evidence.processed?.status === 'callChildren') throw new TypeError('Invalid invocation history')
 }
 
 export function validateExecutions(executions: Map<string, Execution>, nodes: Map<string, Definition>) {

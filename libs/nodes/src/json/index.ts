@@ -1,3 +1,5 @@
+export { inputPresence } from './input-presence'
+
 export type JSONValue = null | boolean | number | string | readonly JSONValue[] | { readonly [key: string]: JSONValue }
 
 export type MutableJSON<T> = T extends readonly unknown[]

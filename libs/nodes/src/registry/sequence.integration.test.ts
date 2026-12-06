@@ -5,7 +5,7 @@ import { Binding, InvocationHistory, Node, Registry, type NodeAST, type Prepared
 
 import { evaluateBinding } from '../binding'
 import { nodeDefinition } from '../node'
-import { sequence, validation, success } from './sequence-fixture'
+import { sequence, validation, success, declaredInput } from './sequence-fixture'
 
 function actualNode() {
 	return Node.from({ input: v.string(), output: v.boolean(), run: () => ({ status: 'success', value: true }) })
@@ -19,8 +19,10 @@ describe('real sequence Registry construction', () => {
 		expect(result.ast).toEqual(ast)
 		expect(result.ast).not.toBe(ast)
 		const retained = nodeDefinition(result.node)
-		expect(retained.input.schema).toEqual({})
-		expect(retained.input.validate(undefined)).toBe(true)
+		expect(retained.input).toBeUndefined()
+		const unconstrained = success(await registry.resolve({ ...ast, input: {} }))
+		expect(declaredInput(unconstrained.node).schema).toEqual({})
+		expect(declaredInput(unconstrained.node).validate(undefined)).toBe(true)
 		expect(retained.output.schema).toEqual({})
 		expect(retained.output.validate('initial string')).toBe(true)
 		expect(retained.publicOutput.validate('initial string')).toBe(false)
@@ -40,13 +42,14 @@ describe('real sequence Registry construction', () => {
 			definitions: {
 				Local: {
 					...sequence(),
+					input: { type: 'string' },
 					steps: [{ id: 'review', type: 'Review', input: { bind: 'literal', value: 'Draft' } }],
 				},
 				Review: { type: 'reference', module: 'tools', export: 'Review' },
 			},
 			steps: [
-				{ id: 'one', type: 'Local' },
-				{ id: 'two', type: 'Local' },
+				{ id: 'one', type: 'Local', input: { bind: 'literal', value: 'Draft' } },
+				{ id: 'two', type: 'Local', input: { bind: 'literal', value: 'Draft' } },
 			],
 		}
 		const result = success(await registry.resolve(ast))
@@ -54,7 +57,7 @@ describe('real sequence Registry construction', () => {
 		expect(root.steps[0]!.node).not.toBe(root.steps[1]!.node)
 		const first = nodeDefinition(root.steps[0]!.node)
 		const second = nodeDefinition(root.steps[1]!.node)
-		expect(first.input.validate).toBe(second.input.validate)
+		expect(declaredInput(root.steps[0]!.node).validate).toBe(declaredInput(root.steps[1]!.node).validate)
 		expect(first.publicOutput.validate).toBe(second.publicOutput.validate)
 		expect(first.steps[0]!.node).toBe(imported)
 		expect(second.steps[0]!.node).toBe(imported)
@@ -79,6 +82,7 @@ describe('real sequence Registry construction', () => {
 			definitions: {
 				Outer: {
 					...sequence(),
+					input: { type: 'string' },
 					steps: [{ id: 'same', type: 'Later', input: { bind: 'literal', value: 'Draft' } }],
 				},
 				Later: { type: 'reference', module: 'tools', export: 'Review', selector: 'stable' },
@@ -195,7 +199,20 @@ describe('real sequence Registry construction', () => {
 	it('preserves omitted step input as absence instead of literal undefined or forwarding', async () => {
 		const result = success(
 			await new Registry({
-				backends: [{ load: () => ({ status: 'success', version: 'v1', exports: { Review: actualNode() } }) }],
+				backends: [
+					{
+						load: () => ({
+							status: 'success',
+							version: 'v1',
+							exports: {
+								Review: Node.from({
+									output: v.boolean(),
+									run: () => ({ status: 'success', value: true }),
+								}),
+							},
+						}),
+					},
+				],
 			}).resolve({
 				...sequence(),
 				definitions: { Review: { type: 'reference', module: 'tools', export: 'Review' } },
@@ -455,8 +472,8 @@ describe('real sequence Registry construction', () => {
 				return { status: 'success', value: 'Draft' }
 			},
 		})
-		const pipeline = initial
-			.returns(v.boolean(), Binding.literal(true))
+		const pipeline = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
+			.step('initialWork', initial, Binding.literal('Draft'))
 			.step('later', actualNode(), Binding.literal('Draft'))
 		const registry = new Registry({
 			backends: [{ load: () => ({ status: 'success', version: 'v1', exports: { Pipeline: pipeline } }) }],
@@ -464,7 +481,10 @@ describe('real sequence Registry construction', () => {
 		const result = success(await registry.resolve({ type: 'reference', module: 'tools', export: 'Pipeline' }))
 		expect(result.node).toBe(pipeline)
 		expect(result.ast).toEqual({ type: 'reference', module: 'tools', export: 'Pipeline', version: 'v1' })
-		for (const node of [result.ast, success(await registry.resolve(sequence())).ast]) {
+		for (const node of [
+			result.ast,
+			success(await registry.resolve({ ...sequence(), input: { type: 'string' } })).ast,
+		]) {
 			const history = await InvocationHistory.compile(
 				{ registry, getChildResult: () => Promise.resolve({ status: 'none' }) },
 				[
@@ -483,6 +503,46 @@ describe('real sequence Registry construction', () => {
 			expect(history.prepare()).toEqual({ status: 'success', value: 'Draft' })
 		}
 		expect(runs).toBe(0)
+		const records: Record<string, unknown>[] = [
+			{
+				id: 'I1',
+				run: ['E1'],
+				scope: [],
+				stage: { type: 'initial', node: result.ast, input: 'Draft' },
+				turn: { type: 'start' },
+			},
+		]
+		let current = 'I1'
+		for (;;) {
+			const record = records.find((record) => record['id'] === current)
+			if (record === undefined) throw new Error('Expected admitted work')
+			const history = await InvocationHistory.compile(
+				{ registry, getChildResult: () => Promise.resolve({ status: 'none' }) },
+				JSON.stringify(records),
+				current,
+			)
+			record['prepared'] = { at: 'host', outcome: history.prepare() }
+			record['returned'] = { at: 'host', outcome: await history.run() }
+			record['processed'] = { at: 'host', outcome: history.process() }
+			if (current === 'I2')
+				expect(record['processed']).toEqual({ at: 'host', outcome: { status: 'success', value: 'Draft' } })
+			const next = history.next()
+			if (next.length === 0) {
+				expect(record['processed']).toEqual({ at: 'host', outcome: { status: 'success', value: true } })
+				break
+			}
+			const instruction = next[0]
+			if (instruction === undefined) throw new Error('Expected successor')
+			current = `I${records.length + 1}`
+			records.push({
+				id: current,
+				run: instruction.run,
+				scope: instruction.scope,
+				stage: instruction.stage,
+				turn: instruction.turn,
+			})
+		}
+		expect(runs).toBe(1)
 	})
 
 	it('exposes complete exact prepared AST for child calls with whole-value absence', () => {

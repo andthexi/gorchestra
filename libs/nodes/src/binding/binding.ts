@@ -19,7 +19,7 @@ export function evaluateBinding(binding: Binding): JSONValue {
 }
 
 export class Binding<Instruction = unknown, Value = unknown> {
-	declare private readonly bindingType: { instruction: Instruction; value: Value }
+	declare protected readonly bindingType: { instruction: Instruction; value: Value }
 
 	private constructor() {}
 

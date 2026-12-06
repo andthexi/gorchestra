@@ -2,6 +2,7 @@ import { PipeError, v, type Pipe } from 'valleyed'
 
 import { nonblank, preparedNodeAST, strictObject, type PreparedNodeAST } from '../ast'
 import { compileSchema } from '../contracts'
+import { inputPresence } from '../json'
 import type { Failure } from '../node'
 import type { RawOutcome } from './record-types'
 
@@ -68,7 +69,7 @@ const childNode = preparedNodeAST.pipe(
 				const active = new Set<string>()
 				const visited = new Set<string>()
 				const visit = (sequence: Extract<PreparedNodeAST, { type: 'sequence' }>): boolean => {
-					compileSchema(sequence.input ?? {})
+					if (sequence.input !== undefined) compileSchema(sequence.input)
 					compileSchema(sequence.output)
 					const ids = new Set<string>()
 					for (const step of sequence.steps ?? []) {
@@ -104,7 +105,7 @@ const childNode = preparedNodeAST.pipe(
 	}),
 )
 const children = v
-	.array(strictObject({ id: nonblank, node: childNode, input: v.optional(v.any<unknown>()) }))
+	.array(inputPresence(strictObject({ id: nonblank, node: childNode, input: v.optional(v.any<unknown>()) })))
 	.pipe(
 		v.define((value) =>
 			value.length >= 1 && value.length <= 10 && new Set(value.map((child) => child.id)).size === value.length
@@ -122,12 +123,14 @@ export const validateChildren = v.compile(
 const processedChildren = strictObject({
 	status: v.eq('callChildren'),
 	children: v.array(
-		strictObject({
-			id: nonblank,
-			node: preparedNodeAST,
-			input: v.optional(v.any<unknown>()),
-			run: v.array(nonblank),
-		}),
+		inputPresence(
+			strictObject({
+				id: nonblank,
+				node: preparedNodeAST,
+				input: v.optional(v.any<unknown>()),
+				run: v.array(nonblank),
+			}),
+		),
 	),
 	continuation: v.optional(v.any<unknown>()),
 })
@@ -161,11 +164,13 @@ export const validateInvocations = v.compile(
 				strictObject({
 					...fields,
 					stage: v.or([
-						strictObject({
-							type: v.eq('initial'),
-							node: preparedNodeAST,
-							input: v.optional(v.any<unknown>()),
-						}),
+						inputPresence(
+							strictObject({
+								type: v.eq('initial'),
+								node: preparedNodeAST,
+								input: v.optional(v.any<unknown>()),
+							}),
+						),
 						...address,
 						strictObject({ type: v.eq('final'), previous: nonblank }),
 					]),

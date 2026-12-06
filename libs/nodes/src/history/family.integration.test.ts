@@ -116,7 +116,9 @@ describe('actual detached child families', () => {
 				}
 			},
 		})
-		const inputSpy = vi.spyOn(nodeDefinition(parent).input, 'validate')
+		const inputContract = nodeDefinition(parent).input
+		if (inputContract === undefined) throw new Error('Expected declared input contract')
+		const inputSpy = vi.spyOn(inputContract, 'validate')
 		const continuationSpy = vi.spyOn(nodeDefinition(parent).continuation!, 'validate')
 		const outputSpy = vi.spyOn(nodeDefinition(leaf).output, 'validate')
 		const records: Record<string, unknown>[] = [admission(parentAST, 'original')]
@@ -275,6 +277,7 @@ describe('actual detached child families', () => {
 	})
 	it('admits independent children and joins only a complete nested waiting child with exactly one parent resume', async () => {
 		const observations: unknown[] = []
+		const waitingObservations: unknown[] = []
 		const parent = Node.from({
 			input: v.string(),
 			output: v.string(),
@@ -309,6 +312,7 @@ describe('actual detached child families', () => {
 			output: v.string(),
 			continuation: v.null(),
 			run: (_context, invocation) => {
+				waitingObservations.push(structuredClone(invocation))
 				switch (invocation.type) {
 					case 'start':
 						return { status: 'wait', duration: 1, continuation: null }
@@ -319,11 +323,12 @@ describe('actual detached child families', () => {
 				}
 			},
 		})
-		const nested = leaf.step(
-			'inner',
-			waiting.step('after', leaf, Binding.literal('after')),
-			Binding.literal('inner'),
-		)
+		const inner = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('inner') })
+			.step('initialWork', waiting, Binding.literal('inner'))
+			.step('after', leaf, Binding.literal('after'))
+		const nested = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('nested') })
+			.step('initialWork', leaf, Binding.literal('nested'))
+			.step('inner', inner, Binding.literal('inner'))
 		const records: Record<string, unknown>[] = [admission(parentAST, 'original')]
 		const host = family({ parents: { Parent: parent }, leaves: { Leaf: leaf, Nested: nested } }, records)
 		const request = await drive(host, records, 'I1')
@@ -347,6 +352,25 @@ describe('actual detached child families', () => {
 			id = `C${records.length}`
 			records.push(admit(result.next[0]!, id))
 		}
+		expect(
+			records.slice(2).map((record) => [record['id'], record['scope'], record['stage'], record['turn']]),
+		).toEqual([
+			['C1', [], { type: 'initial', node: { ...leafAST, export: 'Nested' }, input: 'nested' }, { type: 'start' }],
+			['C3', [], { type: 'step', stepId: 'initialWork', previous: 'C1' }, { type: 'start' }],
+			['C4', ['inner'], { type: 'nested', previous: 'C3' }, { type: 'start' }],
+			['C5', ['inner'], { type: 'step', stepId: 'initialWork', previous: 'C4' }, { type: 'start' }],
+			['C6', ['inner'], { type: 'step', stepId: 'initialWork', previous: 'C4' }, { type: 'resume', from: 'C5' }],
+			['C7', ['inner'], { type: 'step', stepId: 'after', previous: 'C6' }, { type: 'start' }],
+			['C8', ['inner'], { type: 'final', previous: 'C7' }, { type: 'start' }],
+			['C9', [], { type: 'final', previous: 'C8' }, { type: 'start' }],
+		])
+		expect(records[3]?.['processed']).toEqual(checkpoint({ status: 'success', value: 'nested' }))
+		expect(records[6]?.['processed']).toEqual(checkpoint({ status: 'success', value: 'inner' }))
+		expect(records[7]?.['processed']).toEqual(checkpoint({ status: 'success', value: 'after' }))
+		expect(waitingObservations).toEqual([
+			{ type: 'start', input: 'inner' },
+			{ type: 'resume', input: 'inner', continuation: null },
+		])
 		expect(terminal.next).toEqual([
 			{
 				execution: { type: 'advance' },

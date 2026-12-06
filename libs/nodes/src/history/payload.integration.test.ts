@@ -72,11 +72,21 @@ describe('child-call and full UTF-8 payload boundaries', () => {
 					output: stage === 'initial' ? contract : empty,
 					run: () => ({ status: 'success', value: {} }),
 				})
-				const selected = stage === 'final' ? parent.returns(contract, Binding.literal({})) : parent
+				const selected =
+					stage === 'final'
+						? Node.sequence({ input: empty, output: contract, returns: Binding.literal({}) }).step(
+								'initialWork',
+								parent,
+								Binding.literal({}),
+							)
+						: parent
 				const records: Record<string, unknown>[] = [admission(parentAST, {})]
 				const host = family({ parents: { Parent: selected } }, records)
 				let result = await drive(host, records, 'I1')
 				if (stage === 'final') {
+					records.push(admit(result.next[0]!, 'P1'))
+					result = await drive(host, records, 'P1')
+					expect(result.processed).toEqual({ status: 'success', value: {} })
 					records.push(admit(result.next[0]!, 'F1'))
 					result = await drive(host, records, 'F1')
 				}
@@ -225,10 +235,20 @@ describe('child-call and full UTF-8 payload boundaries', () => {
 				},
 			})
 			const records: Record<string, unknown>[] = [admission(parentAST, {})]
-			const selected = boundary === 'final' ? parent.returns(contract, Binding.literal({})) : parent
+			const selected =
+				boundary === 'final'
+					? Node.sequence({
+							input: v.define<{ value?: string }, { value?: string }>(() => ({}), { schema: () => ({}) }),
+							output: contract,
+							returns: Binding.literal({}),
+						}).step('initialWork', parent, Binding.literal({}))
+					: parent
 			const host = family({ parents: { Parent: selected } }, records)
 			let result = await drive(host, records, 'I1')
 			if (boundary === 'final') {
+				records.push(admit(result.next[0]!, 'P1'))
+				result = await drive(host, records, 'P1')
+				expect(result.processed).toEqual({ status: 'success', value: {} })
 				records.push(admit(result.next[0]!, 'F1'))
 				result = await drive(host, records, 'F1')
 			}
@@ -249,11 +269,10 @@ describe('child-call and full UTF-8 payload boundaries', () => {
 	it('bounds evaluated input before validation and distinguishes absent/null child input after JSON roundtrip', async () => {
 		let calls = 0
 		const acceptsAbsence = Node.from({
-			input: v.define<JSONValue, JSONValue>(() => null, { schema: () => ({}) }),
 			output: v.null(),
 			run: (_context, invocation) => {
 				calls += 1
-				expect(invocation.input).toBeUndefined()
+				expect(invocation).not.toHaveProperty('input')
 				return { status: 'success', value: null }
 			},
 		})
@@ -265,6 +284,11 @@ describe('child-call and full UTF-8 payload boundaries', () => {
 			value: null,
 		})
 		expect(calls).toBe(1)
+		const missing = await requested([{ id: 'missing', node: leafAST }])
+		missing.records.push(admit(missing.result.next[0]!, 'C1'))
+		await expect(
+			InvocationHistory.compile(missing.host.context(['E1', 'missing']), missing.records, 'C1'),
+		).rejects.toThrow(new TypeError('Invalid invocation history'))
 		const invalid = await requested([{ id: 'null', node: leafAST, input: null }])
 		invalid.records.push(admit(invalid.result.next[0]!, 'C1'))
 		expect((await drive(invalid.host, invalid.records, 'C1')).prepared?.status).toBe('failure')

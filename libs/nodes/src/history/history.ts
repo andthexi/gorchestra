@@ -120,6 +120,12 @@ export class InvocationHistory {
 			return null
 		let outcome: PreparationOutcome
 		try {
+			const definition = this.#definition()
+			if (definition.input === undefined) {
+				outcome = { status: 'success', value: undefined }
+				this.#save({ ...evidence, prepared: outcome } as Evidence)
+				return structuredClone(outcome)
+			}
 			let value: unknown
 			switch (evidence.stage.type) {
 				case 'initial':
@@ -138,7 +144,7 @@ export class InvocationHistory {
 					throw new TypeError('Invalid invocation history')
 			}
 			if (!payloadFits(value)) throw new RangeError()
-			outcome = this.#definition().input.validate(value)
+			outcome = definition.input.validate(value)
 				? { status: 'success', value }
 				: {
 						status: 'failure',
@@ -151,6 +157,28 @@ export class InvocationHistory {
 		}
 		this.#save({ ...evidence, prepared: outcome } as Evidence)
 		return structuredClone(outcome)
+	}
+
+	#invocation(definition: Definition, evidence: Evidence, input: unknown) {
+		switch (evidence.turn.type) {
+			case 'start':
+				return {
+					type: 'start',
+					...(definition.input === undefined ? {} : { input: structuredClone(input) }),
+				}
+			case 'resume': {
+				const from = this.#execution().invocations.get(evidence.turn.from)
+				if (from?.processed?.status !== 'wait' && from?.processed?.status !== 'callChildren')
+					throw new TypeError('Invalid invocation history')
+				return {
+					type: 'resume',
+					...(definition.input === undefined ? {} : { input: structuredClone(input) }),
+					continuation: structuredClone(from.processed.continuation),
+				}
+			}
+			default:
+				throw new TypeError('Invalid invocation history')
+		}
 	}
 
 	async run(): Promise<RawOutcome | null> {
@@ -173,25 +201,7 @@ export class InvocationHistory {
 					if (evidence.stage.type === 'final') {
 						returned = finalReturn(definition, this.#execution(), evidence)
 					} else {
-						let invocation
-						switch (evidence.turn.type) {
-							case 'start':
-								invocation = { type: 'start', input: structuredClone(input) }
-								break
-							case 'resume': {
-								const from = this.#execution().invocations.get(evidence.turn.from)
-								if (from?.processed?.status !== 'wait' && from?.processed?.status !== 'callChildren')
-									throw new TypeError('Invalid invocation history')
-								invocation = {
-									type: 'resume',
-									input: structuredClone(input),
-									continuation: structuredClone(from.processed.continuation),
-								}
-								break
-							}
-							default:
-								throw new TypeError('Invalid invocation history')
-						}
+						const invocation = this.#invocation(definition, evidence, input)
 						returned =
 							payloadFits(input) && payloadFits(invocation)
 								? await Reflect.apply(definition.run, undefined, [this.#runContext, invocation])
@@ -301,7 +311,13 @@ export class InvocationHistory {
 						}
 					},
 				})
-				const pipeline = waiting.step('leaf', waiting, Binding.literal({ title: 'leaf' }))
+				const pipeline = Node.sequence({
+					input: v.object({ title: v.string() }),
+					output: v.object({ done: v.boolean() }),
+					returns: Binding.literal({ done: true }),
+				})
+					.step('initialWork', waiting, Binding.literal({ title: 'root' }))
+					.step('leaf', waiting, Binding.literal({ title: 'leaf' }))
 				const context = {
 					registry: new Registry({
 						backends: [{ load: () => ({ status: 'success', version: 'v1', exports: { Work: pipeline } }) }],
@@ -351,7 +367,8 @@ export class InvocationHistory {
 						const start = original(execution, evidence)
 						if (start.prepared?.status !== 'success' || evidence.processed?.status !== 'success')
 							throw new Error('Expected success')
-						const summary = evidence.stage.type === 'initial' ? scope.initial : scope.steps.get('leaf')
+						if (evidence.stage.type !== 'step') throw new Error('Expected authored step resume')
+						const summary = scope.steps.get(evidence.stage.stepId)
 						expect(summary?.input).toBe(start.prepared.value)
 						expect(summary?.output).toBe(evidence.processed.value)
 					}
@@ -389,7 +406,7 @@ export class InvocationHistory {
 				expect(inputSpy).toHaveBeenCalledTimes(2)
 				expect(continuationSpy).toHaveBeenCalledTimes(2)
 				expect(outputSpy).toHaveBeenCalledTimes(2)
-				expect(bindingSpy).toHaveBeenCalledTimes(1)
+				expect(bindingSpy).toHaveBeenCalledTimes(3)
 				vi.restoreAllMocks()
 			})
 			function assertCanonicalSummary(canonical: Execution, evidence: Evidence) {
@@ -405,7 +422,7 @@ export class InvocationHistory {
 						)
 						break
 					case 'step':
-						expect(local.steps.get('leaf')?.output).toBe(
+						expect(local.steps.get(evidence.stage.stepId)?.output).toBe(
 							evidence.processed?.status === 'success' ? evidence.processed.value : undefined,
 						)
 						break
@@ -415,8 +432,8 @@ export class InvocationHistory {
 							expect(canonical.root.steps.get('nested')?.output).toBe(
 								evidence.processed?.status === 'success' ? evidence.processed.value : undefined,
 							)
-							expect([...canonical.root.steps.keys()]).toEqual(['nested'])
-							expect([...local.steps.keys()]).toEqual(['leaf'])
+							expect([...canonical.root.steps.keys()]).toEqual(['initialWork', 'nested'])
+							expect([...local.steps.keys()]).toEqual(['initialWork', 'leaf'])
 						}
 						break
 					default:
@@ -451,10 +468,17 @@ export class InvocationHistory {
 						return { status: 'success', value: true }
 					},
 				})
-				const nested = original
+				const nested = Node.sequence({
+					input: v.object({}),
+					output: v.boolean(),
+					returns: Binding.literal(true),
+				})
+					.step('initialWork', original, Binding.literal({}))
 					.step('leaf', leaf, Binding.literal({}))
 					.returns(v.boolean(), Binding.literal(true))
-				const pipeline = original.step('nested', nested, Binding.literal({}))
+				const pipeline = Node.sequence({ input: v.object({}), output: payload, returns: Binding.literal({}) })
+					.step('initialWork', original, Binding.literal({}))
+					.step('nested', nested, Binding.literal({}))
 				const bindingSpy = vi.spyOn(await import('../binding'), 'evaluateBinding')
 				const inputSpy = vi.spyOn(nodeDefinition(original).input, 'validate')
 				const outputSpy = vi.spyOn(nodeDefinition(original).output, 'validate')
@@ -555,8 +579,8 @@ export class InvocationHistory {
 				expect(leafInputSpy).toHaveBeenCalledTimes(1)
 				expect(leafOutputSpy).toHaveBeenCalledTimes(1)
 				expect(finalSpy).toHaveBeenCalledTimes(1)
-				expect(bindingSpy).toHaveBeenCalledTimes(3)
-				expect(registrySpy).toHaveBeenCalledTimes(5)
+				expect(bindingSpy).toHaveBeenCalledTimes(6)
+				expect(registrySpy).toHaveBeenCalledTimes(7)
 				expect(records.at(-1)?.['processed']).toEqual(
 					checkpoint({ status: 'success', value: { title: 'defaulted' } }),
 				)
@@ -571,7 +595,11 @@ export class InvocationHistory {
 						throw new Error('Must not replay')
 					},
 				})
-				const pipeline = original.returns(v.boolean(), Binding.literal(true))
+				const pipeline = Node.sequence({
+					input: v.string(),
+					output: v.boolean(),
+					returns: Binding.literal(true),
+				}).step('initialWork', original, Binding.literal('root'))
 				const context = {
 					registry: new Registry({
 						backends: [
@@ -596,16 +624,26 @@ export class InvocationHistory {
 					processed: checkpoint({ status: 'success', value: 'saved' }),
 				}
 				const record = {
-					id: 'I2',
+					id: 'I3',
 					run: ['E1'],
 					scope: [],
-					stage: { type: 'final', previous: 'I1' },
+					stage: { type: 'final', previous: 'I2' },
 					turn: { type: 'start' },
 				}
 				const bindingSpy = vi.spyOn(await import('../binding'), 'evaluateBinding').mockImplementation(() => {
 					throw new Error('secret binding diagnostic')
 				})
-				const failed = await InvocationHistory.compile(context, [root, record], 'I2')
+				const producer = {
+					id: 'I2',
+					run: ['E1'],
+					scope: [],
+					stage: { type: 'step', stepId: 'initialWork', previous: 'I1' },
+					turn: { type: 'start' },
+					prepared: checkpoint({ status: 'success', value: 'root' }),
+					returned: checkpoint({ status: 'success', value: 'saved' }),
+					processed: checkpoint({ status: 'success', value: 'saved' }),
+				}
+				const failed = await InvocationHistory.compile(context, [root, producer, record], 'I3')
 				expect(failed.prepare()).toEqual({ status: 'success', value: undefined })
 				expect(bindingSpy).not.toHaveBeenCalled()
 				expect(await failed.run()).toEqual(executionFailure('Node run failed'))
@@ -621,13 +659,14 @@ export class InvocationHistory {
 					context,
 					[
 						root,
+						producer,
 						{
 							...record,
 							prepared: checkpoint({ status: 'success' }),
 							returned: checkpoint({ status: 'success', value: true }),
 						},
 					],
-					'I2',
+					'I3',
 				)
 				expect(await returned.run()).toBeNull()
 				expect(returned.process()).toEqual(executionFailure('Node processing failed'))
@@ -656,10 +695,16 @@ export class InvocationHistory {
 					output: v.string(),
 					run: () => ({ status: 'success', value: 'root' }),
 				})
-				const nested = original
+				const nested = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
+					.step('initialWork', original, Binding.literal('nested'))
 					.step('child', child, Binding.literal('child'))
 					.returns(v.boolean(), Binding.literal(true))
-				const pipeline = original
+				const pipeline = Node.sequence({
+					input: v.string(),
+					output: v.boolean(),
+					returns: Binding.literal(true),
+				})
+					.step('initialWork', original, Binding.literal('root'))
 					.step('nested', nested, Binding.literal('nested'))
 					.returns(v.boolean(), Binding.literal(true))
 				const errorSpy = vi.spyOn(nodeDefinition(child).error!, 'validate')
@@ -698,7 +743,7 @@ export class InvocationHistory {
 					const next = restored.next()
 					if (next.length === 0) {
 						const canonical = restored.#execution()
-						expect(canonical.root.steps.size).toBe(0)
+						expect([...canonical.root.steps.keys()]).toEqual(['initialWork'])
 						expect(canonical.invocations.get(current)?.processed).toEqual({
 							status: 'error',
 							error: { code: 'origin' },

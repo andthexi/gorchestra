@@ -16,7 +16,13 @@ function checkpoint<T>(outcome: T) {
 	return { at: 'host checkpoint', outcome }
 }
 function admission(node: PreparedNodeAST, input?: unknown, id = 'I1', run: string[] = ['E1']) {
-	return { id, run, scope: [], stage: { type: 'initial', node, input }, turn: { type: 'start' } }
+	return {
+		id,
+		run,
+		scope: [],
+		stage: { type: 'initial', node, ...(input === undefined ? {} : { input }) },
+		turn: { type: 'start' },
+	}
 }
 function host(node: unknown): HistoryContext {
 	return {
@@ -101,45 +107,66 @@ describe('Ordered and nested composition execution', () => {
 				return { status: 'success', value: true }
 			},
 		})
-		const Reviewed = Document.step('review', Review, Binding.literal('Review input')).returns(
-			v.boolean(),
-			Binding.literal(true),
-		)
-		const Pipeline = Start.step('reviewed', Reviewed, Binding.literal('Nested input'))
+		const Reviewed = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
+			.step('initialWork', Document, Binding.literal('Nested input'))
+			.step('review', Review, Binding.literal('Review input'))
+		const Pipeline = Node.sequence({
+			input: v.string(),
+			output: v.string(),
+			returns: Binding.literal('Pipeline output'),
+		})
+			.step('initialWork', Start, Binding.literal('Root input'))
+			.step('reviewed', Reviewed, Binding.literal('Nested input'))
 		const result = await execute(host(Pipeline), admission(reference, 'Root input'))
 		expect(calls).toEqual(['start:Root input', 'document:Nested input', 'review:Review input'])
 		expect(result.instructions).toEqual([
 			{
 				execution: { type: 'advance' },
 				run: ['E1'],
-				scope: ['reviewed'],
-				stage: { type: 'nested', previous: 'I1' },
+				scope: [],
+				stage: { type: 'step', stepId: 'initialWork', previous: 'I1' },
 				turn: { type: 'start' },
 			},
 			{
 				execution: { type: 'advance' },
 				run: ['E1'],
 				scope: ['reviewed'],
-				stage: { type: 'step', stepId: 'review', previous: 'I2' },
+				stage: { type: 'nested', previous: 'I2' },
 				turn: { type: 'start' },
 			},
 			{
 				execution: { type: 'advance' },
 				run: ['E1'],
 				scope: ['reviewed'],
-				stage: { type: 'final', previous: 'I3' },
+				stage: { type: 'step', stepId: 'initialWork', previous: 'I3' },
+				turn: { type: 'start' },
+			},
+			{
+				execution: { type: 'advance' },
+				run: ['E1'],
+				scope: ['reviewed'],
+				stage: { type: 'step', stepId: 'review', previous: 'I4' },
+				turn: { type: 'start' },
+			},
+			{
+				execution: { type: 'advance' },
+				run: ['E1'],
+				scope: ['reviewed'],
+				stage: { type: 'final', previous: 'I5' },
 				turn: { type: 'start' },
 			},
 			{
 				execution: { type: 'advance' },
 				run: ['E1'],
 				scope: [],
-				stage: { type: 'final', previous: 'I4' },
+				stage: { type: 'final', previous: 'I6' },
 				turn: { type: 'start' },
 			},
 		])
 		expect(result.outcomes).toEqual([
+			{ status: 'success', value: 'Root input' },
 			{ status: 'success', value: 'Pipeline output' },
+			{ status: 'success', value: 'Nested input' },
 			{ status: 'success', value: 'Document:Nested input' },
 			{ status: 'success', value: true },
 			{ status: 'success', value: true },
@@ -167,19 +194,25 @@ describe('Ordered and nested composition execution', () => {
 				return { status: 'success', value: false }
 			},
 		})
-		const pipeline = initial
+		const pipeline = Node.sequence({
+			input: v.string(),
+			output: v.string(),
+			returns: Binding.literal('Original string'),
+		})
+			.step('initialWork', initial, Binding.literal('Root'))
 			.step('review', child, Binding.literal('review'))
 			.returns(v.boolean(), Binding.literal(true))
 			.step('cleanup', child, Binding.literal('cleanup'))
 		const result = await execute(host(pipeline), admission(reference, 'Root'))
 		expect(calls).toEqual(['initial', 'review', 'cleanup'])
 		expect(result.outcomes).toEqual([
+			{ status: 'success', value: 'Root' },
 			{ status: 'success', value: 'Original string' },
 			{ status: 'success', value: false },
 			{ status: 'success', value: false },
 			{ status: 'success', value: true },
 		])
-		expect(result.instructions.at(-1)?.stage).toEqual({ type: 'final', previous: 'I3' })
+		expect(result.instructions.at(-1)?.stage).toEqual({ type: 'final', previous: 'I4' })
 		type SelectedRecord = InvocationRecord<typeof pipeline>
 		expectTypeOf<NonNullable<SelectedRecord['prepared']>['outcome']>().toEqualTypeOf<
 			| { status: 'success'; value?: string | undefined }
@@ -201,23 +234,34 @@ describe('Ordered and nested composition execution', () => {
 				return { status: 'success', value: invocation.input }
 			},
 		})
-		const inner = initial.step('same', initial, Binding.literal('leaf')).returns(v.boolean(), Binding.literal(true))
-		const middle = initial.step('same', inner, Binding.literal('inner'))
-		const outer = initial
+		const inner = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
+			.step('initialWork', initial, Binding.literal('inner'))
+			.step('same', initial, Binding.literal('leaf'))
+		const middle = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('middle') })
+			.step('initialWork', initial, Binding.literal('middle'))
+			.step('same', inner, Binding.literal('inner'))
+		const outer = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
+			.step('initialWork', initial, Binding.literal('root'))
 			.step('same', middle, Binding.literal('middle'))
 			.step('after', initial, Binding.literal('after'))
 		const result = await execute(host(outer), admission(reference, 'root'))
 		expect(calls).toEqual(['root', 'middle', 'inner', 'leaf', 'after'])
 		expect(result.instructions.map(({ scope, stage }) => [scope, stage])).toEqual([
-			[['same'], { type: 'nested', previous: 'I1' }],
-			[['same', 'same'], { type: 'nested', previous: 'I2' }],
-			[['same', 'same'], { type: 'step', stepId: 'same', previous: 'I3' }],
-			[['same', 'same'], { type: 'final', previous: 'I4' }],
-			[['same'], { type: 'final', previous: 'I5' }],
-			[[], { type: 'step', stepId: 'after', previous: 'I6' }],
-			[[], { type: 'final', previous: 'I7' }],
+			[[], { type: 'step', stepId: 'initialWork', previous: 'I1' }],
+			[['same'], { type: 'nested', previous: 'I2' }],
+			[['same'], { type: 'step', stepId: 'initialWork', previous: 'I3' }],
+			[['same', 'same'], { type: 'nested', previous: 'I4' }],
+			[['same', 'same'], { type: 'step', stepId: 'initialWork', previous: 'I5' }],
+			[['same', 'same'], { type: 'step', stepId: 'same', previous: 'I6' }],
+			[['same', 'same'], { type: 'final', previous: 'I7' }],
+			[['same'], { type: 'final', previous: 'I8' }],
+			[[], { type: 'step', stepId: 'after', previous: 'I9' }],
+			[[], { type: 'final', previous: 'I10' }],
 		])
 		expect(result.outcomes.at(-1)).toEqual({ status: 'success', value: 'root' })
+		expect(result.outcomes[1]).toEqual({ status: 'success', value: 'root' })
+		expect(result.outcomes[3]).toEqual({ status: 'success', value: 'middle' })
+		expect(result.outcomes[5]).toEqual({ status: 'success', value: 'inner' })
 	})
 
 	it('honors omitted/false AST input and output schemas at the owning boundaries', async () => {
@@ -247,7 +291,7 @@ describe('Ordered and nested composition execution', () => {
 				],
 			],
 		] as const) {
-			const result = await execute(context, admission(node))
+			const result = await execute(context, admission(node, 'input' in node ? null : undefined))
 			expect(JSON.parse(JSON.stringify(result.outcomes))).toEqual(expected)
 		}
 	})
@@ -319,13 +363,12 @@ describe('Ordered and nested composition execution', () => {
 		expect(JSON.stringify(resolved.ast)).toBe(saved)
 	})
 
-	it('passes omitted AST step input only to a child schema that accepts actual absence', async () => {
+	it('passes omitted AST step input only to a no-input child and rejects declared-input omission', async () => {
 		const observations: unknown[] = []
 		const accepting = Node.from({
-			input: v.any<string>(),
 			output: v.boolean(),
 			run: (_context, invocation) => {
-				observations.push(invocation.input)
+				observations.push(invocation)
 				return { status: 'success', value: true }
 			},
 		})
@@ -336,16 +379,7 @@ describe('Ordered and nested composition execution', () => {
 				throw new Error('Must not run')
 			},
 		})
-		for (const [node, output] of [
-			[accepting, { status: 'success', value: true }],
-			[
-				rejecting,
-				{
-					status: 'failure',
-					error: { code: 'validation', boundary: 'input', message: 'Node validation failed' },
-				},
-			],
-		] as const) {
+		for (const node of [accepting, rejecting]) {
 			const context = host(node)
 			const ast = {
 				type: 'sequence',
@@ -354,10 +388,18 @@ describe('Ordered and nested composition execution', () => {
 				output: true,
 				returns: { bind: 'literal', value: true },
 			} as const
-			const result = await execute(context, admission(ast))
-			expect(result.outcomes.at(-1)).toEqual(output)
+			if (node === rejecting) {
+				const result = await context.registry.resolve(ast)
+				expect(result.status).toBe('failure')
+				if (result.status !== 'failure' || result.error.code !== 'validation')
+					throw new Error('Expected presence rejection')
+				expect(result.error.pipeError.messages.map((message) => message.path)).toContain('steps.0.input')
+			} else {
+				const result = await execute(context, admission(ast))
+				expect(result.outcomes.at(-1)).toEqual({ status: 'success', value: true })
+			}
 		}
-		expect(observations).toEqual([undefined])
+		expect(observations).toEqual([{ type: 'start' }])
 	})
 	it('rejects skipped, cross-scope, unfinished, cyclic and competing stage lineages independently of ordering', async () => {
 		const original = Node.from({
@@ -365,53 +407,90 @@ describe('Ordered and nested composition execution', () => {
 			output: v.string(),
 			run: () => ({ status: 'success', value: 'root' }),
 		})
-		const inner = original.step('review', original, Binding.literal('review'))
-		const pipeline = original
+		const inner = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
+			.step('initialWork', original, Binding.literal('inner'))
+			.step('review', original, Binding.literal('review'))
+		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
+			.step('initialWork', original, Binding.literal('root'))
 			.step('reviewed', inner, Binding.literal('inner'))
 			.step('cleanup', original, Binding.literal('cleanup'))
 		const context = host(pipeline)
 		const { records } = await execute(context, admission(reference, 'root'))
-		const settledRoot = records[0]!
-		const nested = records[1]!
-		const review = records[2]!
-		const nestedFinal = records[3]!
-		const cleanup = records[4]!
-		const outerFinal = records[5]!
-		const planning = await InvocationHistory.compile(context, [settledRoot], 'I1')
-		expect(planning.next()[0]?.stage).toEqual({ type: 'nested', previous: 'I1' })
-		const reversed = await InvocationHistory.compile(context, [...records].reverse(), 'I6')
+		const frameworkRoot = records[0]!
+		const settledRoot = records[1]!
+		const nested = records[2]!
+		const innerWork = records[3]!
+		const review = records[4]!
+		const nestedFinal = records[5]!
+		const cleanup = records[6]!
+		const outerFinal = records[7]!
+		const planning = await InvocationHistory.compile(context, [frameworkRoot, settledRoot], 'I2')
+		expect(planning.next()[0]?.stage).toEqual({ type: 'nested', previous: 'I2' })
+		const reversed = await InvocationHistory.compile(context, [...records].reverse(), 'I8')
 		expect(reversed.canWork()).toBe(false)
 		expect(reversed.next()).toEqual([])
-		const withoutFinal = await InvocationHistory.compile(context, records.slice(0, -1).reverse(), 'I5')
-		expect(withoutFinal.next()[0]?.stage).toEqual({ type: 'final', previous: 'I5' })
+		const withoutFinal = await InvocationHistory.compile(context, records.slice(0, -1).reverse(), 'I7')
+		expect(withoutFinal.next()[0]?.stage).toEqual({ type: 'final', previous: 'I7' })
 		for (const invalid of [
-			[settledRoot, { ...cleanup, stage: { type: 'step', stepId: 'cleanup', previous: 'I1' } }],
-			[settledRoot, { ...outerFinal, stage: { type: 'final', previous: 'I1' } }],
-			[settledRoot, nested, { ...outerFinal, stage: { type: 'final', previous: 'I2' } }],
-			[settledRoot, nested, review, { ...cleanup, stage: { type: 'step', stepId: 'cleanup', previous: 'I3' } }],
-			[settledRoot, { ...nested, scope: [] }],
-			[settledRoot, { ...nested, scope: ['wrong'] }],
-			[settledRoot, { ...nested, scope: ['reviewed', 'review'] }],
-			[settledRoot, { ...nested, stage: { type: 'step', stepId: 'reviewed', previous: 'I1' } }],
-			[settledRoot, nested, { ...review, scope: [] }],
-			[settledRoot, { ...nested, stage: { type: 'nested', previous: 'missing' } }],
-			[settledRoot, { ...nested, stage: { type: 'nested', previous: 'I2' } }],
-			[settledRoot, { ...nested, stage: { type: 'nested', previous: 'I3' } }, review],
-			[settledRoot, nested, { ...nested, id: 'competing' }],
-			[settledRoot, nested, review, nestedFinal, cleanup, outerFinal, { ...outerFinal, id: 'competing-final' }],
-			[settledRoot, { ...nested, stage: { type: 'nested', previous: 'I1', node: reference } }],
-			[settledRoot, { ...nested, stage: { type: 'nested', previous: 'I1', input: 'forged' } }],
+			[settledRoot, { ...cleanup, stage: { type: 'step', stepId: 'cleanup', previous: 'I2' } }],
+			[settledRoot, { ...outerFinal, stage: { type: 'final', previous: 'I2' } }],
+			[settledRoot, nested, { ...outerFinal, stage: { type: 'final', previous: 'I3' } }],
 			[
 				settledRoot,
 				nested,
-				{ ...review, stage: { type: 'step', stepId: 'review', previous: 'I2', node: reference } },
+				innerWork,
+				review,
+				{ ...cleanup, stage: { type: 'step', stepId: 'cleanup', previous: 'I5' } },
 			],
-			[settledRoot, nested, review, { ...nestedFinal, prepared: checkpoint({ status: 'success', value: null }) }],
-			[settledRoot, { ...nested, turn: { type: 'resume', from: 'I1' } }],
+			[settledRoot, { ...nested, scope: [] }],
+			[settledRoot, { ...nested, scope: ['wrong'] }],
+			[settledRoot, { ...nested, scope: ['reviewed', 'review'] }],
+			[settledRoot, { ...nested, stage: { type: 'step', stepId: 'reviewed', previous: 'I2' } }],
+			[settledRoot, nested, innerWork, { ...review, scope: [] }],
+			[settledRoot, { ...nested, stage: { type: 'nested', previous: 'missing' } }],
+			[settledRoot, { ...nested, stage: { type: 'nested', previous: 'I3' } }],
+			[settledRoot, { ...nested, stage: { type: 'nested', previous: 'I5' } }, innerWork, review],
+			[settledRoot, nested, { ...nested, id: 'competing' }],
+			[
+				settledRoot,
+				nested,
+				innerWork,
+				review,
+				nestedFinal,
+				cleanup,
+				outerFinal,
+				{ ...outerFinal, id: 'competing-final' },
+			],
+			[settledRoot, { ...nested, stage: { type: 'nested', previous: 'I2', node: reference } }],
+			[settledRoot, { ...nested, stage: { type: 'nested', previous: 'I2', input: 'forged' } }],
+			[
+				settledRoot,
+				nested,
+				innerWork,
+				{ ...review, stage: { type: 'step', stepId: 'review', previous: 'I4', node: reference } },
+			],
+			[
+				settledRoot,
+				nested,
+				innerWork,
+				review,
+				{ ...nestedFinal, prepared: checkpoint({ status: 'success', value: null }) },
+			],
+			[settledRoot, { ...nested, turn: { type: 'resume', from: 'I2' } }],
 			[settledRoot, { ...nested, run: ['Other'] }],
-			[settledRoot, admission(reference, 'other', 'Other-root', ['Other']), { ...nested, run: ['Other'] }],
+			[
+				settledRoot,
+				admission(reference, 'other', 'Other-root', ['Other']),
+				{
+					...settledRoot,
+					id: 'Other-work',
+					run: ['Other'],
+					stage: { type: 'step', stepId: 'initialWork', previous: 'Other-root' },
+				},
+				{ ...nested, run: ['Other'] },
+			],
 		]) {
-			await expect(InvocationHistory.compile(context, invalid, 'I1')).rejects.toThrow(
+			await expect(InvocationHistory.compile(context, [frameworkRoot, ...invalid], 'I1')).rejects.toThrow(
 				new TypeError('Invalid invocation history'),
 			)
 		}
@@ -429,9 +508,9 @@ describe('Ordered and nested composition execution', () => {
 				}),
 				processed: processed === undefined ? undefined : checkpoint(processed),
 			}
-			await expect(InvocationHistory.compile(context, [predecessor, nested], 'I1')).rejects.toThrow(
-				new TypeError('Invalid invocation history'),
-			)
+			await expect(
+				InvocationHistory.compile(context, [frameworkRoot, predecessor, nested], 'I1'),
+			).rejects.toThrow(new TypeError('Invalid invocation history'))
 		}
 		const interruption = {
 			...settledRoot,
@@ -442,7 +521,7 @@ describe('Ordered and nested composition execution', () => {
 				error: { code: 'interruption', message: 'Invocation interrupted' },
 			}),
 		}
-		await expect(InvocationHistory.compile(context, [interruption, nested], 'I1')).rejects.toThrow(
+		await expect(InvocationHistory.compile(context, [frameworkRoot, interruption, nested], 'I1')).rejects.toThrow(
 			new TypeError('Invalid invocation history'),
 		)
 		const malformedProcessed = {
@@ -450,15 +529,15 @@ describe('Ordered and nested composition execution', () => {
 			returned: checkpoint({ status: 'wait', duration: 1, continuation: null }),
 			processed: checkpoint({ status: 'wait', duration: 1, continuation: null }),
 		}
-		await expect(InvocationHistory.compile(context, [malformedProcessed, nested], 'I1')).rejects.toThrow(
-			new TypeError('Invalid invocation history'),
-		)
+		await expect(
+			InvocationHistory.compile(context, [frameworkRoot, malformedProcessed, nested], 'I1'),
+		).rejects.toThrow(new TypeError('Invalid invocation history'))
 		const suspended = {
 			...settledRoot,
 			returned: checkpoint({ status: 'wait', duration: 1, continuation: null }),
 			processed: undefined,
 		}
-		await expect(InvocationHistory.compile(context, [suspended, nested], 'I1')).rejects.toThrow(
+		await expect(InvocationHistory.compile(context, [frameworkRoot, suspended, nested], 'I1')).rejects.toThrow(
 			new TypeError('Invalid invocation history'),
 		)
 	})
@@ -481,12 +560,12 @@ describe('Ordered and nested composition execution', () => {
 				return { status: 'failure', error: { code: 'execution', message: 'Cleanup stopped' } }
 			},
 		})
-		const pipeline = initial
-			.returns(v.boolean(), Binding.literal(true))
+		const pipeline = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
+			.step('initialWork', initial, Binding.literal('root'))
 			.step('cleanup', cleanup, Binding.literal('input'))
 		const result = await execute(host(pipeline), admission(reference, 'root'))
 		expect(calls).toEqual(['initial', 'cleanup'])
-		expect(result.records).toHaveLength(2)
+		expect(result.records).toHaveLength(3)
 		expect(result.outcomes.at(-1)).toEqual({
 			status: 'failure',
 			error: { code: 'execution', message: 'Cleanup stopped' },
@@ -530,25 +609,40 @@ describe('Ordered and nested composition execution', () => {
 				return { status: 'error', error: {} }
 			},
 		})
-		const nested = initial.step('review', child, Binding.literal('review'))
+		const nested = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
+			.step('initialWork', initial, Binding.literal('nested'))
+			.step('review', child, Binding.literal('review'))
 		const result = await execute(
-			host(initial.step('nested', nested, Binding.literal('nested'))),
+			host(
+				Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
+					.step('initialWork', initial, Binding.literal('root'))
+					.step('nested', nested, Binding.literal('nested')),
+			),
 			admission(reference, 'root'),
 		)
 		expect(calls).toEqual(['initial', 'initial', 'child'])
 		expect(result.outcomes.at(-1)).toEqual({ status: 'error', error: { code: 'review-error' } })
 		expect(result.records.at(-1)?.['returned']).toEqual(checkpoint({ status: 'error', error: {} }))
-		expect(result.records.at(-1)?.['stage']).toEqual({ type: 'step', stepId: 'review', previous: 'I2' })
+		expect(result.records.at(-1)?.['stage']).toEqual({ type: 'step', stepId: 'review', previous: 'I4' })
 		expect(result.records.at(-1)?.['scope']).toEqual(['nested'])
-		const illegal: unknown = Reflect.apply(Node.from, Node, [
-			{ input: v.string(), output: v.string(), run: () => ({ status: 'error', error: {} }) },
-		])
+		const illegalDefinition = {
+			input: v.string(),
+			output: v.string(),
+			run: () => ({ status: 'success' as const, value: 'root' }),
+		}
+		Reflect.set(illegalDefinition, 'run', () => ({ status: 'error', error: {} }))
+		const illegal = Node.from(illegalDefinition)
 		if (!(illegal instanceof Node)) throw new Error('Expected Node')
 		const denied = await execute(
-			host(illegal.step('child', child, Binding.literal('input'))),
+			host(
+				Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
+					.step('initialWork', illegal, Binding.literal('root'))
+					.step('child', child, Binding.literal('input')),
+			),
 			admission(reference, 'root'),
 		)
 		expect(denied.outcomes).toEqual([
+			{ status: 'success', value: 'root' },
 			{ status: 'failure', error: { code: 'execution', message: 'Node returned an unsupported outcome' } },
 		])
 		expect(calls).toEqual(['initial', 'initial', 'child'])
@@ -560,7 +654,11 @@ describe('Ordered and nested composition execution', () => {
 			output: v.string(),
 			run: (_context, invocation) => ({ status: 'success', value: invocation.input }),
 		})
-		const context = host(initial.step('child', initial, Binding.literal('child')))
+		const context = host(
+			Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
+				.step('initialWork', initial, Binding.literal('root'))
+				.step('child', initial, Binding.literal('child')),
+		)
 		const runs = [['E1/a/b'], ['E1-a-b'], ['E2/a/b']]
 		const records = runs.map((run, index) => ({
 			...admission(reference, `root-${index}`, `R${index}`, run),
@@ -576,7 +674,7 @@ describe('Ordered and nested composition execution', () => {
 					execution: { type: 'advance' },
 					run: runs[index],
 					scope: [],
-					stage: { type: 'step', stepId: 'child', previous: `R${index}` },
+					stage: { type: 'step', stepId: 'initialWork', previous: `R${index}` },
 					turn: { type: 'start' },
 				},
 			])
@@ -625,7 +723,8 @@ describe('Ordered and nested composition execution', () => {
 		})
 		if (document.status !== 'success' || review.status !== 'success')
 			throw new Error('Expected actual imported Nodes')
-		const pipeline = document.node
+		const pipeline = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
+			.step('initialWork', document.node, Binding.literal('Document input'))
 			.step('review', review.node, Binding.literal('Review input'))
 			.returns(v.boolean(), Binding.literal(true))
 		const backend = {
@@ -665,7 +764,7 @@ describe('Ordered and nested composition execution', () => {
 			output: v.string(),
 			run: () => ({ status: 'success', value: 'root' }),
 		})
-		const waiting = Node.from({
+		const waitingAuthor = Node.from({
 			input: v.string(),
 			output: v.string(),
 			continuation: v.null(),
@@ -673,18 +772,48 @@ describe('Ordered and nested composition execution', () => {
 				calls += 1
 				return { status: 'wait', duration: 1, continuation: null }
 			},
-		}).returns(v.string(), Binding.literal('never'))
-		const context = host(original.step('waiting', waiting, Binding.literal('input')))
+		})
+		const waiting = Node.sequence({
+			input: v.string(),
+			output: v.string(),
+			returns: Binding.literal('never'),
+		}).step('initialWork', waitingAuthor, Binding.literal('input'))
+		const context = host(
+			Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
+				.step('initialWork', original, Binding.literal('root'))
+				.step('waiting', waiting, Binding.literal('input')),
+		)
 		const root = {
 			...admission(reference, 'root'),
 			prepared: checkpoint({ status: 'success', value: 'root' }),
 			returned: checkpoint({ status: 'success', value: 'root' }),
 			processed: checkpoint({ status: 'success', value: 'root' }),
 		}
-		const start = await InvocationHistory.compile(context, [root], 'I1')
+		const initialWork = {
+			id: 'I2',
+			run: ['E1'],
+			scope: [],
+			stage: { type: 'step', stepId: 'initialWork', previous: 'I1' },
+			turn: { type: 'start' },
+			prepared: checkpoint({ status: 'success', value: 'root' }),
+			returned: checkpoint({ status: 'success', value: 'root' }),
+			processed: checkpoint({ status: 'success', value: 'root' }),
+		}
+		const nestedBoundary = {
+			id: 'I3',
+			run: ['E1'],
+			scope: ['waiting'],
+			stage: { type: 'nested', previous: 'I2' },
+			turn: { type: 'start' },
+			prepared: checkpoint({ status: 'success', value: 'input' }),
+			returned: checkpoint({ status: 'success', value: 'input' }),
+			processed: checkpoint({ status: 'success', value: 'input' }),
+		}
+		const saved = [root, initialWork, nestedBoundary]
+		const start = await InvocationHistory.compile(context, saved, 'I3')
 		const next = start.next()[0]!
-		const record = { id: 'I2', run: next.run, scope: next.scope, stage: next.stage, turn: next.turn }
-		const history = await InvocationHistory.compile(context, [root, record], 'I2')
+		const record = { id: 'I4', run: next.run, scope: next.scope, stage: next.stage, turn: next.turn }
+		const history = await InvocationHistory.compile(context, [...saved, record], 'I4')
 		const prepared = history.prepare()
 		const raw = await history.run()
 		expect(raw).toEqual({ status: 'wait', duration: 1, continuation: null })
@@ -695,12 +824,12 @@ describe('Ordered and nested composition execution', () => {
 				execution: { type: 'advance' },
 				run: ['E1'],
 				scope: ['waiting'],
-				stage: { type: 'nested', previous: 'I1' },
-				turn: { type: 'resume', from: 'I2' },
+				stage: { type: 'step', stepId: 'initialWork', previous: 'I3' },
+				turn: { type: 'resume', from: 'I4' },
 			},
 		])
 		const restored = await history.recompile(
-			JSON.stringify([root, { ...record, prepared: checkpoint(prepared), returned: checkpoint(raw) }]),
+			JSON.stringify([...saved, { ...record, prepared: checkpoint(prepared), returned: checkpoint(raw) }]),
 		)
 		expect(await restored.run()).toBeNull()
 		expect(restored.process()).toEqual({ status: 'wait', duration: 1, continuation: null })
@@ -719,7 +848,9 @@ describe('Ordered and nested composition execution', () => {
 			run: () => ({ status: 'success', value: true }),
 		})
 		const context = host(
-			initial.step('child', child, Binding.literal('child')).returns(v.boolean(), Binding.literal(true)),
+			Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
+				.step('initialWork', initial, Binding.literal('root'))
+				.step('child', child, Binding.literal('child')),
 		)
 		const root = {
 			...admission(reference, 'root'),
@@ -728,12 +859,22 @@ describe('Ordered and nested composition execution', () => {
 			processed: checkpoint({ status: 'success', value: 'root' }),
 		}
 		const childRecord = {
+			id: 'I3',
+			run: ['E1'],
+			scope: [],
+			stage: { type: 'step', stepId: 'child', previous: 'I2' },
+			turn: { type: 'start' },
+			prepared: checkpoint({ status: 'success', value: 'child' }),
+		}
+		const initialWork = {
 			id: 'I2',
 			run: ['E1'],
 			scope: [],
-			stage: { type: 'step', stepId: 'child', previous: 'I1' },
+			stage: { type: 'step', stepId: 'initialWork', previous: 'I1' },
 			turn: { type: 'start' },
-			prepared: checkpoint({ status: 'success', value: 'child' }),
+			prepared: checkpoint({ status: 'success', value: 'root' }),
+			returned: checkpoint({ status: 'success', value: 'root' }),
+			processed: checkpoint({ status: 'success', value: 'root' }),
 		}
 		for (const raw of [
 			{ status: 'success' },
@@ -741,8 +882,8 @@ describe('Ordered and nested composition execution', () => {
 		]) {
 			const history = await InvocationHistory.compile(
 				context,
-				JSON.stringify([root, { ...childRecord, returned: checkpoint(raw) }]),
-				'I2',
+				JSON.stringify([root, initialWork, { ...childRecord, returned: checkpoint(raw) }]),
+				'I3',
 			)
 			expect(await history.run()).toBeNull()
 			expect(history.next()).toEqual([])
@@ -758,15 +899,15 @@ describe('Ordered and nested composition execution', () => {
 			processed: checkpoint({ status: 'success', value: true }),
 		}
 		const final = {
-			id: 'I3',
+			id: 'I4',
 			run: ['E1'],
 			scope: [],
-			stage: { type: 'final', previous: 'I2' },
+			stage: { type: 'final', previous: 'I3' },
 			turn: { type: 'start' },
 			prepared: checkpoint({ status: 'success' }),
 			returned: checkpoint({ status: 'success', value: 'invalid' }),
 		}
-		const history = await InvocationHistory.compile(context, [root, childSuccess, final], 'I3')
+		const history = await InvocationHistory.compile(context, [root, initialWork, childSuccess, final], 'I4')
 		expect(history.prepare()).toBeNull()
 		expect(await history.run()).toBeNull()
 		expect(history.process()).toEqual({
@@ -782,7 +923,11 @@ describe('Ordered and nested composition execution', () => {
 			error: v.string(),
 			run: () => ({ status: 'error', error: 'saved error' }),
 		})
-		const context = host(original.step('later', original, Binding.literal('later')))
+		const context = host(
+			Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
+				.step('initialWork', original, Binding.literal('root'))
+				.step('later', original, Binding.literal('later')),
+		)
 		for (const outcome of [
 			{ status: 'error', error: 'saved error' },
 			{ status: 'failure', error: { code: 'execution', message: 'saved failure' } },
@@ -790,24 +935,34 @@ describe('Ordered and nested composition execution', () => {
 			const root = {
 				...admission(reference, 'root'),
 				prepared: checkpoint({ status: 'success', value: 'root' }),
-				returned: checkpoint(outcome),
-				processed: checkpoint(outcome),
+				returned: checkpoint({ status: 'success', value: 'root' }),
+				processed: checkpoint({ status: 'success', value: 'root' }),
 			}
-			const history = await InvocationHistory.compile(context, [root], 'I1')
-			expect(history.next()).toEqual([])
-			const successor = {
+			const producer = {
 				id: 'I2',
 				run: ['E1'],
 				scope: [],
-				stage: { type: 'step', stepId: 'later', previous: 'I1' },
+				stage: { type: 'step', stepId: 'initialWork', previous: 'I1' },
+				turn: { type: 'start' },
+				prepared: checkpoint({ status: 'success', value: 'root' }),
+				returned: checkpoint(outcome),
+				processed: checkpoint(outcome),
+			}
+			const history = await InvocationHistory.compile(context, [root, producer], 'I2')
+			expect(history.next()).toEqual([])
+			const successor = {
+				id: 'I3',
+				run: ['E1'],
+				scope: [],
+				stage: { type: 'step', stepId: 'later', previous: 'I2' },
 				turn: { type: 'start' },
 			}
-			await expect(history.recompile([root, successor])).rejects.toThrow(
+			await expect(history.recompile([root, producer, successor])).rejects.toThrow(
 				new TypeError('Invalid invocation history'),
 			)
 		}
 	})
-	it('retains default string public output after multiple independent boolean children and a separate final invocation', async () => {
+	it('retains original string producer output and explicit string final return after independent boolean children', async () => {
 		const calls: string[] = []
 		const original = Node.from({
 			input: v.string(),
@@ -826,17 +981,27 @@ describe('Ordered and nested composition execution', () => {
 			},
 		})
 		const result = await execute(
-			host(original.step('one', child, Binding.literal('one')).step('two', child, Binding.literal('two'))),
+			host(
+				Node.sequence({
+					input: v.string(),
+					output: v.string(),
+					returns: Binding.literal('Saved original string'),
+				})
+					.step('initialWork', original, Binding.literal('root'))
+					.step('one', child, Binding.literal('one'))
+					.step('two', child, Binding.literal('two')),
+			),
 			admission(reference, 'root'),
 		)
 		expect(calls).toEqual(['initial', 'one', 'two'])
 		expect(result.outcomes).toEqual([
+			{ status: 'success', value: 'root' },
 			{ status: 'success', value: 'Saved original string' },
 			{ status: 'success', value: false },
 			{ status: 'success', value: false },
 			{ status: 'success', value: 'Saved original string' },
 		])
-		expect(result.instructions.at(-1)?.stage).toEqual({ type: 'final', previous: 'I3' })
+		expect(result.instructions.at(-1)?.stage).toEqual({ type: 'final', previous: 'I4' })
 	})
 })
 

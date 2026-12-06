@@ -5,24 +5,24 @@ This glossary defines Nodes vocabulary and relationships, independent of consumi
 ## Language
 
 **Node**:
-A reusable executable definition with required input/output processing and authored `run` behavior, and optional domain-error and continuation capabilities. InvocationHistory interprets its private composition alongside supplied execution records; a Node definition is not a particular execution.
+A reusable executable definition. An authored Node has an output contract and `run` behavior, optional input, and independent domain-error/continuation capabilities. A Sequence is a framework-owned Node definition composing explicit work. Neither is a particular execution.
 _Avoid_: execution record
 
 **Processed value**:
 A value established by boundary validation and supported schema defaults. Later composition reads the saved processed value; it does not re-run its producer's validator or authoring Pipe to retrieve it.
 _Avoid_: raw input, revalidated producer output
 
-**Chain**:
-An immutable extension of a Node definition that runs an initial stage followed by locally ordered Node steps, exposing an explicitly defined public result only after successful completion.
-_Avoid_: separate Sequence type, dependency-inferred scheduler
+**Sequence**:
+A complete reusable Node definition with its own optional input boundary, explicit public output/return and ordered local steps. Framework initial entry establishes input; authored work belongs to explicit steps, followed by finalization. Immutable extension preserves the source definition.
+_Avoid_: incomplete builder, authored initial callback, dependency-inferred scheduler
 
 **Step**:
-A uniquely identified position in one chain's ordered local work. Its identifier is local to that chain; a nested chain retains its own step scope.
+A uniquely identified position in one sequence's ordered local work. Its identifier is local to that sequence; a nested sequence retains its own step scope.
 _Avoid_: global execution identifier, implicit data edge
 
 **Step summary**:
-The processed input and successful public output of an earlier step in the same chain, available by exact local identifier.
-_Avoid_: mutable result map, ancestor or sibling-chain data
+The processed input and successful public output of an earlier step in the same sequence, available by exact local identifier.
+_Avoid_: mutable result map, ancestor or sibling-sequence data
 
 **InvocationHistory**:
 A transient compiled view of execution-family records, preserving separate composition state per execution and determining local progression and child-completion joins. Authored execution produces a raw return; outcome processing establishes validated values, and read-only progression calculates which new Invocations are needed from those checkpoints and fresh family evidence. Concurrent local runs share pending execution; runtime ownership remains separate. The instance is not persisted or passed as a child request.
@@ -57,7 +57,7 @@ A prepared captured view of explicitly declared root definitions. Runtime compos
 _Avoid_: parent execution-value scope, live Registry callback
 
 **Node AST**:
-Serializable construction data with two flat variants: a Registry `reference` identifies an existing Node by module/export/version, while a `sequence` declares an optional input schema, an output schema, a final return binding and optional ordered steps. Sequence contracts are JSON Schema Draft 2020-12, compiled to Ajv validators; omitted input uses an unconstrained contract without skipping preparation. A root sequence may declare named definitions using the same reference/sequence union. It contains no executable functions or validators, and execution arguments remain separate.
+Serializable construction data with two flat variants: a Registry `reference` identifies an existing Node by module/export/version, while a `sequence` declares an optional input schema, an output schema, a final return binding and optional ordered steps. Sequence contracts are JSON Schema Draft 2020-12, compiled to Ajv validators; omitted input declares no input while retaining preparation. A root sequence may declare named definitions using the same reference/sequence union. It contains no executable functions or validators, and execution arguments remain separate.
 _Avoid_: stored execution record, live Node instance
 
 **Prepared Node AST**:
@@ -67,11 +67,11 @@ _Avoid_: unresolved authored definition, executable bundle, live Scope
 ## Relationships
 
 - Code authors define reusable Nodes; immutable composition adds ordered work without mutating the source definition.
-- A chain's initial execution owns processing its input. Step input Bindings select/assemble saved local processed values, and the child Node owns its own input processing.
+- A sequence's framework initial entry owns establishing its declared input or absence. An input-present child requires an explicit Binding; a no-input child forbids one. Each child owns its own input processing.
 - Raw authored returns and processed outcomes are distinct checkpoints; later Bindings and resumptions consume processed values, not raw return evidence.
 - Nodes calculates new Invocations, including parent resumption, from compiled processed checkpoints and terminal child execution history; the consuming runtime verifies the outcome’s origin and settlement authority and supplies fresh guarded reads and atomic admission, not a separate child-completion supervisor algorithm.
-- Registry resolves a Node AST by acquiring references and constructing self-defined sequences. The success result pairs the executable Node with its prepared AST for persistence. A root sequence's named definitions share its captured Scope; AST bindings remain local to their containing chain.
+- Registry resolves a Node AST by acquiring references and constructing self-defined sequences. The success result pairs the executable Node with its prepared AST for persistence. A root sequence's named definitions share its captured Scope; AST bindings remain local to their containing sequence.
 - Each execution retains its prepared definition beside raw input on the first root initial-start Invocation; later work reuses it without a caller-supplied live Node. Node-requiring execution inputs and child-call outputs carry prepared reference/sequence ASTs, not live Nodes or unresolved authored definitions. Asynchronous InvocationHistory compilation resolves the saved definitions through the host context Registry before work begins. Authored callbacks receive a restricted context without Registry access; Engine freshness/transaction integration and permitted-scope restoration remain separate runtime concerns.
-- A nested chain is one outer step. Its internal progress is private; its processed input and public output are the outer summary.
+- A nested sequence is one outer step. Its internal progress is private; its processed input and public output are the outer summary.
 - Preparation constructs reusable Node values; callers choose how and when to execute them and manage persistence or lifecycle around their runtime.
 - Consumers own persistence, authorization and worker lifecycle; Nodes owns reusable definitions and deterministic progression over supplied evidence.

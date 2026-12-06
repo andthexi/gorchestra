@@ -453,8 +453,16 @@ describe('Standalone restoration and isolation', () => {
 		const rootDefault = v.define<string, string>(() => '', {
 			schema: () => ({ type: 'string', default: 'whole default' }),
 		})
+		let calls = 0
 		const node: unknown = Reflect.apply(Node.from, Node, [
-			{ input: absent, output: absent, run: () => ({ status: 'success' }) },
+			{
+				output: absent,
+				run: (_context: unknown, invocation: unknown) => {
+					calls += 1
+					expect(invocation).toEqual({ type: 'start' })
+					return { status: 'success' }
+				},
+			},
 		])
 		const host = context(node)
 		const record = { ...admission(), stage: { type: 'initial', node: reference } }
@@ -474,17 +482,31 @@ describe('Standalone restoration and isolation', () => {
 			]),
 		)
 		expect(complete.process()).toBeNull()
+		expect(await complete.run()).toBeNull()
+		expect(calls).toBe(1)
 		expect(() =>
 			Node.from({ input: rootDefault, output: v.string(), run: () => ({ status: 'success', value: '' }) }),
 		).toThrow(TypeError)
-		const rejectsAbsence = await InvocationHistory.compile(
-			context(
-				Node.from({ input: v.string(), output: v.string(), run: () => ({ status: 'success', value: '' }) }),
-			),
-			[record],
-			'I1',
-		)
+		let declaredCalls = 0
+		const declared = Node.from({
+			input: v.string(),
+			output: v.string(),
+			run: () => {
+				declaredCalls += 1
+				return { status: 'success', value: '' }
+			},
+		})
+		for (const inputNode of [
+			declared,
+			Node.from({ input: absent, output: v.string(), run: () => ({ status: 'success', value: '' }) }),
+		])
+			await expect(InvocationHistory.compile(context(inputNode), roundtrip([record]), 'I1')).rejects.toThrow(
+				new TypeError('Invalid invocation history'),
+			)
+		const rejectsAbsence = await InvocationHistory.compile(context(declared), roundtrip([admission(null)]), 'I1')
 		expect(rejectsAbsence.prepare()).toEqual(validationFailure('input'))
+		expect(await rejectsAbsence.run()).toBeNull()
+		expect(declaredCalls).toBe(0)
 		const rejectsAll = v.define<string, string>(() => '', { schema: () => ({ not: {} }) })
 		const rejectingNode = Node.from({
 			input: rejectsAll,

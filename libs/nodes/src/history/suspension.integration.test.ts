@@ -242,25 +242,39 @@ describe('wait boundary validation and cumulative records', () => {
 			output: v.string(),
 			run: () => ({ status: 'success', value: 'ok' }),
 		})
-		const pipeline = original.step('capable', node, Binding.literal('child'))
+		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('ok') })
+			.step('initialWork', original, Binding.literal('original'))
+			.step('capable', node, Binding.literal('child'))
+		const prefix: Record<string, unknown>[] = [admission('original')]
+		await drive(context(pipeline), prefix, 'I1')
+		const producer = {
+			id: 'P1',
+			run: ['E1'],
+			scope: [],
+			stage: { type: 'step', stepId: 'initialWork', previous: 'I1' },
+			turn: { type: 'start' },
+			prepared: checkpoint({ status: 'success', value: 'original' }),
+		}
 		const raw = { status: 'wait', duration: 1, continuation: 'ok' }
+		const framework = structuredClone(prefix[0]!)
+		framework['returned'] = checkpoint(raw)
+		delete framework['processed']
+		const frameworkHistory = await InvocationHistory.compile(context(pipeline), [framework], 'I1')
+		expect(frameworkHistory.process()).toEqual(executionFailure())
+		await expect(frameworkHistory.recompile([{ ...framework, processed: checkpoint(raw) }])).rejects.toThrow(
+			new TypeError('Invalid invocation history'),
+		)
 		const history = await InvocationHistory.compile(
 			context(pipeline),
-			[
-				{
-					...admission('original'),
-					prepared: checkpoint({ status: 'success', value: 'original' }),
-					returned: checkpoint(raw),
-				},
-			],
-			'I1',
+			[...prefix, { ...producer, returned: checkpoint(raw) }],
+			'P1',
 		)
 		expect(history.process()).toEqual(executionFailure())
 		await expect(
 			history.recompile([
+				...prefix,
 				{
-					...admission('original'),
-					prepared: checkpoint({ status: 'success', value: 'original' }),
+					...producer,
 					returned: checkpoint(raw),
 					processed: checkpoint(raw),
 				},
@@ -361,9 +375,15 @@ describe('exact same-stage lineage and successful completing turns', () => {
 				throw new Error('Later work must not run')
 			},
 		})
-		const host = context(node.step('later', later, Binding.literal('later')))
+		const host = context(
+			Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('final') })
+				.step('initialWork', node, Binding.literal('original'))
+				.step('later', later, Binding.literal('later')),
+		)
 		const records: Record<string, unknown>[] = [admission('original')]
-		const first = await drive(host, records, 'I1')
+		const framework = await drive(host, records, 'I1')
+		records.push(admitted(framework.next[0]!, 'P1'))
+		const first = await drive(host, records, 'P1')
 		records.push(admitted(first.next[0]!, 'I2'))
 		const second = await drive(host, records, 'I2')
 		expect(second.returned).toEqual({ status: 'error', error: {} })
@@ -397,13 +417,13 @@ describe('exact same-stage lineage and successful completing turns', () => {
 			output: v.string(),
 			run: (_context, invocation) => ({ status: 'success', value: invocation.input }),
 		})
-		const nested = waiting
+		const nested = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
+			.step('initialWork', waiting, Binding.literal('entry'))
 			.step('same', waiting, Binding.literal('inner'))
-			.returns(v.boolean(), Binding.literal(true))
-		const pipeline = original
+		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('final') })
+			.step('initialWork', original, Binding.literal('root'))
 			.step('same', nested, Binding.literal('entry'))
 			.step('after', original, Binding.literal('after'))
-			.returns(v.string(), Binding.literal('final'))
 		const host = context(pipeline)
 		const records: Record<string, unknown>[] = [admission('root')]
 		let id = 'I1'
@@ -415,34 +435,39 @@ describe('exact same-stage lineage and successful completing turns', () => {
 		}
 		expect(records.map((record) => [record['id'], record['scope'], record['stage'], record['turn']])).toEqual([
 			['I1', [], { type: 'initial', node: reference, input: 'root' }, { type: 'start' }],
-			['I2', ['same'], { type: 'nested', previous: 'I1' }, { type: 'start' }],
-			['I3', ['same'], { type: 'nested', previous: 'I1' }, { type: 'resume', from: 'I2' }],
-			['I4', ['same'], { type: 'step', stepId: 'same', previous: 'I3' }, { type: 'start' }],
-			['I5', ['same'], { type: 'step', stepId: 'same', previous: 'I3' }, { type: 'resume', from: 'I4' }],
-			['I6', ['same'], { type: 'final', previous: 'I5' }, { type: 'start' }],
-			['I7', [], { type: 'step', stepId: 'after', previous: 'I6' }, { type: 'start' }],
-			['I8', [], { type: 'final', previous: 'I7' }, { type: 'start' }],
+			['I2', [], { type: 'step', stepId: 'initialWork', previous: 'I1' }, { type: 'start' }],
+			['I3', ['same'], { type: 'nested', previous: 'I2' }, { type: 'start' }],
+			['I4', ['same'], { type: 'step', stepId: 'initialWork', previous: 'I3' }, { type: 'start' }],
+			['I5', ['same'], { type: 'step', stepId: 'initialWork', previous: 'I3' }, { type: 'resume', from: 'I4' }],
+			['I6', ['same'], { type: 'step', stepId: 'same', previous: 'I5' }, { type: 'start' }],
+			['I7', ['same'], { type: 'step', stepId: 'same', previous: 'I5' }, { type: 'resume', from: 'I6' }],
+			['I8', ['same'], { type: 'final', previous: 'I7' }, { type: 'start' }],
+			['I9', [], { type: 'step', stepId: 'after', previous: 'I8' }, { type: 'start' }],
+			['I10', [], { type: 'final', previous: 'I9' }, { type: 'start' }],
 		])
 		expect(records.at(-1)?.['processed']).toEqual(checkpoint({ status: 'success', value: 'final' }))
+		expect(records[1]?.['processed']).toEqual(checkpoint({ status: 'success', value: 'root' }))
+		expect(records[4]?.['processed']).toEqual(checkpoint({ status: 'success', value: 'entry:done' }))
+		expect(records[6]?.['processed']).toEqual(checkpoint({ status: 'success', value: 'inner:done' }))
 		expect(seen).toEqual([
 			{ type: 'start', input: 'entry' },
 			{ type: 'resume', input: 'entry', continuation: null },
 			{ type: 'start', input: 'inner' },
 			{ type: 'resume', input: 'inner', continuation: null },
 		])
-		const restored = await InvocationHistory.compile(host, JSON.stringify([...records].reverse()), 'I5')
+		const restored = await InvocationHistory.compile(host, JSON.stringify([...records].reverse()), 'I7')
 		expect(restored.next()).toEqual([])
 		for (const [target, stage] of [
-			['I4', { type: 'step', stepId: 'same', previous: 'I2' }],
-			['I5', { type: 'step', stepId: 'same', previous: 'I1' }],
-			['I6', { type: 'final', previous: 'I4' }],
-			['I7', { type: 'step', stepId: 'after', previous: 'I3' }],
+			['I6', { type: 'step', stepId: 'same', previous: 'I4' }],
+			['I7', { type: 'step', stepId: 'same', previous: 'I2' }],
+			['I8', { type: 'final', previous: 'I6' }],
+			['I9', { type: 'step', stepId: 'after', previous: 'I5' }],
 		]) {
 			await expect(
 				InvocationHistory.compile(
 					host,
 					records.map((record) => (record['id'] === target ? { ...record, stage } : record)),
-					'I8',
+					'I10',
 				),
 			).rejects.toThrow(new TypeError('Invalid invocation history'))
 		}
@@ -751,7 +776,9 @@ function recordTypes() {
 	// @ts-expect-error Nodes without any selected continuation capability have no resume record.
 	const unsupported: InvocationRecord<typeof noContinuation> = address
 	void unsupported
-	const pipeline = noContinuation.step('waiting', node, Binding.literal('child'))
+	const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('ok') })
+		.step('initialWork', noContinuation, Binding.literal('original'))
+		.step('waiting', node, Binding.literal('child'))
 	void pipeline
 	const stepResume: InvocationRecord<typeof pipeline> = {
 		...address,

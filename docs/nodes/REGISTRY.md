@@ -31,12 +31,14 @@ For example, a module may export `Review` and `ReviewAlias` as the same live Nod
 
 ## Code-authored compositions as whole-export references
 
-To save a directly code-authored composition, export the complete Node from a module available through Registry and resolve a reference to that export. The saved prepared AST is one exact reference to the complete composition, not an automatically generated sequence describing its private initial callback, steps or finalizer. Its internal code and composition stay behind the module/export/version identity. This requires Registry retrievability, not a newly selected registration API or automatic package publication.
+To save a directly code-authored composition, export the complete Node from a module available through Registry and resolve a reference to that export. The saved prepared AST is one exact reference to the complete composition, not an automatically generated sequence describing its explicit authored children, steps or finalizer. Its internal code and composition stay behind the module/export/version identity. This requires Registry retrievability, not a newly selected registration API or automatic package publication.
 
 For example, a registered `document-tools` module may contain:
 
 ```ts
-export const Pipeline = Document.step('review', Review, Binding.literal('Draft'))
+export const Pipeline = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
+	.step('initialWork', Document, Binding.literal('Draft'))
+	.step('review', Review, Binding.literal('Draft'))
 ```
 
 After resolving that module's `Pipeline` export at exact version `release-7`, `result.ast` is:
@@ -95,6 +97,6 @@ Scope is internal to Registry, not a public package export or part of a resoluti
 
 ## Validation and construction order
 
-Registry resolution validates reference/sequence shapes and authored cycles before backend acquisition. It then acquires references and prepares a captured Scope for a sequence, validates the full AST and every declared Registry reference (including unused references and non-Node exports), checks all step type references before materializing local sequences, and only then constructs every local sequence and the root with retained prepared construction data. A standalone reference yields its selected Node behavior and exact reference AST without a synthetic sequence wrapper. Invalid references block later local construction. Scope construction never executes Nodes or evaluates runtime bindings. Binding-reference availability is runtime `steps.get` work, not an AST construction prepass.
+Registry resolution validates reference/sequence shapes and authored cycles before backend acquisition. It then acquires references and prepares a captured Scope for a sequence, validates the full AST and every declared Registry reference (including unused references and non-Node exports), checks all step type references and qualifies Binding presence against each actual imported/local input capability before materializing local sequences, and only then constructs every local sequence and the root with retained prepared construction data. A standalone reference yields its selected Node behavior and exact reference AST without a synthetic sequence wrapper. Invalid references block later local construction. Scope construction never executes Nodes or evaluates runtime bindings. Input Binding presence is a construction prerequisite: every input-present child requires one literal Binding and every no-input child forbids one. This includes unused local definitions and supplied `{}`/boolean schemas. Qualification evaluates no Binding, payload validator or callback. Broader Binding step-value visibility remains future #89, not a current runtime lookup API.
 
 Validation stages collect ordinary sibling errors through the selected Valleyed all-errors behavior, then stop at the next stage if invalid. Internal construction/acquisition exceptions stop the operation; Registry contains them in its public failure result rather than rejecting. Scope does not convert a construction exception to null, and no later backend or construction stage is tried as an implicit remedy.

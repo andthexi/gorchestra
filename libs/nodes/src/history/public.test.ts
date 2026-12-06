@@ -21,12 +21,13 @@ describe('@gorchestra/nodes records', () => {
 			output: v.boolean(),
 			run: () => ({ status: 'success', value: true }),
 		})
-		const pipeline = initial
+		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('initial') })
+			.step('initialWork', initial, Binding.literal('initial'))
 			.step('readonly', child, Binding.literal({ title: 'Draft', flags: [true, false] } as const))
 			.returns(v.object({ title: v.string() }), Binding.literal({ title: 'Done' } as const))
 		expect(pipeline).toBeInstanceOf(Node)
 		type Initial = Extract<InvocationRecord<typeof pipeline>, { stage: { type: 'initial'; node: unknown } }>
-		expectTypeOf<Initial['stage']['input']>().toEqualTypeOf<string | undefined>()
+		expectTypeOf<Initial['stage']['input']>().toEqualTypeOf<string>()
 		const checkedOnly = () => {
 			const invalid: Initial = {
 				id: 'I1',
@@ -152,37 +153,59 @@ function knownInvocationAddresses(widenedId: string, unionId: 'first' | 'second'
 		continuation: v.null(),
 		run: () => ({ status: 'wait', duration: 1, continuation: null }),
 	})
-	const chain = plain
+	const chain = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
+		.step('initialWork', plain, Binding.literal('plain'))
 		.step('no-continuation', plain, Binding.literal('plain'))
 		.step('waiting', waiting, Binding.literal('wait'))
-	const nestedWaiting = waiting
+	const nestedWaiting = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('wait') })
+		.step('initialWork', waiting, Binding.literal('wait'))
 		.step('inner-wait', waiting, Binding.literal('wait'))
 		.step('inner-plain', plain, Binding.literal('plain'))
-	const nestedPlain = plain.step('inner-wait', waiting, Binding.literal('wait'))
+	const nestedPlain = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
+		.step('initialWork', plain, Binding.literal('plain'))
+		.step('inner-wait', waiting, Binding.literal('wait'))
 	const nested = chain
 		.step('waiting-chain', nestedWaiting, Binding.literal('wait'))
 		.step('plain-chain', nestedPlain, Binding.literal('plain'))
-	const deep = plain.step('outer', nested, Binding.literal('plain'))
-	const explicit = waiting.returns(v.boolean(), Binding.literal(true))
+	const deep = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
+		.step('initialWork', plain, Binding.literal('plain'))
+		.step('outer', nested, Binding.literal('plain'))
+	const explicit = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) }).step(
+		'initialWork',
+		waiting,
+		Binding.literal('wait'),
+	)
 	const replaced = nestedWaiting.returns(v.number(), Binding.literal(1)).returns(v.boolean(), Binding.literal(true))
 	const appended = explicit.step('after', plain, Binding.literal('plain'))
-	const widened = plain.step(widenedId, waiting, Binding.literal('wait'))
-	const union = plain.step(unionId, waiting, Binding.literal('wait'))
-	const widenedNested = plain.step(widenedId, nestedWaiting, Binding.literal('wait'))
-	const unionNested = plain.step(unionId, nestedWaiting, Binding.literal('wait'))
+	const widened = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
+		.step('initialWork', plain, Binding.literal('plain'))
+		.step(widenedId, waiting, Binding.literal('wait'))
+	const union = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
+		.step('initialWork', plain, Binding.literal('plain'))
+		.step(unionId, waiting, Binding.literal('wait'))
+	const widenedNested = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
+		.step('initialWork', plain, Binding.literal('plain'))
+		.step(widenedId, nestedWaiting, Binding.literal('wait'))
+	const unionNested = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
+		.step('initialWork', plain, Binding.literal('plain'))
+		.step(unionId, nestedWaiting, Binding.literal('wait'))
 	const variant = chooseComposed
-		? plain.step('variant', nestedPlain, Binding.literal('wait'))
-		: plain.step('variant', waiting, Binding.literal('wait'))
+		? Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
+				.step('initialWork', plain, Binding.literal('plain'))
+				.step('variant', nestedPlain, Binding.literal('wait'))
+		: Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
+				.step('initialWork', plain, Binding.literal('plain'))
+				.step('variant', waiting, Binding.literal('wait'))
 	const start = { id: 'S1', run: ['E1'], turn: { type: 'start' } } as const
 	const resume = { id: 'R1', run: ['E1'], turn: { type: 'resume', from: 'S1' } } as const
 	const reference = { type: 'reference', module: 'nodes', export: 'Node', version: 'v1' } as const
 	const positives: readonly InvocationRecord<typeof nested>[] = [
 		{ ...start, scope: [], stage: { type: 'initial', node: reference, input: 'input' } },
-		{ ...start, scope: [], stage: { type: 'initial', node: reference } },
+		{ ...start, scope: [], stage: { type: 'step', stepId: 'initialWork', previous: 'I1' } },
 		{ ...start, scope: [], stage: { type: 'step', stepId: 'no-continuation', previous: 'I1' } },
 		{ ...resume, scope: [], stage: { type: 'step', stepId: 'waiting', previous: 'I1' } },
 		{ ...start, scope: ['waiting-chain'], stage: { type: 'nested', previous: 'I1' } },
-		{ ...resume, scope: ['waiting-chain'], stage: { type: 'nested', previous: 'I1' } },
+		{ ...resume, scope: ['waiting-chain'], stage: { type: 'step', stepId: 'initialWork', previous: 'I1' } },
 		{ ...resume, scope: ['waiting-chain'], stage: { type: 'step', stepId: 'inner-wait', previous: 'I1' } },
 		{ ...start, scope: ['waiting-chain'], stage: { type: 'step', stepId: 'inner-plain', previous: 'I1' } },
 		{ ...start, scope: ['plain-chain'], stage: { type: 'nested', previous: 'I1' } },
@@ -193,11 +216,39 @@ function knownInvocationAddresses(widenedId: string, unionId: 'first' | 'second'
 	const deepPositives: readonly InvocationRecord<typeof deep>[] = [
 		{ ...start, scope: ['outer'], stage: { type: 'nested', previous: 'I1' } },
 		{ ...resume, scope: ['outer'], stage: { type: 'step', stepId: 'waiting', previous: 'I1' } },
-		{ ...resume, scope: ['outer', 'waiting-chain'], stage: { type: 'nested', previous: 'I1' } },
+		{
+			...resume,
+			scope: ['outer', 'waiting-chain'],
+			stage: { type: 'step', stepId: 'initialWork', previous: 'I1' },
+		},
 		{ ...resume, scope: ['outer', 'waiting-chain'], stage: { type: 'step', stepId: 'inner-wait', previous: 'I1' } },
 		{ ...start, scope: ['outer', 'waiting-chain'], stage: { type: 'final', previous: 'I1' } },
 	]
 	const initialWaiting: InvocationRecord<typeof waiting> = { ...resume, scope: [], stage: { type: 'initial' } }
+	const missingInitial: InvocationRecord<typeof nested> = {
+		...start,
+		scope: [],
+		// @ts-expect-error declared sequence input is required on initial admission
+		stage: { type: 'initial', node: reference },
+	}
+	const noInput = Node.sequence({ output: v.boolean(), returns: Binding.literal(true) })
+	const noInputInitial: InvocationRecord<typeof noInput> = {
+		...start,
+		scope: [],
+		stage: { type: 'initial', node: reference },
+	}
+	const suppliedNoInput: InvocationRecord<typeof noInput> = {
+		...start,
+		scope: [],
+		// @ts-expect-error no-input initial admission cannot supply input
+		stage: { type: 'initial', node: reference, input: 'copy' },
+	}
+	// @ts-expect-error a waiting producer cannot grant its sequence entry continuation
+	const waitingEntryResume: InvocationRecord<typeof nested> = {
+		...resume,
+		scope: ['waiting-chain'],
+		stage: { type: 'nested', previous: 'I1' },
+	}
 	const explicitFinal: InvocationRecord<typeof explicit> = {
 		...start,
 		scope: [],
@@ -320,11 +371,13 @@ function knownInvocationAddresses(widenedId: string, unionId: 'first' | 'second'
 		stage: { type: 'step', stepId: 'waiting', previous: 'I1' },
 	}
 	const widenedNestedPaths: readonly InvocationRecord<typeof widenedNested>[] = [
-		{ ...resume, scope: [widenedId], stage: { type: 'nested', previous: 'I1' } },
+		{ ...start, scope: [widenedId], stage: { type: 'nested', previous: 'I1' } },
+		{ ...resume, scope: [widenedId], stage: { type: 'step', stepId: 'initialWork', previous: 'I1' } },
 		{ ...resume, scope: [widenedId], stage: { type: 'step', stepId: 'inner-wait', previous: 'I1' } },
 	]
 	const unionNestedPaths: readonly InvocationRecord<typeof unionNested>[] = [
-		{ ...resume, scope: ['first'], stage: { type: 'nested', previous: 'I1' } },
+		{ ...start, scope: ['first'], stage: { type: 'nested', previous: 'I1' } },
+		{ ...resume, scope: ['first'], stage: { type: 'step', stepId: 'initialWork', previous: 'I1' } },
 		{ ...resume, scope: ['second'], stage: { type: 'step', stepId: 'inner-wait', previous: 'I1' } },
 	]
 	const variantPaths: readonly InvocationRecord<typeof variant>[] = [
@@ -362,6 +415,11 @@ function knownInvocationAddresses(widenedId: string, unionId: 'first' | 'second'
 		positives,
 		deepPositives,
 		initialWaiting,
+		missingInitial,
+		noInput,
+		noInputInitial,
+		suppliedNoInput,
+		waitingEntryResume,
 		explicitFinal,
 		appendedFinal,
 		replacedFinal,

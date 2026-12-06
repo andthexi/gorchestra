@@ -10,7 +10,6 @@ import {
 	type ReferenceNodeAST,
 	type PreparedReferenceNodeAST,
 	type ResolveResult,
-	type JSONValue,
 } from '@gorchestra/nodes'
 
 const createNode = () =>
@@ -529,7 +528,7 @@ describe('Registry reference resolution', () => {
 				version: 'one',
 			}
 			expectTypeOf<ReturnType<Registry['resolve']>>().toEqualTypeOf<Promise<ResolveResult>>()
-			expectTypeOf<Node<string, string>>().toExtend<Node<JSONValue, JSONValue, JSONValue, JSONValue>>()
+			expectTypeOf<Node<string, string>>().toExtend<Extract<ResolveResult, { status: 'success' }>['node']>()
 			expectTypeOf<{ module: string; selector: string; version: string }>().not.toExtend<BackendLoadRequest>()
 			expectTypeOf<{
 				type: 'reference'

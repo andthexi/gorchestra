@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { Node, Registry } from '@gorchestra/nodes'
 
-import { nodeDefinition } from '../node'
-import { sequence, validation, success } from '../registry/sequence-fixture'
+import { sequence, validation, success, declaredInput } from '../registry/sequence-fixture'
 
 describe('native contract reference coordinates', () => {
 	it.each([
@@ -173,7 +172,7 @@ describe('native contract reference coordinates', () => {
 				definitions: { Valid: { ...sequence(), input: schema, output: schema } },
 			}
 			const resolved = success(await new Registry({ backends: [] }).resolve(ast))
-			expect(nodeDefinition(resolved.node).input.validate(value)).toBe(valid)
+			expect(declaredInput(resolved.node).validate(value)).toBe(valid)
 			expect(resolved.ast).toEqual(ast)
 			const pipe = v.define<string, string>(() => '', { schema: () => schema })
 			expect(
@@ -263,7 +262,7 @@ describe('native contract reference coordinates', () => {
 		]) {
 			const schema = { $defs: { Container: container }, $ref: '#/$defs/Container' + path }
 			const result = success(await new Registry({ backends: [] }).resolve({ ...sequence(), input: schema }))
-			expect(nodeDefinition(result.node).input.validate('text')).toBe(true)
+			expect(declaredInput(result.node).validate('text')).toBe(true)
 		}
 	})
 
@@ -391,8 +390,8 @@ describe('native contract reference coordinates', () => {
 				$ref: '#/$defs/' + name,
 			}
 			const resolved = success(await new Registry({ backends: [] }).resolve({ ...sequence(), input: local }))
-			expect(nodeDefinition(resolved.node).input.validate('text')).toBe(true)
-			expect(nodeDefinition(resolved.node).input.validate(true)).toBe(false)
+			expect(declaredInput(resolved.node).validate('text')).toBe(true)
+			expect(declaredInput(resolved.node).validate(true)).toBe(false)
 		}
 	})
 
@@ -408,7 +407,7 @@ describe('native contract reference coordinates', () => {
 		] as const) {
 			const schema = { $defs: { [name]: { type: 'string' }, '\ud800': true }, $ref: '#/$defs/' + ref }
 			const resolved = success(await new Registry({ backends: [] }).resolve({ ...sequence(), input: schema }))
-			expect(nodeDefinition(resolved.node).input.validate('text')).toBe(true)
+			expect(declaredInput(resolved.node).validate('text')).toBe(true)
 			expect(resolved.ast).toEqual({ ...sequence(), input: schema })
 		}
 	})

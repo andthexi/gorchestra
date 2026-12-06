@@ -3,7 +3,7 @@ import { PipeError } from 'valleyed'
 import type { NodeAST, LocalNodeAST, PreparedLocalNodeAST } from '../ast'
 import { compileSchema, SchemaCompilationError, type CompiledContract } from '../contracts'
 import type { JSONValue } from '../json'
-import type { AnyNode } from '../node'
+import { nodeDefinition, type AnyNode } from '../node'
 import type { ResolveResult } from './registry'
 
 export function validateStructure(ast: NodeAST): PipeError | undefined {
@@ -75,8 +75,15 @@ export function validateStructure(ast: NodeAST): PipeError | undefined {
 	}
 }
 
-export function compileSequences(parsed: Extract<NodeAST, { type: 'sequence' }>, errors: PipeError[]) {
-	const contracts = new Map<object, { input: CompiledContract<JSONValue>; output: CompiledContract<JSONValue> }>()
+export function compileSequences(
+	parsed: Extract<NodeAST, { type: 'sequence' }>,
+	imports: Readonly<Record<string, AnyNode>>,
+	errors: PipeError[],
+) {
+	const contracts = new Map<
+		object,
+		{ input: CompiledContract<JSONValue> | undefined; output: CompiledContract<JSONValue> }
+	>()
 	const compile = (sequence: Extract<NodeAST, { type: 'sequence' }>) => {
 		const errors: PipeError[] = []
 		const compileBoundary = (schema: Parameters<typeof compileSchema>[0], boundary: string) => {
@@ -88,9 +95,9 @@ export function compileSequences(parsed: Extract<NodeAST, { type: 'sequence' }>,
 				return undefined
 			}
 		}
-		const input = compileBoundary(sequence.input === undefined ? {} : sequence.input, 'input')
+		const input = sequence.input === undefined ? undefined : compileBoundary(sequence.input, 'input')
 		const output = compileBoundary(sequence.output, 'output')
-		if (input && output) contracts.set(sequence, { input, output })
+		if (errors.length === 0 && output) contracts.set(sequence, { input, output })
 		return errors
 	}
 	errors.push(...compile(parsed))
@@ -98,6 +105,50 @@ export function compileSequences(parsed: Extract<NodeAST, { type: 'sequence' }>,
 		if (definition.type === 'sequence')
 			errors.push(
 				...compile(definition).map((error) => PipeError.wrap('definitions', PipeError.wrap(name, error))),
+			)
+	}
+	const inputCapability = (name: string) => {
+		const definition = parsed.definitions?.[name]
+		if (definition === undefined) throw new TypeError('Definition not found')
+		switch (definition.type) {
+			case 'reference': {
+				const imported = imports[name]
+				return imported === undefined ? undefined : nodeDefinition(imported)
+			}
+			case 'sequence':
+				return contracts.get(definition)
+			default:
+				throw new TypeError('Unsupported Node AST')
+		}
+	}
+	const qualify = (sequence: Extract<NodeAST, { type: 'sequence' }>) => {
+		const failures: PipeError[] = []
+		for (const [index, step] of (sequence.steps ?? []).entries()) {
+			const capability = inputCapability(step.type)
+			if (capability === undefined) continue
+			const input = capability.input
+			if (Object.hasOwn(step, 'input') !== (input !== undefined))
+				failures.push(
+					PipeError.wrap(
+						'steps',
+						PipeError.wrap(
+							index,
+							PipeError.root(
+								input === undefined ? 'Child forbids input Binding' : 'Child requires input Binding',
+								step.input,
+								'input',
+							),
+						),
+					),
+				)
+		}
+		return failures
+	}
+	errors.push(...qualify(parsed))
+	for (const [name, definition] of Object.entries(parsed.definitions ?? {})) {
+		if (definition.type === 'sequence')
+			errors.push(
+				...qualify(definition).map((error) => PipeError.wrap('definitions', PipeError.wrap(name, error))),
 			)
 	}
 	return contracts

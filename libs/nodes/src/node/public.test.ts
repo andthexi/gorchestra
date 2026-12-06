@@ -4,9 +4,11 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import { Binding, Node, type JSONValue, type NodeContract, type NodeAST, type RunContext } from '@gorchestra/nodes'
 
 function callbackContextTypes() {
-	const runtime = null as unknown as RunContext
-	// @ts-expect-error fixed limits cannot be replaced
-	runtime.limits = { maxChildrenPerCall: 10, maxPayloadBytes: 1_048_576 }
+	const invalid = (runtime: RunContext) => {
+		// @ts-expect-error fixed limits cannot be replaced
+		runtime.limits = { maxChildrenPerCall: 10, maxPayloadBytes: 1_048_576 }
+	}
+	void invalid
 }
 void callbackContextTypes
 
@@ -63,10 +65,10 @@ describe('@gorchestra/nodes authoring', () => {
 				// @ts-expect-error the output contract cannot be widened by run
 				run: () => ({ status: 'success', value: true }),
 			})
+			// @ts-expect-error error outcomes require an error contract
 			Node.from({
 				input: v.string(),
 				output: v.string(),
-				// @ts-expect-error error outcomes require an error contract
 				run: () => ({ status: 'error', error: 'not declared' }),
 			})
 			Node.from({
@@ -132,7 +134,9 @@ describe('@gorchestra/nodes authoring', () => {
 			continuation: v.null(),
 			run: () => ({ status: 'success', value: true }),
 		})
-		const composed = initial
+		const base = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('Draft') })
+		const composed = base
+			.step('initialWork', initial, Binding.literal('Draft'))
 			.returns(v.number(), Binding.literal(1))
 			.step('review', child, Binding.literal({ title: 'Draft' }))
 		expect(composed).toBeInstanceOf(Node)
@@ -143,7 +147,8 @@ describe('@gorchestra/nodes authoring', () => {
 		expectTypeOf<Channels['continuation']>().toBeNever()
 		expectTypeOf<Channels['stages']['initialOutput']>().toEqualTypeOf<string>()
 		expectTypeOf<Channels['stages']['initialError']>().toBeNever()
-		expectTypeOf<keyof Channels['stages']['steps']>().toEqualTypeOf<'review'>()
+		expectTypeOf<keyof Channels['stages']['steps']>().toEqualTypeOf<'initialWork' | 'review'>()
+		expectTypeOf<Channels['stages']['steps']['initialWork']>().toEqualTypeOf<{ input: string; output: string }>()
 		expectTypeOf<Channels['stages']['steps']['review']>().toEqualTypeOf<{
 			input: { title: string }
 			output: boolean
@@ -154,17 +159,17 @@ describe('@gorchestra/nodes authoring', () => {
 		>()
 		const checkedOnly = () => {
 			// @ts-expect-error child input cannot widen to the Binding value
-			initial.step('review', child, Binding.literal({ title: false }))
+			base.step('review', child, Binding.literal({ title: false }))
 			// @ts-expect-error return contract cannot widen to the Binding value
-			initial.returns(v.boolean(), Binding.literal('wrong'))
+			base.returns(v.boolean(), Binding.literal('wrong'))
 			// @ts-expect-error callbacks are not Bindings
-			initial.step('review', child, () => ({ title: 'Draft' }))
+			base.step('review', child, () => ({ title: 'Draft' }))
 			// @ts-expect-error Bindings are required
-			initial.step('review', child)
+			base.step('review', child)
 			// @ts-expect-error non-Nodes do not grant input inference
-			initial.step('review', {}, Binding.literal({ title: 'Draft' }))
+			base.step('review', {}, Binding.literal({ title: 'Draft' }))
 			// @ts-expect-error return requires actual contract
-			initial.returns({ type: 'string' }, Binding.literal('Draft'))
+			base.returns({ type: 'string' }, Binding.literal('Draft'))
 			const invalid: NodeAST = {
 				type: 'sequence',
 				// @ts-expect-error typed schema data cannot include executable functions
@@ -179,7 +184,9 @@ describe('@gorchestra/nodes authoring', () => {
 			Extract<NodeChannels<typeof replaced>['stages']['outcome'], { status: 'success' }>['value']
 		>().toEqualTypeOf<string | boolean | null>()
 		expectTypeOf<NodeChannels<typeof replaced>['output']>().toEqualTypeOf<null>()
-		const nested = initial.step('nested', replaced, Binding.literal('Draft'))
+		const nested = base
+			.step('initialWork', initial, Binding.literal('Draft'))
+			.step('nested', replaced, Binding.literal('Draft'))
 		expect(nested).toBeInstanceOf(Node)
 		expectTypeOf<NodeChannels<typeof nested>['stages']['steps']['nested']>().toEqualTypeOf<{
 			input: string

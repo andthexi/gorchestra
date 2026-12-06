@@ -44,11 +44,12 @@ describe('family lineage validation', () => {
 				}
 			},
 		})
-		const pipeline = request.step(
-			'nested',
-			leaf.step('request', request, Binding.literal('nested request')),
-			Binding.literal('nested'),
-		)
+		const nested = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('nested') })
+			.step('initialWork', leaf, Binding.literal('nested'))
+			.step('request', request, Binding.literal('nested request'))
+		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('original') })
+			.step('initialWork', request, Binding.literal('original'))
+			.step('nested', nested, Binding.literal('nested'))
 		const records: Record<string, unknown>[] = [admission(parentAST, 'original')]
 		const host = family({ parents: { Parent: pipeline }, leaves: { Leaf: leaf } }, records)
 		let id = 'I1'
@@ -65,6 +66,21 @@ describe('family lineage validation', () => {
 			id = `I${records.length + 1}`
 			records.push(admit(result.next[0]!, id))
 		}
+		expect(records[1]).toMatchObject({
+			scope: [],
+			stage: { type: 'step', stepId: 'initialWork', previous: 'I1' },
+			processed: { outcome: { status: 'callChildren', children: [{ id: 'same', run: ['E1', 'same'] }] } },
+		})
+		expect(records[3]).toMatchObject({
+			scope: [],
+			stage: { type: 'step', stepId: 'initialWork', previous: 'I1' },
+			processed: { outcome: { status: 'success', value: 'original' } },
+		})
+		expect(records[5]).toMatchObject({
+			scope: ['nested'],
+			stage: { type: 'step', stepId: 'initialWork', previous: 'I5' },
+			processed: { outcome: { status: 'success', value: 'nested' } },
+		})
 	})
 	it('rejects missing/raw-only/conflicting request admission and premature resumes, accepting order-independent exact JSON values', async () => {
 		const input = { z: 'exact', a: { b: 2, a: 1 } }
@@ -164,7 +180,8 @@ describe('family lineage validation', () => {
 		})
 		for (const composed of [
 			parent,
-			leaf
+			Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('original') })
+				.step('initialWork', leaf, Binding.literal('original'))
 				.step('request', stageParent, Binding.literal('request'))
 				.step('again', stageParent, Binding.literal('again')),
 		]) {

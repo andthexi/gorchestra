@@ -1,7 +1,7 @@
 import { PipeError, v, type Pipe, type PipeInput } from 'valleyed'
 
 import type { LiteralInstruction } from '../binding'
-import type { JSONValue } from '../json'
+import { inputPresence, type JSONValue } from '../json'
 
 export type ReferenceNodeAST = {
 	type: 'reference'
@@ -122,17 +122,21 @@ const sequenceFields = {
 	input: v.optional(schemaAST),
 	output: schemaAST,
 	returns: literalAST,
-	steps: v.optional(v.array(strictObject({ id: nonblank, type: nonblank, input: v.optional(literalAST) }))),
+	steps: v.optional(
+		v.array(inputPresence(strictObject({ id: nonblank, type: nonblank, input: v.optional(literalAST) }))),
+	),
 }
 
 function nodeShape<R extends ReferenceNodeAST | PreparedReferenceNodeAST>(reference: Pipe<R, R>) {
 	const local = v.discriminate((value) => value.type, {
 		reference,
-		sequence: strictObject(sequenceFields),
+		sequence: inputPresence(strictObject(sequenceFields)),
 	})
 	return v.discriminate((value) => value.type, {
 		reference,
-		sequence: strictObject({ ...sequenceFields, definitions: v.optional(v.record(nonblank, local)) }),
+		sequence: inputPresence(
+			strictObject({ ...sequenceFields, definitions: v.optional(v.record(nonblank, local)) }),
+		),
 	})
 }
 
@@ -173,5 +177,28 @@ if (import.meta.vitest) {
 			export: 'Review',
 			version: 'stable',
 		})
+	})
+
+	it('preserves strict full shape chains for authored and prepared sequence input boundaries', () => {
+		const sequence = { type: 'sequence', output: true, returns: { bind: 'literal', value: true } }
+		for (const pipe of [nodeAST, preparedNodeAST]) {
+			const validate = v.compile(pipe, { allErrors: true })
+			for (const [value, path] of [
+				[{ ...sequence, extra: true }, 'extra'],
+				[{ ...sequence, definitions: { Local: { ...sequence, extra: true } } }, 'definitions.Local.extra'],
+				[{ ...sequence, steps: [{ id: 'step', type: 'Local', extra: true }] }, 'steps.0.extra'],
+				[{ type: 'reference', module: 'work', export: 'Work', version: 'v1', extra: true }, 'extra'],
+			] as const) {
+				const result = validate(value)
+				expect(result).toBeInstanceOf(PipeError)
+				if (!(result instanceof PipeError)) throw new Error('Expected strict shape validation')
+				expect(result.messages.map((message) => message.path)).toContain(path)
+			}
+			const valid = validate(sequence)
+			expect(valid).toEqual(sequence)
+			expect(valid).not.toHaveProperty('input')
+			const supplied = validate({ ...sequence, input: undefined })
+			expect(supplied).toBeInstanceOf(PipeError)
+		}
 	})
 }
