@@ -1,2 +1,15 @@
-export { Binding, bindingFromAST, bindingInstruction, evaluateBinding } from './binding'
-export type { LiteralInstruction } from './binding'
+export {
+	Binding,
+	LiteralBinding,
+	InputBinding,
+	StepBinding,
+	ObjectBinding,
+	ArrayBinding,
+	BindingEvaluationError,
+	bindingFromAST,
+	qualifyBinding,
+	bindingInstruction,
+	createBinding,
+	evaluateBinding,
+} from './binding'
+export type { BindingAuthoringFactory, BindingFactory, DeepReadonly } from './binding'

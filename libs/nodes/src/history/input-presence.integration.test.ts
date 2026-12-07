@@ -1,14 +1,7 @@
 import { v } from 'valleyed'
 import { expect, it, vi } from 'vitest'
 
-import {
-	Binding,
-	InvocationHistory,
-	Node,
-	Registry,
-	type HistoryContext,
-	type PreparedNodeAST,
-} from '@gorchestra/nodes'
+import { InvocationHistory, Node, Registry, type HistoryContext, type PreparedNodeAST } from '@gorchestra/nodes'
 
 import { nodeDefinition } from '../node'
 import { admit, checkpoint } from './family-fixture'
@@ -89,11 +82,11 @@ it('runs no-input empty/nested sequences through restored absent preparation and
 			return { status: 'success', value: true }
 		},
 	})
-	const Empty = Node.sequence({ output: v.boolean(), returns: Binding.literal(true) })
-	const Nested = Node.sequence({ output: v.boolean(), returns: Binding.literal(true) }).step('work', Work)
+	const Empty = Node.sequence({ output: v.boolean(), returns: (b) => b.literal(true) })
+	const Nested = Node.sequence({ output: v.boolean(), returns: (b) => b.literal(true) }).step('work', Work)
 	for (const Pipeline of [
 		Empty,
-		Node.sequence({ output: v.string(), returns: Binding.literal('done') }).step('nested', Nested),
+		Node.sequence({ output: v.string(), returns: (b) => b.literal('done') }).step('nested', Nested),
 	]) {
 		const context = host({ Work: Pipeline })
 		const records: Record<string, unknown>[] = [root()]

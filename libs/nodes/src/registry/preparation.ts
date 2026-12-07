@@ -1,6 +1,7 @@
 import { PipeError } from 'valleyed'
 
 import type { NodeAST, LocalNodeAST, PreparedLocalNodeAST } from '../ast'
+import { qualifyBinding } from '../binding'
 import { compileSchema, SchemaCompilationError, type CompiledContract } from '../contracts'
 import type { JSONValue } from '../json'
 import { nodeDefinition, type AnyNode } from '../node'
@@ -123,11 +124,11 @@ export function compileSequences(
 	}
 	const qualify = (sequence: Extract<NodeAST, { type: 'sequence' }>) => {
 		const failures: PipeError[] = []
+		const visible = new Map<string, boolean | undefined>()
 		for (const [index, step] of (sequence.steps ?? []).entries()) {
 			const capability = inputCapability(step.type)
-			if (capability === undefined) continue
-			const input = capability.input
-			if (Object.hasOwn(step, 'input') !== (input !== undefined))
+			const input = capability?.input
+			if (capability !== undefined && Object.hasOwn(step, 'input') !== (input !== undefined))
 				failures.push(
 					PipeError.wrap(
 						'steps',
@@ -141,7 +142,19 @@ export function compileSequences(
 						),
 					),
 				)
+			if (step.input !== undefined)
+				failures.push(
+					...qualifyBinding(step.input, sequence.input !== undefined, visible).map((error) =>
+						PipeError.wrap('steps', PipeError.wrap(index, PipeError.wrap('input', error))),
+					),
+				)
+			visible.set(step.id, capability === undefined ? undefined : input !== undefined)
 		}
+		failures.push(
+			...qualifyBinding(sequence.returns, sequence.input !== undefined, visible).map((error) =>
+				PipeError.wrap('returns', error),
+			),
+		)
 		return failures
 	}
 	errors.push(...qualify(parsed))

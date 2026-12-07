@@ -1,5 +1,6 @@
 import { PipeError, v } from 'valleyed'
 
+import { BindingEvaluationError } from '../binding'
 import { Node, nodeDefinition } from '../node'
 import type { ChildResult, RunContext } from '../node'
 import { Registry } from '../registry'
@@ -14,7 +15,7 @@ import {
 	type Evidence,
 	type Execution,
 } from './evidence'
-import { executionFailure, finalReturn, evaluateOutcome, evaluateStepInput } from './execution'
+import { bindingFailure, executionFailure, finalReturn, evaluateOutcome, evaluateStepInput } from './execution'
 import { captureHistory } from './history-input'
 import { payloadFits } from './payload'
 import {
@@ -133,7 +134,14 @@ export class InvocationHistory {
 					break
 				case 'step':
 				case 'nested': {
-					value = evaluateStepInput(this.#rootDefinition(), evidence)
+					try {
+						value = evaluateStepInput(this.#rootDefinition(), this.#execution(), evidence)
+					} catch (error) {
+						if (!(error instanceof BindingEvaluationError)) throw error
+						outcome = bindingFailure()
+						this.#save({ ...evidence, prepared: outcome } as Evidence)
+						return structuredClone(outcome)
+					}
 					break
 				}
 				case 'final':
@@ -295,7 +303,6 @@ export class InvocationHistory {
 		if (import.meta.vitest) {
 			const { it, expect, vi } = import.meta.vitest
 			it('publishes resumed input/output references without duplicate preparation or replay and plans without effects', async () => {
-				const { Binding } = await import('../binding')
 				const waiting = Node.from({
 					input: v.object({ title: v.string() }),
 					output: v.object({ done: v.boolean() }),
@@ -314,10 +321,10 @@ export class InvocationHistory {
 				const pipeline = Node.sequence({
 					input: v.object({ title: v.string() }),
 					output: v.object({ done: v.boolean() }),
-					returns: Binding.literal({ done: true }),
+					returns: (b) => b.literal({ done: true }),
 				})
-					.step('initialWork', waiting, Binding.literal({ title: 'root' }))
-					.step('leaf', waiting, Binding.literal({ title: 'leaf' }))
+					.step('initialWork', waiting, (b) => b.literal({ title: 'root' }))
+					.step('leaf', waiting, (b) => b.literal({ title: 'leaf' }))
 				const context = {
 					registry: new Registry({
 						backends: [{ load: () => ({ status: 'success', version: 'v1', exports: { Work: pipeline } }) }],
@@ -442,7 +449,6 @@ export class InvocationHistory {
 			}
 
 			it('keeps canonical timestamp-free scope summaries linked to established evidence and next strictly read-only', async () => {
-				const { Binding } = await import('../binding')
 				const observations: unknown[] = []
 				const payload = v.define<{ title?: string }, { title?: string }>(() => ({}), {
 					schema: () => ({
@@ -471,14 +477,14 @@ export class InvocationHistory {
 				const nested = Node.sequence({
 					input: v.object({}),
 					output: v.boolean(),
-					returns: Binding.literal(true),
+					returns: (b) => b.literal(true),
 				})
-					.step('initialWork', original, Binding.literal({}))
-					.step('leaf', leaf, Binding.literal({}))
-					.returns(v.boolean(), Binding.literal(true))
-				const pipeline = Node.sequence({ input: v.object({}), output: payload, returns: Binding.literal({}) })
-					.step('initialWork', original, Binding.literal({}))
-					.step('nested', nested, Binding.literal({}))
+					.step('initialWork', original, (b) => b.literal({}))
+					.step('leaf', leaf, (b) => b.literal({}))
+					.returns(v.boolean(), (b) => b.literal(true))
+				const pipeline = Node.sequence({ input: v.object({}), output: payload, returns: (b) => b.literal({}) })
+					.step('initialWork', original, (b) => b.literal({}))
+					.step('nested', nested, (b) => b.literal({}))
 				const bindingSpy = vi.spyOn(await import('../binding'), 'evaluateBinding')
 				const inputSpy = vi.spyOn(nodeDefinition(original).input, 'validate')
 				const outputSpy = vi.spyOn(nodeDefinition(original).output, 'validate')
@@ -587,7 +593,6 @@ export class InvocationHistory {
 				vi.restoreAllMocks()
 			})
 			it('contains final Binding and output-validator exceptions at their owning phases without replay', async () => {
-				const { Binding } = await import('../binding')
 				const original = Node.from({
 					input: v.string(),
 					output: v.string(),
@@ -598,8 +603,8 @@ export class InvocationHistory {
 				const pipeline = Node.sequence({
 					input: v.string(),
 					output: v.boolean(),
-					returns: Binding.literal(true),
-				}).step('initialWork', original, Binding.literal('root'))
+					returns: (b) => b.literal(true),
+				}).step('initialWork', original, (b) => b.literal('root'))
 				const context = {
 					registry: new Registry({
 						backends: [
@@ -677,7 +682,6 @@ export class InvocationHistory {
 				vi.restoreAllMocks()
 			})
 			it('processes nested producer error once and never invokes public aggregate or final validators', async () => {
-				const { Binding } = await import('../binding')
 				const child = Node.from({
 					input: v.string(),
 					output: v.string(),
@@ -695,18 +699,22 @@ export class InvocationHistory {
 					output: v.string(),
 					run: () => ({ status: 'success', value: 'root' }),
 				})
-				const nested = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-					.step('initialWork', original, Binding.literal('nested'))
-					.step('child', child, Binding.literal('child'))
-					.returns(v.boolean(), Binding.literal(true))
+				const nested = Node.sequence({
+					input: v.string(),
+					output: v.boolean(),
+					returns: (b) => b.literal(true),
+				})
+					.step('initialWork', original, (b) => b.literal('nested'))
+					.step('child', child, (b) => b.literal('child'))
+					.returns(v.boolean(), (b) => b.literal(true))
 				const pipeline = Node.sequence({
 					input: v.string(),
 					output: v.boolean(),
-					returns: Binding.literal(true),
+					returns: (b) => b.literal(true),
 				})
-					.step('initialWork', original, Binding.literal('root'))
-					.step('nested', nested, Binding.literal('nested'))
-					.returns(v.boolean(), Binding.literal(true))
+					.step('initialWork', original, (b) => b.literal('root'))
+					.step('nested', nested, (b) => b.literal('nested'))
+					.returns(v.boolean(), (b) => b.literal(true))
 				const errorSpy = vi.spyOn(nodeDefinition(child).error!, 'validate')
 				const nestedFinalSpy = vi.spyOn(nodeDefinition(nested).publicOutput, 'validate')
 				const outerFinalSpy = vi.spyOn(nodeDefinition(pipeline).publicOutput, 'validate')

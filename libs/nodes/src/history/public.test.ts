@@ -2,7 +2,6 @@ import { v } from 'valleyed'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import {
-	Binding,
 	Node,
 	type InvocationRecord,
 	type ProcessedCallChildrenOutcome,
@@ -21,10 +20,10 @@ describe('@gorchestra/nodes records', () => {
 			output: v.boolean(),
 			run: () => ({ status: 'success', value: true }),
 		})
-		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('initial') })
-			.step('initialWork', initial, Binding.literal('initial'))
-			.step('readonly', child, Binding.literal({ title: 'Draft', flags: [true, false] } as const))
-			.returns(v.object({ title: v.string() }), Binding.literal({ title: 'Done' } as const))
+		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('initial') })
+			.step('initialWork', initial, (b) => b.literal('initial'))
+			.step('readonly', child, (b) => b.literal({ title: 'Draft', flags: [true, false] } as const))
+			.returns(v.object({ title: v.string() }), (b) => b.literal({ title: 'Done' } as const))
 		expect(pipeline).toBeInstanceOf(Node)
 		type Initial = Extract<InvocationRecord<typeof pipeline>, { stage: { type: 'initial'; node: unknown } }>
 		expectTypeOf<Initial['stage']['input']>().toEqualTypeOf<string>()
@@ -153,49 +152,49 @@ function knownInvocationAddresses(widenedId: string, unionId: 'first' | 'second'
 		continuation: v.null(),
 		run: () => ({ status: 'wait', duration: 1, continuation: null }),
 	})
-	const chain = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
-		.step('initialWork', plain, Binding.literal('plain'))
-		.step('no-continuation', plain, Binding.literal('plain'))
-		.step('waiting', waiting, Binding.literal('wait'))
-	const nestedWaiting = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('wait') })
-		.step('initialWork', waiting, Binding.literal('wait'))
-		.step('inner-wait', waiting, Binding.literal('wait'))
-		.step('inner-plain', plain, Binding.literal('plain'))
-	const nestedPlain = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
-		.step('initialWork', plain, Binding.literal('plain'))
-		.step('inner-wait', waiting, Binding.literal('wait'))
+	const chain = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('plain') })
+		.step('initialWork', plain, (b) => b.literal('plain'))
+		.step('no-continuation', plain, (b) => b.literal('plain'))
+		.step('waiting', waiting, (b) => b.literal('wait'))
+	const nestedWaiting = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('wait') })
+		.step('initialWork', waiting, (b) => b.literal('wait'))
+		.step('inner-wait', waiting, (b) => b.literal('wait'))
+		.step('inner-plain', plain, (b) => b.literal('plain'))
+	const nestedPlain = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('plain') })
+		.step('initialWork', plain, (b) => b.literal('plain'))
+		.step('inner-wait', waiting, (b) => b.literal('wait'))
 	const nested = chain
-		.step('waiting-chain', nestedWaiting, Binding.literal('wait'))
-		.step('plain-chain', nestedPlain, Binding.literal('plain'))
-	const deep = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
-		.step('initialWork', plain, Binding.literal('plain'))
-		.step('outer', nested, Binding.literal('plain'))
-	const explicit = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) }).step(
+		.step('waiting-chain', nestedWaiting, (b) => b.literal('wait'))
+		.step('plain-chain', nestedPlain, (b) => b.literal('plain'))
+	const deep = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('plain') })
+		.step('initialWork', plain, (b) => b.literal('plain'))
+		.step('outer', nested, (b) => b.literal('plain'))
+	const explicit = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) }).step(
 		'initialWork',
 		waiting,
-		Binding.literal('wait'),
+		(b) => b.literal('wait'),
 	)
-	const replaced = nestedWaiting.returns(v.number(), Binding.literal(1)).returns(v.boolean(), Binding.literal(true))
-	const appended = explicit.step('after', plain, Binding.literal('plain'))
-	const widened = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
-		.step('initialWork', plain, Binding.literal('plain'))
-		.step(widenedId, waiting, Binding.literal('wait'))
-	const union = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
-		.step('initialWork', plain, Binding.literal('plain'))
-		.step(unionId, waiting, Binding.literal('wait'))
-	const widenedNested = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
-		.step('initialWork', plain, Binding.literal('plain'))
-		.step(widenedId, nestedWaiting, Binding.literal('wait'))
-	const unionNested = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
-		.step('initialWork', plain, Binding.literal('plain'))
-		.step(unionId, nestedWaiting, Binding.literal('wait'))
+	const replaced = nestedWaiting.returns(v.number(), (b) => b.literal(1)).returns(v.boolean(), (b) => b.literal(true))
+	const appended = explicit.step('after', plain, (b) => b.literal('plain'))
+	const widened = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('plain') })
+		.step('initialWork', plain, (b) => b.literal('plain'))
+		.step(widenedId, waiting, (b) => b.literal('wait'))
+	const union = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('plain') })
+		.step('initialWork', plain, (b) => b.literal('plain'))
+		.step(unionId, waiting, (b) => b.literal('wait'))
+	const widenedNested = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('plain') })
+		.step('initialWork', plain, (b) => b.literal('plain'))
+		.step(widenedId, nestedWaiting, (b) => b.literal('wait'))
+	const unionNested = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('plain') })
+		.step('initialWork', plain, (b) => b.literal('plain'))
+		.step(unionId, nestedWaiting, (b) => b.literal('wait'))
 	const variant = chooseComposed
-		? Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
-				.step('initialWork', plain, Binding.literal('plain'))
-				.step('variant', nestedPlain, Binding.literal('wait'))
-		: Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('plain') })
-				.step('initialWork', plain, Binding.literal('plain'))
-				.step('variant', waiting, Binding.literal('wait'))
+		? Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('plain') })
+				.step('initialWork', plain, (b) => b.literal('plain'))
+				.step('variant', nestedPlain, (b) => b.literal('wait'))
+		: Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('plain') })
+				.step('initialWork', plain, (b) => b.literal('plain'))
+				.step('variant', waiting, (b) => b.literal('wait'))
 	const start = { id: 'S1', run: ['E1'], turn: { type: 'start' } } as const
 	const resume = { id: 'R1', run: ['E1'], turn: { type: 'resume', from: 'S1' } } as const
 	const reference = { type: 'reference', module: 'nodes', export: 'Node', version: 'v1' } as const
@@ -231,7 +230,7 @@ function knownInvocationAddresses(widenedId: string, unionId: 'first' | 'second'
 		// @ts-expect-error declared sequence input is required on initial admission
 		stage: { type: 'initial', node: reference },
 	}
-	const noInput = Node.sequence({ output: v.boolean(), returns: Binding.literal(true) })
+	const noInput = Node.sequence({ output: v.boolean(), returns: (b) => b.literal(true) })
 	const noInputInitial: InvocationRecord<typeof noInput> = {
 		...start,
 		scope: [],

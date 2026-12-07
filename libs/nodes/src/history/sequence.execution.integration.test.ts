@@ -1,14 +1,7 @@
 import { v } from 'valleyed'
 import { describe, expect, it, vi } from 'vitest'
 
-import {
-	Binding,
-	InvocationHistory,
-	Node,
-	Registry,
-	type HistoryContext,
-	type InvocationRecord,
-} from '@gorchestra/nodes'
+import { InvocationHistory, Node, Registry, type HistoryContext, type InvocationRecord } from '@gorchestra/nodes'
 
 import { nodeDefinition } from '../node'
 
@@ -86,8 +79,8 @@ describe('explicit sequence execution', () => {
 		const Pipeline = Node.sequence({
 			input: v.string(),
 			output: v.boolean(),
-			returns: Binding.literal(true),
-		}).step('review', Review, Binding.literal('Review'))
+			returns: (b) => b.literal(true),
+		}).step('review', Review, (b) => b.literal('Review'))
 		const outputValidation = nodeDefinition(Pipeline).publicOutput.validate
 		const resolved = await host(Pipeline).registry.resolve({
 			type: 'reference',
@@ -126,8 +119,8 @@ describe('explicit sequence execution', () => {
 		const Pipeline = Node.sequence({
 			input: v.object({ title: v.string() }),
 			output: v.boolean(),
-			returns: Binding.literal(true),
-		}).step('review', Review, Binding.literal('independent review input'))
+			returns: (b) => b.literal(true),
+		}).step('review', Review, (b) => b.literal('independent review input'))
 		const result = await drive(
 			host(Pipeline),
 			{ type: 'reference', module: 'pipelines', export: 'Pipeline', version: 'v1' },
@@ -148,7 +141,7 @@ describe('explicit sequence execution', () => {
 				return { status: 'success', value: true }
 			},
 		})
-		const empty = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
+		const empty = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
 		const emptyFinal: InvocationRecord<typeof empty> = {
 			id: 'I2',
 			run: ['E1'],
@@ -159,19 +152,19 @@ describe('explicit sequence execution', () => {
 			returned: checkpoint({ status: 'success' as const, value: true }),
 		}
 		expect(emptyFinal.prepared.outcome).toEqual({ status: 'success' })
-		const base = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
+		const base = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
 		const changed = base
-			.returns(v.string(), Binding.literal('done'))
-			.step('cleanup', Work, Binding.literal('after return'))
+			.returns(v.string(), (b) => b.literal('done'))
+			.step('cleanup', Work, (b) => b.literal('after return'))
 		const Nested = Node.sequence({
 			input: v.string(),
 			output: v.string(),
-			returns: Binding.literal('nested'),
-		}).step('work', Work, Binding.literal('nested work'))
-		const outer = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) }).step(
+			returns: (b) => b.literal('nested'),
+		}).step('work', Work, (b) => b.literal('nested work'))
+		const outer = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) }).step(
 			'nested',
 			Nested,
-			Binding.literal('nested input'),
+			(b) => b.literal('nested input'),
 		)
 		const emptyRun = await drive(
 			host(empty),

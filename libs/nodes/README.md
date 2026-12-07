@@ -1,6 +1,6 @@
 # @gorchestra/nodes
 
-Private ESM package for authoring reusable Node definitions. The implementation provides immutable literal composition construction, per-contract JSON Schema Draft 2020-12 validators, complete reference/sequence Registry preparation, and ordered/nested InvocationHistory execution with JSON checkpoint restoration, wait/resume lineage, separate finalizers and read-only successor/resume instructions. Child-call processing, fixed limits, exact family lineage and terminal joins are implemented; Engine, persistence, worker scheduling and authoritative freshness are not.
+Private ESM package for authoring reusable Node definitions. The implementation provides immutable factory-only composition, open custom Bindings and five built-in forms, per-contract JSON Schema Draft 2020-12 validators, complete reference/sequence Registry preparation, and ordered/nested InvocationHistory execution with JSON checkpoints, wait/resume lineage, separate finalizers and read-only progression. Child families and fixed limits are supported; Engine, persistence, worker scheduling and authoritative freshness are not.
 
 ```ts
 import { v } from 'valleyed'
@@ -16,28 +16,75 @@ const Document = Node.from({
 })
 ```
 
-Construction exports each contract with Valleyed and compiles it immediately with Ajv2020. Authoring Pipes are not run as payload processors. `Binding.literal(value)` retains an exact typed `{ bind: 'literal', value }` instruction while exposing recursively mutable receiving compatibility without widening literals, tuples, or optional properties. Its owned data and each internal evaluation are detached, so defaults and caller mutations cannot alter retained instructions. Other Binding forms are not implemented. Typed `callChildren` requests now carry complete `PreparedNodeAST` data and optional raw JSON input, including whole-value absence; processing preserves their prepared definitions/raw input and adds exact parent-path-plus-ID lineage.
+Construction exports each contract with Valleyed and compiles it immediately with Ajv2020; authoring Pipes are not payload processors. `Binding<Value, Accumulator>` describes returned values and required readonly accumulator types, not serialized instructions. `LiteralBinding` owns copied data in a private instance field; `Binding.literal(value)` and scoped `b.literal(value)` preserve literal/tuple precision and recursively mutable receiving compatibility. `literal.getValue()` returns a detached value without an accumulator. Input, step, object and array Bindings select/assemble local values. Typed child requests carry complete `PreparedNodeAST` data and optional raw JSON input; processing preserves definitions/input and adds parent-path-plus-ID lineage.
 
 ## Source ownership
 
-The package root is the sole public import surface. Internal feature entries connect `binding/` literal values, `node/` construction and callback types, `contracts/` schema compilation/reference policy, `ast/` serialized validation, `registry/` acquisition/preparation/captured Scope, `history/` checkpoint execution/progression and the small `json/` foundation. Tests live with those owners; schema-policy integrations still exercise real Registry boundaries. The executable checkpoint fixture is `src/history/readme.integration.test.ts`.
+The package root is the sole public import surface. Internal feature entries connect `binding/` value production, `node/` construction and callback types, `contracts/` schema compilation/reference policy, `ast/` serialized validation, `registry/` acquisition/preparation/captured Scope, `history/` checkpoint execution/progression and the small `json/` foundation. Tests live with those owners; schema-policy integrations still exercise real Registry boundaries. Executable README fixtures are `src/history/readme.integration.test.ts` and `src/binding/readme.integration.test.ts`.
 
 ## Immutable construction
 
 ```ts
-import { Binding } from '@gorchestra/nodes'
+import { v } from 'valleyed'
+import { Binding, Node, type DeepReadonly } from '@gorchestra/nodes'
 
-const Review = Node.from({ input: v.string(), output: v.boolean(), run: () => ({ status: 'success', value: true }) })
-const Base = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-const Pipeline = Base.step('review', Review, Binding.literal('Draft'))
-const TextResult = Pipeline.returns(v.string(), Binding.literal('done'))
+function bindingExample() {
+	const Document = Node.from({
+		input: v.string(),
+		output: v.string(),
+		run: (_context, invocation) => ({ status: 'success', value: `Release note: ${invocation.input}` }),
+	})
+	const Review = Node.from({
+		input: v.object({ document: v.string() }),
+		output: v.object({ approved: v.boolean() }),
+		run: (_context, invocation) => ({
+			status: 'success',
+			value: { approved: invocation.input.document === 'Release note: Draft' },
+		}),
+	})
+	const literal = Binding.literal(false)
+	const Base = Node.sequence({ input: v.string(), output: v.boolean(), returns: () => literal })
+	const Pipeline = Base.step('initialWork', Document, (b) => b.input())
+		.step('review', Review, (b) => b.object({ document: b.step('initialWork', 'output') }))
+		.returns(v.boolean(), (b) => b.step('review', 'output', ['approved']))
+	const TextResult = Pipeline.returns(v.string(), (b) => b.literal('done'))
+	class DocumentLength extends Binding<number, { input: string }> {
+		override getValue(accumulator: DeepReadonly<{ input: string }>): number {
+			return accumulator.input.length
+		}
+	}
+	const Report = Pipeline.returns(
+		v.object({ approved: v.boolean(), documents: v.array(v.string()), length: v.number() }),
+		(b) =>
+			b.object({
+				approved: b.step('review', 'output', ['approved']),
+				documents: b.array([b.input(), b.step('initialWork', 'output')]),
+				length: new DocumentLength(),
+			}),
+	)
+	const Ready = Node.from({ output: v.boolean(), run: () => ({ status: 'success', value: true }) })
+	const NoInput = Node.sequence({ output: v.boolean(), returns: (b) => b.literal(false) })
+		.step('ready', Ready)
+		.returns(v.boolean(), (b) => b.step('ready', 'output'))
+	return { Base, Pipeline, TextResult, Report, NoInput }
+}
+
+const { Base, Pipeline, TextResult, Report, NoInput } = bindingExample()
 ```
 
-`Node.sequence({ input?, output, returns })` immediately returns a complete reusable Sequence, including when empty. It has no authored `run`: its framework initial checkpoint establishes its own input independently of the final output. Only Sequences expose immutable `.step()` and `.returns()`; `Node.from` defines authored behavior and exposes neither. Appending work retains input/output/return; replacing the return retains input/steps and replaces output/return. Prior instances stay unchanged, and all required work precedes finalization. Every Sequence has an explicit literal finalizer; standalone authored Nodes have none. Sequence constructors and retained composition are not public APIs, and Sequence values remain genuine Nodes usable through Registry and nested steps.
+`Node.sequence({ input?, output, returns })` immediately returns a complete reusable Sequence, including when empty. It has no authored `run`: its framework initial checkpoint establishes its own input independently of the final output. Only Sequences expose immutable `.step()` and `.returns()`; `Node.from` defines authored behavior and exposes neither. Appending work retains input/output/return; replacing the return retains input/steps and replaces output/return. Prior instances stay unchanged, and all required work precedes finalization. Every Sequence has an explicit Binding finalizer; standalone authored Nodes have none. Sequence constructors and retained composition are not public APIs, and Sequence values remain genuine Nodes usable through Registry and nested steps.
 
-Step IDs are exact nonblank strings, unique within each local sequence; nested sequences have independent IDs. Input-present children require one literal Binding; no-input children require no Binding and forbid a supplied argument. Receiving contracts cannot widen from a Binding. Contracts export/compile at construction without executing callbacks, Bindings or payload validators. Code and AST input omission means no input, not an unconstrained schema: declare an unconstrained contract explicitly when needed. Supplied `undefined` is invalid; `null` is data. No-input authored start/resume callbacks omit `input`, independently of their error/continuation capabilities.
+Step IDs are exact nonblank strings, unique within each local sequence; nested sequences have independent IDs. Initial returns, supplied step inputs and return overrides are synchronous definition-time factories. Factories receive construction capabilities, never runtime values. Exceptions propagate; non-Binding, missing `getValue` and Promise results reject construction without changing the source. Input-present children require a factory; no-input children omit it. No-input Sequence factories have no `input` method, and no-input step summaries have no input channel. Receiving contracts cannot widen from a Binding. Construction does not evaluate Bindings, payload validators or callbacks. Input omission declares no input, not an unconstrained schema; supplied undefined is invalid and null is data.
 
 Public error types/schemas accumulate children while original callback capabilities remain unchanged. Aggregate schemas are inert alternatives, not a second error validator. Construction retains exact local stage and selectable payload types privately; no public composition getter is provided. `InvocationRecord<typeof Pipeline>` constrains stage IDs, nested scope tuples and same-stage resume capability to the actual definition tree; only definitions with a finalizer admit final starts, and finalizers never resume. Widened IDs remain widened. The default `InvocationRecord` remains a broad restored-history envelope, and runtime guards still validate authoritative addresses, capabilities and lineage. InvocationHistory executes one admitted stage per handle, preserving original callback/input/output/error contracts even when the public final contract differs.
+
+This factory example is TypeScript-checked, byte-bound and executed through public Node/Registry/History JSON checkpoints by `src/binding/readme.integration.test.ts`. `Pipeline` turns string input into Review object input and a boolean public result; `Report` adds array assembly and a repeat-safe custom calculation. Base and return overrides remain independent. The deterministic backend restores complete Node exports; it is not a production loader or DB.
+
+Factories infer values from declared input and preceding local step summaries, never the receiver. `input(path?)` and `step(id, channel, path?)` accept exact string/integer path tuples; channels are explicit. Object/array factories accept compatible live Binding members, including custom subclasses. Inline arrays infer tuples; widened arrays stay arrays. Built-in constructors are private. Prebuilt literals remain reusable through `() => literal`; direct Binding arguments are invalid.
+
+Only own object string keys and integer array indices are traversed; negative indices count from the end. Optional keys/tuple positions can fail runtime presence; declared union variants must all support the remaining path, so nullable intermediates block traversal. Dictionaries permit dynamic string keys and ordinary arrays dynamic numbers; fixed/optional/rest tuples retain precise positions and possible negative-index unions. Widened arbitrary-length paths reject. Schema defaults do not strengthen declared types. See [Binding inference and traversal](../../docs/nodes/AST.md#generic-resolution-boundary).
+
+History calls synchronous `getValue` against deeply readonly-typed, detached declaration-visible local snapshots. Later appended steps still run but cannot enlarge an inherited return's visibility; nested steps expose only processed input/public output. Returned values are detached before receiving defaults. Missing selections, exceptions, unsupported asynchronous results and whole undefined become `{ status: 'failure', error: { code: 'binding', message: 'Binding evaluation failed' } }`; valid selected data rejected by the receiving schema remains `validation`. Saved phases/resumes do not replay Bindings or producer validators. Custom code is trusted, side-effect-free and repeat-safe by contract, not sandboxed or exactly-once. Custom Bindings need no AST method: restore their complete exact Node export. Serialized sequences accept only the five built-ins. Nested absence/encoding remains #86; production Engine guarantees remain #88.
 
 ## Registry resolution
 
@@ -79,13 +126,13 @@ const sequenceResult = await registry.resolve({
 })
 ```
 
-A sequence has optional input schema/ordered steps, required output schema/literal return, and optional root-only definitions. Local sequences share this explicit namespace; forward names work, cycles/missing names/duplicate local IDs fail before acquisition. No ambient globals or implicit forwarding exists. Every step's input field is required for an input-present child and forbidden for a no-input child, qualified against the actual resolved reference or local sequence capability. Unsupported Binding AST variants reject.
+A sequence has optional input schema/ordered steps, required output schema/Binding return, and optional root-only definitions. Local sequences share this explicit namespace; forward names work, cycles/missing names/duplicate local IDs fail before acquisition. No ambient globals or implicit forwarding exists. Every step's input field is required for an input-present child and forbidden for a no-input child, qualified against the actual resolved reference or local sequence capability. The separate recursive `BindingAST` union supports literal/input/step/object/array; unknown variants and unknown record keys reject with native Valleyed paths. Literal data remains opaque.
 
-Preparation validates all declared references and compiles all sequence contracts, including unused definitions, before materialization. Identical module/request-kind/value requests reuse one captured acquisition across exports within the operation; later moving/default operations refresh. Positive exact module cache entries survive subsequent validation failure. Imported Node leaves retain identity; local sequences are privately constructed using captured definitions/imports and retained validators, with no runtime Registry callback.
+Preparation validates all declared references and compiles all sequence contracts, including unused definitions, before materialization. Every root/local/unused Binding and recursive composite member is qualified against declared input, prior local IDs and actual input/output capabilities. No evaluation occurs during resolution; only input/step accept paths. Identical module/request-kind/value requests reuse one captured acquisition across exports within the operation; later moving/default operations refresh. Positive exact module cache entries survive subsequent validation failure. Imported Node leaves retain identity; local sequences are privately constructed using captured definitions/imports and retained validators, with no runtime Registry callback.
 
 Sequence input omission retains no input contract and still establishes absent-value preparation. Supplied `{}`, `true` and `false` schemas are input contracts and require an admission payload and child Binding regardless of what their validators accept. Each contract is self-contained: references target the root or actual schema-bearing locations such as `#/$defs/Reviewer`, never annotation/default data such as `#/examples/0` or schema containers. Eligible targets support local recursion, escaped JSON-pointer names, anchors and embedded resource IDs; missing/external/ineligible refs reject before native acquisition. Annotation/default values remain arbitrary data. The same policy applies to code-exported contracts; see the [reference-target decision](../../docs/nodes/adr/2026-12-05-1932-contract-schema-reference-targets.md). Strict violations, unknown formats and unsupported default locations also reject. Validators use strict/allErrors, defaults, formats, no coercion and no additional-property removal. Sequence initial passthrough has unconstrained output; the declared output validator belongs only to finalization. Compilation/schema diagnostics use native Valleyed paths; unexpected resolution exceptions remain generic.
 
-Save `sequenceResult.ast` after narrowing success. Every declared reference is pinned, with ordered steps/literals/root namespace otherwise unchanged. Code-authored compositions instead persist through one exact reference to their complete registered export, never callback serialization or automatic chain expansion. InvocationHistory reconstructs prepared sequences using the captured namespace and exact imports, without reinterpreting moving selectors or replaying callbacks.
+Save `sequenceResult.ast` after narrowing success. Every declared reference is pinned, with ordered steps/Bindings/root namespace otherwise unchanged. Code-authored compositions instead persist through one exact reference to their complete registered export, never callback serialization or automatic chain expansion. InvocationHistory reconstructs prepared sequences using the captured namespace and exact imports, without reinterpreting moving selectors or replaying callbacks.
 
 ## Invocation execution
 
@@ -171,7 +218,7 @@ The initial start alone saves `stage: { type: 'initial', node: preparedAST, inpu
 
 Stages require processed success from the immediately preceding authored position, not raw return or an unrelated successful record. Finalizers use `{ type: 'final', previous }` referencing the actual last completing turn, regardless of when `.returns()` was declared. History accepts enabled-but-unadmitted work and rejects skipped positions, fake scopes, dangling/cyclic predecessors and competing admissions independently of list order/timestamps.
 
-Each execution has one timestamp-free canonical Invocation map and a private scope tree. Successful summaries reference established processed input/output; enclosing steps receive only nested input and public final output. Preparation evaluates retained literal child input and the selected original input validator once. Explicit final preparation succeeds with absent value, final run evaluates the return Binding, and processing applies the public output validator. There is no default inherited initial-output finalizer; the sequence's required literal return supplies its independent public result. Error/Failure stops enclosing work; originating domain errors are processed once and never revalidated against public aggregate schemas.
+Each execution has one timestamp-free canonical Invocation map and a private scope tree. Successful summaries reference established processed input/output; enclosing steps receive only nested input and public final output. Preparation evaluates the retained child input Binding and the selected original input validator once. Explicit final preparation succeeds with absent value, final run evaluates the return Binding, and processing applies the public output validator. There is no default inherited initial-output finalizer; the sequence's required Binding return supplies its independent public result. Error/Failure stops enclosing work; originating domain errors are processed once and never revalidated against public aggregate schemas.
 
 `next(): InvocationInstruction[]` returns detached advance descriptors with a start turn for successors or a resume turn for waits, without IDs, timestamps, live Nodes, validators, Bindings, Registry lookup, mutation or admission. The host supplies IDs and checkpoints, appends actual records and recompiles. Repeated `next()` calls are read-only/idempotent. `InvocationRecord<typeof Pipeline>` exposes its selectable preparation/raw/processed payload unions, including precise wait/child-call continuations and distinct start/resume checkpoint combinations; default `InvocationRecord` and restored history envelopes remain unknown-payload types because serialized ASTs cannot infer live Node generics.
 

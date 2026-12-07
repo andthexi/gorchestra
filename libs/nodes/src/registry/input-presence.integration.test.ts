@@ -1,7 +1,7 @@
 import { v } from 'valleyed'
 import { expect, it, vi } from 'vitest'
 
-import { Binding, Node, Registry } from '@gorchestra/nodes'
+import { Node, Registry } from '@gorchestra/nodes'
 
 import { nodeDefinition } from '../node'
 import { sequence, success, validation } from './sequence-fixture'
@@ -130,7 +130,7 @@ it('rejects supplied undefined fields before optional shape parsing can erase pr
 })
 
 it('retains prepared exact references and validates unused referenced capability without cache changes', async () => {
-	const NoInput = Node.sequence({ output: v.boolean(), returns: Binding.literal(true) })
+	const NoInput = Node.sequence({ output: v.boolean(), returns: (b) => b.literal(true) })
 	const load = vi.fn(() => ({ status: 'success' as const, version: 'v1', exports: { NoInput } }))
 	const registry = new Registry({ backends: [{ load }] })
 	const ast = {

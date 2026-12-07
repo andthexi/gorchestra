@@ -50,10 +50,18 @@ it('rejects mixed authored input generics while retaining exact input capabiliti
 		// @ts-expect-error never is not the exact undefined no-input capability
 		Node.from<never, boolean>({ output: v.boolean(), run: () => ({ status: 'success', value: true }) })
 		// @ts-expect-error sequence declared input generics also exclude undefined
-		Node.sequence<string | undefined, boolean, { bind: 'literal'; value: true }, true>({
+		Node.sequence<string | undefined, boolean, () => Binding<boolean>>({
 			input: v.string(),
 			output: v.boolean(),
-			returns: Binding.literal(true),
+			returns: () => Binding.literal(true),
+		})
+		Node.sequence<never, boolean, () => Binding<boolean>>({
+			// @ts-expect-error never cannot declare an executable Sequence input
+			input: v.define<never, never>(() => {
+				throw new Error('not executed')
+			}),
+			output: v.boolean(),
+			returns: () => Binding.literal(true),
 		})
 		const missing: InvocationRecord<typeof declared> = {
 			id: 'I1',
@@ -83,16 +91,15 @@ it('constructs no-input Nodes and Sequences without a placeholder contract', () 
 			return { status: 'success', value: true }
 		},
 	})
-	const base = Node.sequence({ output: v.boolean(), returns: Binding.literal(true) })
+	const base = Node.sequence({ output: v.boolean(), returns: (b) => b.literal(true) })
 	const appended = base.step('work', child)
-	const replaced = appended.returns(v.string(), Binding.literal('done'))
+	const replaced = appended.returns(v.string(), (b) => b.literal('done'))
 	const nested = replaced.step('nested', base)
 	expectTypeOf<Channels<typeof child>['input']>().toEqualTypeOf<undefined>()
 	expectTypeOf<Channels<typeof nested>['input']>().toEqualTypeOf<undefined>()
 	expectTypeOf<Channels<typeof nested>['output']>().toEqualTypeOf<string>()
 	expectTypeOf<Channels<typeof nested>['stages']['initialOutput']>().toEqualTypeOf<undefined>()
 	expectTypeOf<Channels<typeof nested>['stages']['steps']['work']>().toEqualTypeOf<{
-		input: undefined
 		output: boolean
 	}>()
 	expect(nodeDefinition(child).input).toBeUndefined()
@@ -127,11 +134,14 @@ it('keeps declared input, output and independent continuation capabilities preci
 	const declared = Node.sequence({
 		input: v.object({ title: v.string() }),
 		output: v.boolean(),
-		returns: Binding.literal(true),
+		returns: () => Binding.literal(true),
 	})
 	const appended = declared.step('work', child).step('children', callsChildren)
-	const noInputSequence = Node.sequence({ output: v.boolean(), returns: Binding.literal(true) }).step('work', child)
-	const nested = appended.returns(v.string(), Binding.literal('done')).step('nested', noInputSequence)
+	const noInputSequence = Node.sequence({ output: v.boolean(), returns: () => Binding.literal(true) }).step(
+		'work',
+		child,
+	)
+	const nested = appended.returns(v.string(), (b) => b.literal('done')).step('nested', noInputSequence)
 	const explicit = Node.from<undefined, boolean, string, null>({
 		output: v.boolean(),
 		error: v.string(),
@@ -148,7 +158,6 @@ it('keeps declared input, output and independent continuation capabilities preci
 	expectTypeOf<Channels<typeof nested>['error']>().toEqualTypeOf<string>()
 	expectTypeOf<Channels<typeof nested>['continuation']>().toEqualTypeOf<never>()
 	expectTypeOf<Channels<typeof nested>['stages']['steps']['nested']>().toEqualTypeOf<{
-		input: undefined
 		output: boolean
 	}>()
 	expect(nodeDefinition(nested).steps[2]?.node).toBe(noInputSequence)
@@ -190,7 +199,7 @@ it('keeps declared input, output and independent continuation capabilities preci
 		// @ts-expect-error supplied undefined input contract is forbidden
 		Node.from({ input: undefined, output: v.boolean(), run: () => ({ status: 'success', value: true }) })
 		// @ts-expect-error contract payload cannot include undefined
-		Node.sequence({ input: v.undefined(), output: v.boolean(), returns: Binding.literal(true) })
+		Node.sequence({ input: v.undefined(), output: v.boolean(), returns: (b) => b.literal(true) })
 		// @ts-expect-error no-input child forbids a Binding
 		declared.step('extra', child, Binding.literal(null))
 		// @ts-expect-error no-input child forbids even explicit undefined
@@ -200,7 +209,7 @@ it('keeps declared input, output and independent continuation capabilities preci
 		// @ts-expect-error input-present nested Sequence requires a Binding
 		declared.step('nested', declared)
 		// @ts-expect-error child input cannot widen to an incompatible Binding
-		declared.step('nested', declared, Binding.literal('wrong'))
+		declared.step('nested', declared, (b) => b.literal('wrong'))
 		// @ts-expect-error required Binding is not explicit undefined
 		declared.step('nested', declared, undefined)
 		// @ts-expect-error omitted input cannot let callback widen public output
@@ -224,12 +233,12 @@ it('enforces actual step argument presence without evaluating contracts or callb
 	})
 	const noInput = Node.from({ output: v.boolean(), run: () => ({ status: 'success', value: true }) })
 	const input = Node.from({ input: contract, output: v.boolean(), run: () => ({ status: 'success', value: true }) })
-	const base = Node.sequence({ output: v.boolean(), returns: Binding.literal(true) })
+	const base = Node.sequence({ output: v.boolean(), returns: (b) => b.literal(true) })
 	const append = (child: unknown, args: unknown[]): unknown =>
 		Reflect.apply(base.step.bind(base), base, ['work', child, ...args])
 	expect(append(noInput, [])).toBeInstanceOf(Node)
-	expect(append(input, [Binding.literal('value')])).toBeInstanceOf(Node)
-	for (const value of [undefined, null, {}, Binding.literal('value')])
+	expect(append(input, [() => Binding.literal('value')])).toBeInstanceOf(Node)
+	for (const value of [undefined, null, {}, Binding.literal('value'), () => Binding.literal('value')])
 		expect(() => append(noInput, [value])).toThrow(TypeError)
 	for (const args of [
 		[],
@@ -245,9 +254,13 @@ it('enforces actual step argument presence without evaluating contracts or callb
 		expect(() =>
 			from({ input: value, output: v.boolean(), run: () => ({ status: 'success', value: true }) }),
 		).toThrow(TypeError)
-		expect(() => sequence({ input: value, output: v.boolean(), returns: Binding.literal(true) })).toThrow(TypeError)
+		expect(() => sequence({ input: value, output: v.boolean(), returns: () => Binding.literal(true) })).toThrow(
+			TypeError,
+		)
 	}
-	expect(() => sequence({ output: v.boolean(), returns: Binding.literal(true), run: undefined })).toThrow(TypeError)
+	expect(() => sequence({ output: v.boolean(), returns: () => Binding.literal(true), run: undefined })).toThrow(
+		TypeError,
+	)
 	expect(transformations).toBe(0)
 })
 

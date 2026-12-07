@@ -1,7 +1,7 @@
 import { v } from 'valleyed'
 import { describe, expect, it, vi } from 'vitest'
 
-import { Binding, InvocationHistory, Node, type InvocationInstruction, type PreparedNodeAST } from '@gorchestra/nodes'
+import { InvocationHistory, Node, type InvocationInstruction, type PreparedNodeAST } from '@gorchestra/nodes'
 
 import { nodeDefinition } from '../node'
 import { leafAST, parentAST, checkpoint, admission, admit, family, drive, leaf, requested } from './family-fixture'
@@ -323,12 +323,12 @@ describe('actual detached child families', () => {
 				}
 			},
 		})
-		const inner = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('inner') })
-			.step('initialWork', waiting, Binding.literal('inner'))
-			.step('after', leaf, Binding.literal('after'))
-		const nested = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('nested') })
-			.step('initialWork', leaf, Binding.literal('nested'))
-			.step('inner', inner, Binding.literal('inner'))
+		const inner = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('inner') })
+			.step('initialWork', waiting, (b) => b.literal('inner'))
+			.step('after', leaf, (b) => b.literal('after'))
+		const nested = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('nested') })
+			.step('initialWork', leaf, (b) => b.literal('nested'))
+			.step('inner', inner, (b) => b.literal('inner'))
 		const records: Record<string, unknown>[] = [admission(parentAST, 'original')]
 		const host = family({ parents: { Parent: parent }, leaves: { Leaf: leaf, Nested: nested } }, records)
 		const request = await drive(host, records, 'I1')

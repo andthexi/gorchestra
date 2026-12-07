@@ -21,8 +21,12 @@ A uniquely identified position in one sequence's ordered local work. Its identif
 _Avoid_: global execution identifier, implicit data edge
 
 **Step summary**:
-The processed input and successful public output of an earlier step in the same sequence, available by exact local identifier.
+The successful public output and, when declared, processed input of an earlier step in the same sequence, available by exact local identifier.
 _Avoid_: mutable result map, ancestor or sibling-sequence data
+
+**Binding accumulator**:
+The deeply readonly-typed local processed input, when declared, and successful step summaries visible to a Binding at its definition's declaration boundary. Evaluation uses detached snapshots; nested internals and later appended steps do not enlarge that boundary.
+_Avoid_: mutable History handle, global execution results, nested private steps
 
 **InvocationHistory**:
 A transient compiled view of execution-family records, preserving separate composition state per execution and determining local progression and child-completion joins. Authored execution produces a raw return; outcome processing establishes validated values, and read-only progression calculates which new Invocations are needed from those checkpoints and fresh family evidence. Concurrent local runs share pending execution; runtime ownership remains separate. The instance is not persisted or passed as a child request.
@@ -37,8 +41,8 @@ A nonempty path identifying an execution and its ancestry on an Invocation. The 
 _Avoid_: composition scope, sequence predecessor, separate parent field, last-segment-only identity
 
 **Binding**:
-An immutable live class instance retaining serializable selection/assembly instructions for one definition's local processed input and successful steps. Composition retains Bindings instead of arbitrary input/return functions; literals contain definition-owned data, while the broader design includes scoped selection and assembly. Binding evaluation is scoped data selection, not authored execution.
-_Avoid_: expression evaluator, ambient scope lookup
+A reusable value-producing definition evaluated against a local Binding accumulator. Literal/input/step/object/array forms select or assemble values; consumer-defined forms may perform repeat-safe synchronous calculations. Construction and evaluation are distinct, and external effects are not Binding work.
+_Avoid_: persisted execution value, ambient scope lookup, effectful action
 
 **Definition**:
 A root-named Node AST value, either a Registry reference or a self-defined sequence, available in a root sequence's prepared Scope. Name lookup is distinct from execution-value lookup.
