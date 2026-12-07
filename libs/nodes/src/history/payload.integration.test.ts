@@ -1,7 +1,7 @@
 import { v } from 'valleyed'
 import { describe, expect, it } from 'vitest'
 
-import { Binding, InvocationHistory, Node, type JSONValue } from '@gorchestra/nodes'
+import { InvocationHistory, Node, type JSONValue } from '@gorchestra/nodes'
 
 import {
 	leafAST,
@@ -74,10 +74,10 @@ describe('child-call and full UTF-8 payload boundaries', () => {
 				})
 				const selected =
 					stage === 'final'
-						? Node.sequence({ input: empty, output: contract, returns: Binding.literal({}) }).step(
+						? Node.sequence({ input: empty, output: contract, returns: (b) => b.literal({}) }).step(
 								'initialWork',
 								parent,
-								Binding.literal({}),
+								(b) => b.literal({}),
 							)
 						: parent
 				const records: Record<string, unknown>[] = [admission(parentAST, {})]
@@ -240,8 +240,8 @@ describe('child-call and full UTF-8 payload boundaries', () => {
 					? Node.sequence({
 							input: v.define<{ value?: string }, { value?: string }>(() => ({}), { schema: () => ({}) }),
 							output: contract,
-							returns: Binding.literal({}),
-						}).step('initialWork', parent, Binding.literal({}))
+							returns: (b) => b.literal({}),
+						}).step('initialWork', parent, (b) => b.literal({}))
 					: parent
 			const host = family({ parents: { Parent: selected } }, records)
 			let result = await drive(host, records, 'I1')

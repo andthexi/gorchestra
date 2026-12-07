@@ -1,7 +1,7 @@
 import { v } from 'valleyed'
 import { describe, expect, it } from 'vitest'
 
-import { Binding, InvocationHistory, Node, Registry, type NodeAST, type PreparedNodeAST } from '@gorchestra/nodes'
+import { InvocationHistory, Node, Registry, type NodeAST, type PreparedNodeAST } from '@gorchestra/nodes'
 
 import { evaluateBinding } from '../binding'
 import { nodeDefinition } from '../node'
@@ -61,6 +61,11 @@ describe('real sequence Registry construction', () => {
 		expect(first.publicOutput.validate).toBe(second.publicOutput.validate)
 		expect(first.steps[0]!.node).toBe(imported)
 		expect(second.steps[0]!.node).toBe(imported)
+		expect(root.steps[0]!.bindingVisibility).toEqual({ input: false, steps: [] })
+		expect(root.steps[1]!.bindingVisibility).toEqual({ input: false, steps: ['one'] })
+		expect(first.steps[0]!.bindingVisibility).toEqual({ input: true, steps: [] })
+		if (root.finalizer?.type !== 'binding') throw new Error('Expected finalizer')
+		expect(root.finalizer.bindingVisibility).toEqual({ input: false, steps: ['one', 'two'] })
 	})
 
 	it('pins the complete explicit root namespace with forward and nested independent IDs', async () => {
@@ -354,13 +359,19 @@ describe('real sequence Registry construction', () => {
 		expect(nodeDefinition(result.node).steps.map((step) => step.id)).toEqual([' exact ', 'exact'])
 	})
 
-	it('rejects unsupported Binding variants, malformed fields, nested definitions and blank IDs', async () => {
+	it('accepts implemented empty composites and rejects invalid Binding scopes, malformed fields, nested definitions and blank IDs', async () => {
 		const registry = new Registry({ backends: [] })
+		for (const returns of [
+			{ bind: 'object', fields: {} },
+			{ bind: 'array', items: [] },
+		])
+			expect(success(await registry.resolve({ ...sequence(), returns })).ast).toEqual({ ...sequence(), returns })
 		for (const binding of [
 			{ bind: 'input' },
 			{ bind: 'step', step: 'a', channel: 'output' },
-			{ bind: 'object', fields: {} },
-			{ bind: 'array', items: [] },
+			{ bind: 'object' },
+			{ bind: 'array' },
+			{ bind: 'custom' },
 			{ bind: 'literal' },
 			{ bind: 'literal', value: undefined },
 		]) {
@@ -472,9 +483,9 @@ describe('real sequence Registry construction', () => {
 				return { status: 'success', value: 'Draft' }
 			},
 		})
-		const pipeline = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-			.step('initialWork', initial, Binding.literal('Draft'))
-			.step('later', actualNode(), Binding.literal('Draft'))
+		const pipeline = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
+			.step('initialWork', initial, (b) => b.literal('Draft'))
+			.step('later', actualNode(), (b) => b.literal('Draft'))
 		const registry = new Registry({
 			backends: [{ load: () => ({ status: 'success', version: 'v1', exports: { Pipeline: pipeline } }) }],
 		})

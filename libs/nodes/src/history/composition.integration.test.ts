@@ -2,7 +2,6 @@ import { v } from 'valleyed'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import {
-	Binding,
 	InvocationHistory,
 	Node,
 	Registry,
@@ -107,16 +106,16 @@ describe('Ordered and nested composition execution', () => {
 				return { status: 'success', value: true }
 			},
 		})
-		const Reviewed = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-			.step('initialWork', Document, Binding.literal('Nested input'))
-			.step('review', Review, Binding.literal('Review input'))
+		const Reviewed = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
+			.step('initialWork', Document, (b) => b.literal('Nested input'))
+			.step('review', Review, (b) => b.literal('Review input'))
 		const Pipeline = Node.sequence({
 			input: v.string(),
 			output: v.string(),
-			returns: Binding.literal('Pipeline output'),
+			returns: (b) => b.literal('Pipeline output'),
 		})
-			.step('initialWork', Start, Binding.literal('Root input'))
-			.step('reviewed', Reviewed, Binding.literal('Nested input'))
+			.step('initialWork', Start, (b) => b.literal('Root input'))
+			.step('reviewed', Reviewed, (b) => b.literal('Nested input'))
 		const result = await execute(host(Pipeline), admission(reference, 'Root input'))
 		expect(calls).toEqual(['start:Root input', 'document:Nested input', 'review:Review input'])
 		expect(result.instructions).toEqual([
@@ -197,12 +196,12 @@ describe('Ordered and nested composition execution', () => {
 		const pipeline = Node.sequence({
 			input: v.string(),
 			output: v.string(),
-			returns: Binding.literal('Original string'),
+			returns: (b) => b.literal('Original string'),
 		})
-			.step('initialWork', initial, Binding.literal('Root'))
-			.step('review', child, Binding.literal('review'))
-			.returns(v.boolean(), Binding.literal(true))
-			.step('cleanup', child, Binding.literal('cleanup'))
+			.step('initialWork', initial, (b) => b.literal('Root'))
+			.step('review', child, (b) => b.literal('review'))
+			.returns(v.boolean(), (b) => b.literal(true))
+			.step('cleanup', child, (b) => b.literal('cleanup'))
 		const result = await execute(host(pipeline), admission(reference, 'Root'))
 		expect(calls).toEqual(['initial', 'review', 'cleanup'])
 		expect(result.outcomes).toEqual([
@@ -218,6 +217,7 @@ describe('Ordered and nested composition execution', () => {
 			| { status: 'success'; value?: string | undefined }
 			| { status: 'failure'; error: { code: 'validation'; boundary: 'input'; message: 'Node validation failed' } }
 			| { status: 'failure'; error: { code: 'execution'; message: 'Node preparation failed' } }
+			| { status: 'failure'; error: { code: 'binding'; message: 'Binding evaluation failed' } }
 		>()
 		expectTypeOf<
 			Extract<NonNullable<SelectedRecord['processed']>['outcome'], { status: 'success' }>['value']
@@ -234,16 +234,16 @@ describe('Ordered and nested composition execution', () => {
 				return { status: 'success', value: invocation.input }
 			},
 		})
-		const inner = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-			.step('initialWork', initial, Binding.literal('inner'))
-			.step('same', initial, Binding.literal('leaf'))
-		const middle = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('middle') })
-			.step('initialWork', initial, Binding.literal('middle'))
-			.step('same', inner, Binding.literal('inner'))
-		const outer = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
-			.step('initialWork', initial, Binding.literal('root'))
-			.step('same', middle, Binding.literal('middle'))
-			.step('after', initial, Binding.literal('after'))
+		const inner = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
+			.step('initialWork', initial, (b) => b.literal('inner'))
+			.step('same', initial, (b) => b.literal('leaf'))
+		const middle = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('middle') })
+			.step('initialWork', initial, (b) => b.literal('middle'))
+			.step('same', inner, (b) => b.literal('inner'))
+		const outer = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('root') })
+			.step('initialWork', initial, (b) => b.literal('root'))
+			.step('same', middle, (b) => b.literal('middle'))
+			.step('after', initial, (b) => b.literal('after'))
 		const result = await execute(host(outer), admission(reference, 'root'))
 		expect(calls).toEqual(['root', 'middle', 'inner', 'leaf', 'after'])
 		expect(result.instructions.map(({ scope, stage }) => [scope, stage])).toEqual([
@@ -407,13 +407,13 @@ describe('Ordered and nested composition execution', () => {
 			output: v.string(),
 			run: () => ({ status: 'success', value: 'root' }),
 		})
-		const inner = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
-			.step('initialWork', original, Binding.literal('inner'))
-			.step('review', original, Binding.literal('review'))
-		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
-			.step('initialWork', original, Binding.literal('root'))
-			.step('reviewed', inner, Binding.literal('inner'))
-			.step('cleanup', original, Binding.literal('cleanup'))
+		const inner = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('root') })
+			.step('initialWork', original, (b) => b.literal('inner'))
+			.step('review', original, (b) => b.literal('review'))
+		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('root') })
+			.step('initialWork', original, (b) => b.literal('root'))
+			.step('reviewed', inner, (b) => b.literal('inner'))
+			.step('cleanup', original, (b) => b.literal('cleanup'))
 		const context = host(pipeline)
 		const { records } = await execute(context, admission(reference, 'root'))
 		const frameworkRoot = records[0]!
@@ -560,9 +560,9 @@ describe('Ordered and nested composition execution', () => {
 				return { status: 'failure', error: { code: 'execution', message: 'Cleanup stopped' } }
 			},
 		})
-		const pipeline = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-			.step('initialWork', initial, Binding.literal('root'))
-			.step('cleanup', cleanup, Binding.literal('input'))
+		const pipeline = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
+			.step('initialWork', initial, (b) => b.literal('root'))
+			.step('cleanup', cleanup, (b) => b.literal('input'))
 		const result = await execute(host(pipeline), admission(reference, 'root'))
 		expect(calls).toEqual(['initial', 'cleanup'])
 		expect(result.records).toHaveLength(3)
@@ -609,14 +609,14 @@ describe('Ordered and nested composition execution', () => {
 				return { status: 'error', error: {} }
 			},
 		})
-		const nested = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
-			.step('initialWork', initial, Binding.literal('nested'))
-			.step('review', child, Binding.literal('review'))
+		const nested = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('root') })
+			.step('initialWork', initial, (b) => b.literal('nested'))
+			.step('review', child, (b) => b.literal('review'))
 		const result = await execute(
 			host(
-				Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
-					.step('initialWork', initial, Binding.literal('root'))
-					.step('nested', nested, Binding.literal('nested')),
+				Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('root') })
+					.step('initialWork', initial, (b) => b.literal('root'))
+					.step('nested', nested, (b) => b.literal('nested')),
 			),
 			admission(reference, 'root'),
 		)
@@ -635,9 +635,9 @@ describe('Ordered and nested composition execution', () => {
 		if (!(illegal instanceof Node)) throw new Error('Expected Node')
 		const denied = await execute(
 			host(
-				Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
-					.step('initialWork', illegal, Binding.literal('root'))
-					.step('child', child, Binding.literal('input')),
+				Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('root') })
+					.step('initialWork', illegal, (b) => b.literal('root'))
+					.step('child', child, (b) => b.literal('input')),
 			),
 			admission(reference, 'root'),
 		)
@@ -655,9 +655,9 @@ describe('Ordered and nested composition execution', () => {
 			run: (_context, invocation) => ({ status: 'success', value: invocation.input }),
 		})
 		const context = host(
-			Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
-				.step('initialWork', initial, Binding.literal('root'))
-				.step('child', initial, Binding.literal('child')),
+			Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('root') })
+				.step('initialWork', initial, (b) => b.literal('root'))
+				.step('child', initial, (b) => b.literal('child')),
 		)
 		const runs = [['E1/a/b'], ['E1-a-b'], ['E2/a/b']]
 		const records = runs.map((run, index) => ({
@@ -723,10 +723,10 @@ describe('Ordered and nested composition execution', () => {
 		})
 		if (document.status !== 'success' || review.status !== 'success')
 			throw new Error('Expected actual imported Nodes')
-		const pipeline = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-			.step('initialWork', document.node, Binding.literal('Document input'))
-			.step('review', review.node, Binding.literal('Review input'))
-			.returns(v.boolean(), Binding.literal(true))
+		const pipeline = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
+			.step('initialWork', document.node, (b) => b.literal<'Document input'>('Document input'))
+			.step('review', review.node, (b) => b.literal<'Review input'>('Review input'))
+			.returns(v.boolean(), (b) => b.literal(true))
 		const backend = {
 			load: (request: { module: string; version?: string; selector?: string }) => {
 				requests.push({ ...request })
@@ -776,12 +776,12 @@ describe('Ordered and nested composition execution', () => {
 		const waiting = Node.sequence({
 			input: v.string(),
 			output: v.string(),
-			returns: Binding.literal('never'),
-		}).step('initialWork', waitingAuthor, Binding.literal('input'))
+			returns: (b) => b.literal('never'),
+		}).step('initialWork', waitingAuthor, (b) => b.literal('input'))
 		const context = host(
-			Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
-				.step('initialWork', original, Binding.literal('root'))
-				.step('waiting', waiting, Binding.literal('input')),
+			Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('root') })
+				.step('initialWork', original, (b) => b.literal('root'))
+				.step('waiting', waiting, (b) => b.literal('input')),
 		)
 		const root = {
 			...admission(reference, 'root'),
@@ -848,9 +848,9 @@ describe('Ordered and nested composition execution', () => {
 			run: () => ({ status: 'success', value: true }),
 		})
 		const context = host(
-			Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-				.step('initialWork', initial, Binding.literal('root'))
-				.step('child', child, Binding.literal('child')),
+			Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
+				.step('initialWork', initial, (b) => b.literal('root'))
+				.step('child', child, (b) => b.literal('child')),
 		)
 		const root = {
 			...admission(reference, 'root'),
@@ -924,9 +924,9 @@ describe('Ordered and nested composition execution', () => {
 			run: () => ({ status: 'error', error: 'saved error' }),
 		})
 		const context = host(
-			Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('root') })
-				.step('initialWork', original, Binding.literal('root'))
-				.step('later', original, Binding.literal('later')),
+			Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('root') })
+				.step('initialWork', original, (b) => b.literal('root'))
+				.step('later', original, (b) => b.literal('later')),
 		)
 		for (const outcome of [
 			{ status: 'error', error: 'saved error' },
@@ -985,11 +985,11 @@ describe('Ordered and nested composition execution', () => {
 				Node.sequence({
 					input: v.string(),
 					output: v.string(),
-					returns: Binding.literal('Saved original string'),
+					returns: (b) => b.literal('Saved original string'),
 				})
-					.step('initialWork', original, Binding.literal('root'))
-					.step('one', child, Binding.literal('one'))
-					.step('two', child, Binding.literal('two')),
+					.step('initialWork', original, (b) => b.literal('root'))
+					.step('one', child, (b) => b.literal('one'))
+					.step('two', child, (b) => b.literal('two')),
 			),
 			admission(reference, 'root'),
 		)

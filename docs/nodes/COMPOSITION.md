@@ -1,24 +1,24 @@
 # Node composition
 
-**Status:** Literal composition and InvocationHistory execution/progression are implemented in `libs/nodes`. Broader Binding examples describe accepted future #89 design. Durable checkpoint and persistence guarantees remain host-owned.
+**Status:** Factory-only composition, open value/accumulator Bindings, five built-in forms and InvocationHistory execution/progression are implemented in `libs/nodes`. Durable checkpoint and persistence guarantees remain host-owned. The [package example](../../libs/nodes/README.md#immutable-construction) is byte-bound to executable public-API tests.
 
 ## Immutable ordered extension
 
-Literal inputs/returns are available today. Input/step/object/array Binding selection, visibility and traversal examples below are accepted future #89 design, not current factories. All discussion of declaration-visible step selection or composite assembly belongs to that future design; current literal values need no step-result lookup.
+Construction uses synchronous definition-time factories. Built-in input/step Bindings select local processed values; object/array Bindings assemble members, and literals retain opaque data. Custom subclasses can perform repeat-safe calculations. The examples below describe supported construction; incomplete host illustrations remain distinct from executed package examples.
 
 `Node.from` creates authored behavior without composition methods. `Node.sequence({ input?, output, returns })` immediately creates a complete reusable Sequence, not a builder. Its framework initial stage establishes its own input checkpoint; there is no authored `run` or inherited initial-output return. Empty sequences proceed from initial entry to explicit finalization. Sequences remain genuine Nodes usable through Registry, references and nested steps; no named public Sequence constructor is exported.
 
 ```ts
-const Base = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-const Pipeline = Base.step('review', Review, Binding.literal('Draft'))
-const TextResult = Pipeline.returns(v.string(), Binding.literal('done'))
+const Base = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
+const Pipeline = Base.step('review', Review, (b) => b.literal('Draft'))
+const TextResult = Pipeline.returns(v.string(), (b) => b.literal('done'))
 ```
 
-Here Review is an authored string-input Node. Only Sequences expose `.step()` and `.returns()`. Appending a step retains input/output/return and adds ordered work; replacing a return retains input/steps and replaces output/return. Each call leaves its source unchanged. IDs are exact nonblank strings, unique locally, with independent nested scopes. Input-present children require one literal Binding; no-input children forbid an input argument. Only `Binding.literal` is implemented; other factories below are future #89.
+Here Review is an authored string-input Node. Only Sequences expose `.step()` and `.returns()`. Appending a step retains input/output/return and adds ordered work; replacing a return retains input/steps and replaces output/return. Each call leaves its source unchanged. IDs are exact nonblank strings, unique locally, with independent nested scopes. Input-present children require a factory returning a compatible Binding; no-input children forbid any input argument.
 
-`.step()` immediately rejects a non-Node child, incorrect input-argument presence or a non-Binding required input with `TypeError`. `.returns()` likewise rejects a non-Pipe authoring contract or non-Binding return argument, then exports/compiles the valid contract before returning the new Node. Neither construction method evaluates its Binding, validates an execution payload or runs child behavior. NodeContract-led TypeScript inference checks the Binding's selected/assembled raw value against the receiving contract's `T`; it cannot widen that contract. Arbitrary callbacks are not accepted in place of Bindings. See [typed contract authoring](AUTHORING.md#typed-contract-authoring-and-runtime-validation).
+`.step()` immediately rejects a non-Node child, incorrect input-argument presence, malformed factory or invalid factory result with `TypeError`. `.returns()` rejects a non-Pipe contract or malformed factory/result and exports/compiles the contract before returning the new Node. Factories run synchronously at construction, with exceptions propagated; Promise results reject. They receive construction capabilities, not runtime data. Construction never evaluates `getValue`, validates execution payloads or runs children. NodeContract-led inference checks selected/assembled values against the receiving contract without widening it. Direct Binding arguments are invalid. See [typed contract authoring](AUTHORING.md#typed-contract-authoring-and-runtime-validation).
 
-For an input-present child, the `.step()` Binding supplies the raw input type `T` of its input contract. A no-input child has no Binding or input validator. The `.returns()` Binding likewise selects/assembles `T` of its first-argument output contract. Binding evaluation is synchronous, pure and repeat-safe; it does not execute arbitrary calculations, return Promises or widen the receiving contract. Runtime validation/defaulting uses the retained Ajv function, not the authoring Pipe or a transformation result. Business calculations and effects belong in registered authored Node behavior.
+For an input-present child, the retained Binding supplies the raw input type `T` of its input contract. A no-input child has no Binding or input validator. The final Binding likewise supplies `T` of the public output contract. Runtime validation/defaulting uses the retained Ajv function, not the authoring Pipe or a transformation result.
 
 Code-authored `.step()` continues to accept a live Node at definition construction. This local construction boundary supplies the child's retained schemas and exact contract types for composition inference and error aggregation; it is distinct from serializable Engine admission, invocation input and `callChildren` requests. Live Nodes are not embedded in those execution payloads.
 
@@ -26,9 +26,33 @@ A directly code-authored chain is saved through one exact reference to the compl
 
 Composition records remain private; no public `nodeInstance.steps` getter is selected merely for a future Engine. InvocationHistory selection does not expose the entire composition. Keeping records private does not remove composition type information: each immutable extension carries its accumulated local stage type map for Binding inference.
 
-The supplied child `node` is static at definition construction. Its input Binding evaluates only when preceding work succeeded and selects/assembles raw input from saved local processed values; it does not construct or select the child definition. `Binding.input()` reads initial processed input, while a step Binding selects the processed input or public output of a prior successful local step. Bindings cannot read current/future steps or another chain's private results. Their result is the child's explicit raw input; no parent/prior value is implicitly forwarded when the AST input Binding is omitted. The child owns processing its own input. AST conversion resolves the named `type` to a static Node and constructs live Binding instances without generating caller factories. Omitted AST step input is legal only for a no-input child; Registry qualifies presence from the actual local or referenced definition. A supplied unconstrained input schema still requires a Binding. No-input preparation retains absent success locally and omits its value in JSON, without an input validator or implicit forwarding. The runtime host may save and reuse processed values; this does not define a Nodes storage contract.
+The supplied child `node` is static at definition construction. Its input Binding evaluates only when preceding work succeeded; it does not construct or select the child definition. `b.input()` reads initial processed input, while `b.step()` selects the processed input or public output of a prior successful local step. Bindings cannot read current/future steps or another chain's private results. Their result is the child's explicit raw input; no parent/prior value is implicitly forwarded when the AST input Binding is omitted. The child owns processing its own input. AST conversion resolves the named `type` to a static Node and constructs built-in Bindings internally without generating consumer factories. Omitted AST step input is legal only for a no-input child; Registry qualifies presence from the actual local or referenced definition. A supplied unconstrained input schema still requires a Binding. No-input preparation retains absent success locally and omits its value in JSON, without an input validator or implicit forwarding. The runtime host may save and reuse processed values; this does not define a Nodes storage contract.
 
-The type map associates each exact local step ID with that child's processed input and public output types, including the public result of a nested composition. A step Binding is checked against only earlier successful stages and against the receiving child's raw input type. For example, after appending boolean-producing Review, a later Cleanup input Binding selecting Review's output resolves to boolean. A return Binding captures the available map at its declaration. `.step()` and `.returns()` must retain precise selected/assembled types and cannot widen receiving NodeContracts. Later steps extend the available map but preserve earlier return visibility and current public output; a newly declared return may capture the expanded map. Nested children contribute only their processed input/public-output summary. Exact Binding-class generic declarations and contextual checking of static-created selectors remain to be designed/implemented; caller-asserted generics must not substitute for authoritative scope/value inference. No public Node composition getter is selected.
+The accumulator associates each exact local step ID with its public output and processed input only when declared, including the public summary of a nested composition. A step Binding is checked against earlier successful stages and the receiving child's raw input type. A return captures the available map at its declaration. Later steps extend new factories' maps without enlarging earlier return visibility or changing the public output. Class/factory inference is checked by ordinary TypeScript and strict emitted consumers; caller-asserted selected types cannot substitute for source inference. No public Node composition getter is selected.
+
+## Approved Binding factory design
+
+This section describes implemented construction. `Node.sequence({ input?, output, returns })`, supplied `.step(id, node, inputFactory)` inputs and `.returns(outputContract, returnFactory)` consistently take synchronous definition-time factories returning Binding instances. No direct Binding alternative remains in the approved API. No-input children omit the factory, and supplying one is invalid. Factories receive a typed construction surface, not execution values; throwing factories propagate their exception immediately, and non-Binding or Promise results reject construction without changing the source Sequence.
+
+```ts
+const Pipeline = Node.sequence({
+	input: v.string(),
+	output: v.boolean(),
+	returns: (b) => b.literal(false),
+})
+	.step('review', Review, (b) => b.object({ document: b.input() }))
+	.returns(v.boolean(), (b) => b.step('review', 'output', ['approved']))
+```
+
+Here Review accepts `{ document: string }` and returns `{ approved: boolean }`. Prebuilt literals remain reusable through a factory: `.step('review', Review, () => literal)` when the literal matches Review's input. The complete [README factory example](../../libs/nodes/README.md#immutable-construction) supplies real contracts and executes this API through Registry/History; this shorter fragment assumes the stated Review definition.
+
+The factory provides `input(path?)`, `step(id, channel, path?)`, `literal(value)`, `object(fields)` and `array(items)`. Its accumulator has `input` only with declared Sequence input and `steps` containing declaration-visible summaries. A no-input Sequence factory exposes no `input()` method; a no-input step summary has only `output`, making its input channel unavailable through `keyof`. Initial returns have no prior steps. Each input factory sees preceding steps only. Nested summaries expose no internal child results.
+
+Factory results extend the open `Binding<Value, Accumulator>` base. Built-in forms select/assemble values, while consumer subclasses may perform synchronous side-effect-free, repeat-safe calculations. Custom subclasses need only the compatible base/getValue contract, not AST metadata or serialization hooks. Their code remains in the exact referenced Node export; serialized sequence ASTs contain only the five built-in variants. See [Binding classes and traversal](AST.md#live-binding-class) for canonical value typing, optional/tuple/dynamic path rules and JSON boundaries.
+
+At evaluation, `getValue(accumulator)` receives a deeply readonly-typed, detached local snapshot restricted to the factory declaration's visible input/steps. Later appended steps still execute but are excluded from an inherited return's snapshot, even for custom code enumerating keys. Returned values are detached before receiving validation so defaults cannot mutate saved checkpoints or custom retained data. This isolation does not sandbox imported code or guarantee exactly-once effects.
+
+Binding exceptions, missing traversal, unsupported asynchronous results and whole-value undefined produce safe `binding` Failures without raw custom exception text or source data. Invalid input Bindings stop before child execution; failed returns prevent final success. Successfully evaluated data rejected by the receiving schema remains `validation`. Neither evaluation nor factories replay producer validators. Saved phase checkpoints avoid evaluation; lost checkpoints may require repeat-safe evaluation again.
 
 ## Sequence selection state
 
@@ -248,24 +272,24 @@ For a root Sequence with Document `initialWork` followed by Review, I1 is framew
 
 ## Public output and return declaration
 
-The examples using `Binding.step`/`Binding.object` in this section are accepted future #89 design. Implemented returns use `Binding.literal`; finalization ordering is shared.
+Public returns use the same synchronous factory contract as initial returns and step inputs. The complete [README example](../../libs/nodes/README.md#immutable-construction) exercises selection, assembly and custom code; shorter fragments here illustrate ordering with their stated dependencies.
 
-A sequence's public result is independent of execution order and explicit at `Node.sequence` construction. Appending `.step` preserves that output/return, not the last child's output. `.returns(outputContract, returnBinding)` replaces only the public output contract and final Binding. Current Bindings supply literal values; selection/assembly of saved local values is future #89. The retained public Ajv validator checks/defaults the final value, whose type remains the output NodeContract's `T`.
+A sequence's public result is independent of execution order and explicit at `Node.sequence` construction. Appending `.step` preserves that output/return, not the last child's output. `.returns(outputContract, returnFactory)` replaces only the public output contract and final Binding. Bindings select or assemble saved local values, retain literals, or perform repeat-safe custom calculations. The retained public Ajv validator checks/defaults the final value, whose type remains the output NodeContract's `T`.
 
 Keep the original authored output contract and callback success type separate from the final public output contract/type. In a `Node.sequence` with explicit Document initialWork and Review steps followed by a boolean return, framework entry establishes only the sequence input. The Document step calls its string-returning authored callback and applies its own output validator, never the final boolean validator. The composition's final public result is boolean. The return Binding selects/assembles `T` of its final output contract; later summaries expose that same type after schema validation/defaulting, not transformed PipeOutput. Neither immutable extension nor `.returns()` retypes the original callback to match the final public result or replays its committed output processing.
 
-A standalone authored Node completes on processed initial success without a final Invocation and exposes neither `.step()` nor `.returns()`. With no family dependency, `next()` returns `[]`; terminal child completion may instead enable its parent. Every Sequence has an explicit finalizer from its required construction return, even without steps or a later override. Final preparation runs no input validator or return Binding and succeeds with absent value, not null. Final `run()` evaluates the retained literal Binding; processing applies the independent public output validator. No saved initial output is implicitly reused. Final output is checkpointed separately from every authored producer.
+A standalone authored Node completes on processed initial success without a final Invocation and exposes neither `.step()` nor `.returns()`. With no family dependency, `next()` returns `[]`; terminal child completion may instead enable its parent. Every Sequence has an explicit finalizer from its required construction return, even without steps or a later override. Final preparation runs no input validator or return Binding and succeeds with absent value, not null. Final `run()` evaluates the retained Binding; processing applies the independent public output validator. No saved initial output is implicitly reused. Final output is checkpointed separately from every authored producer.
 
-For example, a chain can declare `.returns(booleanPipe, Binding.step("review", "output"))` and then append `cleanup`. The finalizer must still wait for `cleanup` to succeed; the earlier return's declared scope does not gain a `cleanup` entry, and a later failure prevents public success.
+For example, a chain can declare `.returns(booleanPipe, b => b.step("review", "output"))` and then append `cleanup`. The finalizer must still wait for `cleanup` to succeed; the earlier return's declared scope does not gain a `cleanup` entry, and a later failure prevents public success.
 
 The return Binding's step visibility is captured when `.returns` is declared on the owning composition. Immutable steps appended later still execute before finalization, and all work must succeed, but do not enlarge the inherited return declaration's available steps. Declaring a new `.returns` after an appended step can select that step. A selected earlier value never ends execution early or overrides a later error/failure.
 
 ```ts
-const reviewed = Node.sequence({ input: stringPipe, output: booleanPipe, returns: Binding.literal(true) })
-	.step('initialWork', DocumentNode, Binding.input())
-	.step('review', ReviewNode, Binding.object({ document: Binding.input() }))
-	.returns(booleanPipe, Binding.step('review', 'output'))
-	.step('cleanup', CleanupNode, Binding.object({ decision: Binding.step('review', 'output') }))
+const reviewed = Node.sequence({ input: stringPipe, output: booleanPipe, returns: (b) => b.literal(true) })
+	.step('initialWork', DocumentNode, (b) => b.input())
+	.step('review', ReviewNode, (b) => b.object({ document: b.input() }))
+	.returns(booleanPipe, (b) => b.step('review', 'output'))
+	.step('cleanup', CleanupNode, (b) => b.object({ decision: b.step('review', 'output') }))
 ```
 
 The example illustrates that `cleanup` is still required after a return declaration and that its Binding is checked against its own prior-step context. It assumes Review accepts the initial processed input as its document. It is not a complete or compile-verified API example.
@@ -302,12 +326,12 @@ This literal walkthrough matches the nested-original-callback case in [compositi
 I6 → I7 returns to the enclosing scope only because I6 completes Reviewed. I3 → I7 would skip authored work and nested finalization and is invalid. If Review I5 waits and I5R resumes successfully, final I6 instead has `previous: "I5R"`; I5R keeps `stage.previous: "I4"` and `turn.from: "I5"`. Neither framework I1 nor I3 has continuation capability. These are address/lineage checks only, with no Binding or producer-validator replay. Violations throw `TypeError("Invalid invocation history")`; they do not choose another successful Invocation or repair history.
 
 ```ts
-const Reviewed = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-	.step('initialWork', Document, Binding.literal('Nested input'))
-	.step('review', Review, Binding.literal('Review input'))
-const Pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('Pipeline output') })
-	.step('initialWork', Start, Binding.literal('Root input'))
-	.step('reviewed', Reviewed, Binding.literal('Nested input'))
+const Reviewed = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
+	.step('initialWork', Document, (b) => b.literal('Nested input'))
+	.step('review', Review, (b) => b.literal('Review input'))
+const Pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('Pipeline output') })
+	.step('initialWork', Start, (b) => b.literal('Root input'))
+	.step('reviewed', Reviewed, (b) => b.literal('Nested input'))
 ```
 
 Each history performs one admitted turn, not the whole nested sequence recursively. I1 establishes `Root input`; authored Start I2 produces `Pipeline output`. Nested framework I3 establishes `Nested input`, then authored Document I4 produces `Document:Nested input`. Review I5 produces true, Reviewed I6 explicitly returns true, and Pipeline I7 independently returns `Pipeline output`. These separate values are asserted by the referenced source case. After I2, `next()` enters Reviewed with `previous: "I2"`; entry preparation evaluates its enclosing literal Binding and own input validator. Document's separate step Binding/validator runs at I4, not I3.

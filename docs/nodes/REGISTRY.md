@@ -36,9 +36,9 @@ To save a directly code-authored composition, export the complete Node from a mo
 For example, a registered `document-tools` module may contain:
 
 ```ts
-export const Pipeline = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-	.step('initialWork', Document, Binding.literal('Draft'))
-	.step('review', Review, Binding.literal('Draft'))
+export const Pipeline = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
+	.step('initialWork', Document, (b) => b.literal('Draft'))
+	.step('review', Review, (b) => b.literal('Draft'))
 ```
 
 After resolving that module's `Pipeline` export at exact version `release-7`, `result.ast` is:
@@ -53,6 +53,8 @@ After resolving that module's `Pipeline` export at exact version `release-7`, `r
 ```
 
 This is an illustrative design example assuming compatible Document/Review input contracts, not compiled SDK usage. Restoration loads the complete exported Pipeline and preserves its original initial behavior and internal composition. Individual internal steps need no separate saved references merely to serialize this Pipeline. A locally built composition without such a retrievable export remains usable locally but has no supported persisted representation; do not infer its identity from function text or automatically expand it into a sequence AST. Sequence resolution returns the prepared sequence as `result.ast`; this whole-export rule does not convert it into a reference or require publishing it.
+
+The implemented [Binding factory/subclass contract](COMPOSITION.md#approved-binding-factory-design) preserves this whole-export boundary. A code-authored Pipeline may retain consumer Binding subclasses with compatible synchronous `getValue()` methods; restoring its exact export restores that code without a serialization hook or custom AST variant. Serialized sequence ASTs instead validate and reconstruct only the five built-in Binding forms. Qualification checks local predecessor IDs and available input/output channels, including unused definitions and recursive composites, without evaluating Bindings or running producer validators. No-input Sequences forbid input selection and no-input steps have no input channel. The package tests qualify generic mechanics and real AST/runtime integration; this establishes no production loader, retention or Engine guarantee.
 
 ## Acquisition and exact identity
 
@@ -97,6 +99,6 @@ Scope is internal to Registry, not a public package export or part of a resoluti
 
 ## Validation and construction order
 
-Registry resolution validates reference/sequence shapes and authored cycles before backend acquisition. It then acquires references and prepares a captured Scope for a sequence, validates the full AST and every declared Registry reference (including unused references and non-Node exports), checks all step type references and qualifies Binding presence against each actual imported/local input capability before materializing local sequences, and only then constructs every local sequence and the root with retained prepared construction data. A standalone reference yields its selected Node behavior and exact reference AST without a synthetic sequence wrapper. Invalid references block later local construction. Scope construction never executes Nodes or evaluates runtime bindings. Input Binding presence is a construction prerequisite: every input-present child requires one literal Binding and every no-input child forbids one. This includes unused local definitions and supplied `{}`/boolean schemas. Qualification evaluates no Binding, payload validator or callback. Broader Binding step-value visibility remains future #89, not a current runtime lookup API.
+Registry resolution validates reference/sequence shapes and authored cycles before backend acquisition. It then acquires references and prepares a captured Scope for a sequence, validates the full AST and every declared Registry reference (including unused references and non-Node exports), checks all step type references and qualifies Binding presence against each actual imported/local input capability before materializing local sequences, and only then constructs every local sequence and the root with retained prepared construction data. A standalone reference yields its selected Node behavior and exact reference AST without a synthetic sequence wrapper. Invalid references block later local construction. Scope construction never executes Nodes or evaluates runtime bindings. Input Binding presence is a construction prerequisite: every input-present child requires one Binding and every no-input child forbids one. This includes unused local definitions and supplied `{}`/boolean schemas. Qualification evaluates no Binding, payload validator or callback. Every root/local/unused Binding and recursive composite member is qualified against local declaration-visible input, preceding IDs and actual input/output channels. Materialization reconstructs only built-ins; custom code stays behind whole-Node references.
 
 Validation stages collect ordinary sibling errors through the selected Valleyed all-errors behavior, then stop at the next stage if invalid. Internal construction/acquisition exceptions stop the operation; Registry contains them in its public failure result rather than rejecting. Scope does not convert a construction exception to null, and no later backend or construction stage is tried as an implicit remedy.

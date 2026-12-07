@@ -1,7 +1,18 @@
 import { PipeError, v, type Pipe, type PipeInput } from 'valleyed'
 
-import type { LiteralInstruction } from '../binding'
 import { inputPresence, type JSONValue } from '../json'
+
+export type BindingAST =
+	| { readonly bind: 'literal'; readonly value: JSONValue }
+	| { readonly bind: 'input'; readonly path?: readonly (string | number)[] }
+	| {
+			readonly bind: 'step'
+			readonly step: string
+			readonly channel: 'input' | 'output'
+			readonly path?: readonly (string | number)[]
+	  }
+	| { readonly bind: 'object'; readonly fields: Readonly<Record<string, BindingAST>> }
+	| { readonly bind: 'array'; readonly items: readonly BindingAST[] }
 
 export type ReferenceNodeAST = {
 	type: 'reference'
@@ -27,8 +38,8 @@ export type LocalNodeAST =
 			type: 'sequence'
 			input?: boolean | { readonly [key: string]: JSONValue }
 			output: boolean | { readonly [key: string]: JSONValue }
-			returns: LiteralInstruction
-			steps?: readonly { id: string; type: string; input?: LiteralInstruction }[]
+			returns: BindingAST
+			steps?: readonly { id: string; type: string; input?: BindingAST }[]
 			definitions?: never
 	  }
 export type NodeAST =
@@ -110,6 +121,32 @@ const literalAST = strictObject({
 			),
 		),
 })
+const bindingPath = v.optional(
+	v.array(v.or([v.string(), v.number().pipe(v.custom<number>(Number.isInteger, 'Path index must be an integer'))])),
+)
+const bindingAST: Pipe<BindingAST, BindingAST> = v.lazy(() =>
+	v.define<BindingAST, BindingAST>((value) => {
+		if (typeof value === 'object' && value !== null && 'path' in value && value.path === undefined)
+			return PipeError.root('Binding path cannot be undefined', value.path, 'path')
+		const result = validateBindingShape(value)
+		return result instanceof PipeError ? result : value
+	}),
+)
+const validateBindingShape = v.compile(
+	v.discriminate((entry) => entry.bind, {
+		literal: literalAST,
+		input: strictObject({ bind: v.eq('input'), path: bindingPath }),
+		step: strictObject({
+			bind: v.eq('step'),
+			step: nonblank,
+			channel: v.in(['input', 'output'] as const),
+			path: bindingPath,
+		}),
+		object: strictObject({ bind: v.eq('object'), fields: v.record(v.string(), bindingAST) }),
+		array: strictObject({ bind: v.eq('array'), items: v.array(bindingAST) }),
+	}),
+	{ allErrors: true },
+)
 const schemaAST = v.or([
 	v.boolean(),
 	v.record(
@@ -121,9 +158,9 @@ const sequenceFields = {
 	type: v.eq('sequence'),
 	input: v.optional(schemaAST),
 	output: schemaAST,
-	returns: literalAST,
+	returns: bindingAST,
 	steps: v.optional(
-		v.array(inputPresence(strictObject({ id: nonblank, type: nonblank, input: v.optional(literalAST) }))),
+		v.array(inputPresence(strictObject({ id: nonblank, type: nonblank, input: v.optional(bindingAST) }))),
 	),
 }
 
@@ -167,6 +204,54 @@ if (import.meta.vitest) {
 			{ message: 'must not be blank', path: 'module', value: '' },
 			{ message: 'must not be blank', path: 'export', value: ' ' },
 		])
+	})
+
+	it('validates recursive built-in Binding shapes and preserves nested native sibling diagnostics', () => {
+		const validate = v.compile(nodeAST, { allErrors: true })
+		const returns: BindingAST = {
+			bind: 'object',
+			fields: {
+				input: { bind: 'input', path: ['name'] },
+				nested: {
+					bind: 'array',
+					items: [
+						{ bind: 'step', step: 'prior', channel: 'output', path: [-1] },
+						{ bind: 'literal', value: { bind: 'custom' } },
+					],
+				},
+			},
+		}
+		const ast = { type: 'sequence', input: true, output: true, returns }
+		expect(validate(JSON.stringify(ast))).toEqual(ast)
+		const prepared = v.compile(preparedNodeAST, { allErrors: true })
+		expect(prepared(ast)).toEqual(ast)
+		const result = validate({
+			...ast,
+			returns: {
+				bind: 'object',
+				fields: { first: { bind: 'step', step: '', channel: 'bad' }, second: { bind: 'input', path: [0.5] } },
+			},
+		})
+		expect(result).toBeInstanceOf(PipeError)
+		if (!(result instanceof PipeError)) throw new Error('Expected native errors')
+		expect(result.messages.map((message) => message.path)).toEqual(
+			expect.arrayContaining([
+				'returns.fields.first.step',
+				'returns.fields.first.channel',
+				'returns.fields.second.path.0.0',
+				'returns.fields.second.path.0.1',
+			]),
+		)
+		for (const invalid of [
+			{ bind: 'custom' },
+			{ bind: 'literal' },
+			{ bind: 'array' },
+			{ bind: 'object' },
+			{ bind: 'input', extra: true },
+			{ bind: 'object', fields: { invalid: { bind: 'array', items: [{}] } } },
+		])
+			for (const check of [validate, prepared])
+				expect(check({ ...ast, returns: invalid })).toBeInstanceOf(PipeError)
 	})
 
 	it('validates JSON reference strings with exact preserved identities', () => {

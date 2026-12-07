@@ -10,6 +10,7 @@ export type ProcessedCallChildrenOutcome<Continuation = unknown> = Omit<
 
 export type Checkpoint<T> = { readonly at: string; readonly outcome: T }
 type PreparationFailure =
+	| { status: 'failure'; error: { code: 'binding'; message: 'Binding evaluation failed' } }
 	| { status: 'failure'; error: { code: 'validation'; boundary: 'input'; message: 'Node validation failed' } }
 	| { status: 'failure'; error: { code: 'execution'; message: 'Node preparation failed' } }
 type PreparationSuccess<Input> = undefined extends Input

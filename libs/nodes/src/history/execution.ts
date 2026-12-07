@@ -1,7 +1,7 @@
 import { PipeError } from 'valleyed'
 
-import { evaluateBinding } from '../binding'
-import type { Failure } from '../node'
+import { BindingEvaluationError, evaluateBinding } from '../binding'
+import { nodeDefinition, type Failure } from '../node'
 import { scopeData, scopeDefinition, usedChildIds, type Definition, type Evidence, type Execution } from './evidence'
 import { payloadFits } from './payload'
 import type { ProcessedOutcome, RawOutcome } from './record-types'
@@ -9,6 +9,40 @@ import { validateChildren, validateFailure, validateWait } from './records'
 
 export function executionFailure(message: string): Failure {
 	return { status: 'failure', error: { code: 'execution', message } }
+}
+
+export function bindingFailure(): {
+	status: 'failure'
+	error: { code: 'binding'; message: 'Binding evaluation failed' }
+} {
+	return { status: 'failure', error: { code: 'binding', message: 'Binding evaluation failed' } }
+}
+
+function bindingAccumulator(
+	definition: Definition,
+	execution: Execution,
+	path: readonly string[],
+	visibility: { input: boolean; steps: readonly string[] },
+): unknown {
+	const scope = scopeData(execution, path)
+	if (visibility.input && scope.initial === undefined) throw new TypeError('Invalid invocation history')
+	return {
+		...(visibility.input ? { input: scope.initial!.input } : {}),
+		steps: Object.fromEntries(
+			visibility.steps.map((id) => {
+				const step = definition.steps.find((candidate) => candidate.id === id)
+				const value = scope.steps.get(id)
+				if (step === undefined || value === undefined) throw new TypeError('Invalid invocation history')
+				return [
+					id,
+					{
+						...(nodeDefinition(step.node).input === undefined ? {} : { input: value.input }),
+						output: value.output,
+					},
+				]
+			}),
+		),
+	}
 }
 
 function validationFailure(boundary: 'input' | 'output' | 'error' | 'continuation'): Failure {
@@ -101,15 +135,22 @@ export function finalReturn(definition: Definition, execution: Execution, eviden
 				value: structuredClone(scopeData(execution, evidence.scope).initial?.output),
 			}
 			break
-		case 'binding':
-			returned = { status: 'success', value: evaluateBinding(finalizer.binding) }
+		case 'binding': {
+			const accumulator = bindingAccumulator(definition, execution, evidence.scope, finalizer.bindingVisibility)
+			try {
+				returned = { status: 'success', value: evaluateBinding(finalizer.binding, accumulator) }
+			} catch (error) {
+				if (!(error instanceof BindingEvaluationError)) throw error
+				returned = bindingFailure()
+			}
 			break
+		}
 		default:
 			throw new TypeError('Invalid invocation history')
 	}
 	return returned
 }
-export function evaluateStepInput(root: Definition, evidence: Evidence): unknown {
+export function evaluateStepInput(root: Definition, execution: Execution, evidence: Evidence): unknown {
 	let path: string[]
 	let stepId: string | undefined
 	switch (evidence.stage.type) {
@@ -124,9 +165,12 @@ export function evaluateStepInput(root: Definition, evidence: Evidence): unknown
 		default:
 			throw new TypeError('Invalid invocation history')
 	}
-	const step = scopeDefinition(root, path).steps.find((step) => step.id === stepId)
+	const definition = scopeDefinition(root, path)
+	const step = definition.steps.find((step) => step.id === stepId)
 	if (step === undefined) throw new TypeError('Invalid invocation history')
-	return step.input === undefined ? undefined : evaluateBinding(step.input)
+	return step.input === undefined
+		? undefined
+		: evaluateBinding(step.input, bindingAccumulator(definition, execution, path, step.bindingVisibility))
 }
 
 export function evaluateOutcome(

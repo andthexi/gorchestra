@@ -48,10 +48,18 @@ export class Scope {
 		return sequenceNode(
 			contracts.input,
 			contracts.output,
-			(sequence.steps ?? []).map((step) => ({
+			(sequence.steps ?? []).map((step, index) => ({
 				id: step.id,
 				node: this.get(step.type),
-				...(step.input === undefined ? {} : { input: bindingFromAST(step.input) }),
+				...(step.input === undefined
+					? {}
+					: {
+							input: bindingFromAST(step.input),
+							bindingVisibility: {
+								input: contracts.input !== undefined,
+								steps: (sequence.steps ?? []).slice(0, index).map((prior) => prior.id),
+							},
+						}),
 			})),
 			bindingFromAST(sequence.returns),
 		)

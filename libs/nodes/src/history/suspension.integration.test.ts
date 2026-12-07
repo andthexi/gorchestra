@@ -2,7 +2,6 @@ import { v } from 'valleyed'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import {
-	Binding,
 	InvocationHistory,
 	Node,
 	Registry,
@@ -242,9 +241,9 @@ describe('wait boundary validation and cumulative records', () => {
 			output: v.string(),
 			run: () => ({ status: 'success', value: 'ok' }),
 		})
-		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('ok') })
-			.step('initialWork', original, Binding.literal('original'))
-			.step('capable', node, Binding.literal('child'))
+		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('ok') })
+			.step('initialWork', original, (b) => b.literal('original'))
+			.step('capable', node, (b) => b.literal('child'))
 		const prefix: Record<string, unknown>[] = [admission('original')]
 		await drive(context(pipeline), prefix, 'I1')
 		const producer = {
@@ -376,9 +375,9 @@ describe('exact same-stage lineage and successful completing turns', () => {
 			},
 		})
 		const host = context(
-			Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('final') })
-				.step('initialWork', node, Binding.literal('original'))
-				.step('later', later, Binding.literal('later')),
+			Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('final') })
+				.step('initialWork', node, (b) => b.literal('original'))
+				.step('later', later, (b) => b.literal('later')),
 		)
 		const records: Record<string, unknown>[] = [admission('original')]
 		const framework = await drive(host, records, 'I1')
@@ -417,13 +416,13 @@ describe('exact same-stage lineage and successful completing turns', () => {
 			output: v.string(),
 			run: (_context, invocation) => ({ status: 'success', value: invocation.input }),
 		})
-		const nested = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-			.step('initialWork', waiting, Binding.literal('entry'))
-			.step('same', waiting, Binding.literal('inner'))
-		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('final') })
-			.step('initialWork', original, Binding.literal('root'))
-			.step('same', nested, Binding.literal('entry'))
-			.step('after', original, Binding.literal('after'))
+		const nested = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
+			.step('initialWork', waiting, (b) => b.literal('entry'))
+			.step('same', waiting, (b) => b.literal('inner'))
+		const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('final') })
+			.step('initialWork', original, (b) => b.literal('root'))
+			.step('same', nested, (b) => b.literal('entry'))
+			.step('after', original, (b) => b.literal('after'))
 		const host = context(pipeline)
 		const records: Record<string, unknown>[] = [admission('root')]
 		let id = 'I1'
@@ -776,9 +775,9 @@ function recordTypes() {
 	// @ts-expect-error Nodes without any selected continuation capability have no resume record.
 	const unsupported: InvocationRecord<typeof noContinuation> = address
 	void unsupported
-	const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('ok') })
-		.step('initialWork', noContinuation, Binding.literal('original'))
-		.step('waiting', node, Binding.literal('child'))
+	const pipeline = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('ok') })
+		.step('initialWork', noContinuation, (b) => b.literal('original'))
+		.step('waiting', node, (b) => b.literal('child'))
 	void pipeline
 	const stepResume: InvocationRecord<typeof pipeline> = {
 		...address,

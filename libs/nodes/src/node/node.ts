@@ -1,11 +1,13 @@
 import type { AnySchema } from 'ajv/dist/2020.js'
 import { v } from 'valleyed'
 
-import { bindingInstruction, Binding, type LiteralInstruction } from '../binding'
+import { Binding, createBinding } from '../binding'
 import { compileContract, compileSchema, type CompiledContract, type NodeContract } from '../contracts'
 import type { JSONValue } from '../json'
 import type { NodeDefinition, NodeOutcome, NodeRun } from './callbacks'
 import type {
+	BindingAccumulator,
+	BindingReturnFactory,
 	StageTypes,
 	InitialTypes,
 	SequenceTypes,
@@ -21,7 +23,7 @@ let constructSequence: <Input extends JSONValue | undefined, Output extends JSON
 	input: CompiledContract<Exclude<Input, undefined>> | undefined,
 	output: CompiledContract<Output>,
 	steps: RetainedDefinition['steps'],
-	binding: Binding,
+	binding: Binding<JSONValue, never>,
 ) => Sequence<Input, Output>
 
 export function nodeDefinition(
@@ -38,7 +40,7 @@ export function sequenceNode(
 	input: CompiledContract<JSONValue> | undefined,
 	output: CompiledContract<JSONValue>,
 	steps: RetainedDefinition['steps'],
-	binding: Binding,
+	binding: Binding<JSONValue, never>,
 ): AnyNode {
 	return constructSequence<JSONValue | undefined, JSONValue>(input, output, steps, binding)
 }
@@ -71,36 +73,33 @@ export class Node<
 	static sequence<
 		Input extends JSONValue,
 		Output extends JSONValue,
-		Instruction extends LiteralInstruction<unknown>,
-		Value extends NoInfer<Output>,
+		Factory extends BindingReturnFactory<NoInfer<Output>, Input, Record<never, never>>,
 	>(
 		this: void,
 		definition: {
-			input: NodeContract<Input>
+			input: [Input] extends [never] ? never : NodeContract<Input>
 			output: NodeContract<Output>
-			returns: Binding<Instruction, Value>
+			returns: Factory
 			run?: never
 		},
 	): Sequence<Input, Output>
 	static sequence<
 		Output extends JSONValue,
-		Instruction extends LiteralInstruction<unknown>,
-		Value extends NoInfer<Output>,
+		Factory extends BindingReturnFactory<NoInfer<Output>, undefined, Record<never, never>>,
 	>(
 		this: void,
-		definition: { input?: never; output: NodeContract<Output>; returns: Binding<Instruction, Value>; run?: never },
+		definition: { input?: never; output: NodeContract<Output>; returns: Factory; run?: never },
 	): Sequence<undefined, Output>
 	static sequence<
 		Input extends JSONValue,
 		Output extends JSONValue,
-		Instruction extends LiteralInstruction<unknown>,
-		Value extends NoInfer<Output>,
+		Factory extends BindingReturnFactory<NoInfer<Output>, Input, Record<never, never>>,
 	>(
 		this: void,
 		definition: {
 			input?: NodeContract<Input>
 			output: NodeContract<Output>
-			returns: Binding<Instruction, Value>
+			returns: Factory
 			run?: never
 		},
 	): Sequence<Input | undefined, Output> {
@@ -117,11 +116,14 @@ export class Node<
 			definition,
 		)
 		if (!parsed.valid) throw new TypeError('Invalid sequence definition')
-		bindingInstruction(parsed.value.returns)
 		const input =
 			'input' in parsed.value ? compileContract<Exclude<Input, undefined>>(parsed.value.input) : undefined
 		const output = compileContract<Output>(parsed.value.output)
-		return constructSequence<Input | undefined, Output>(input, output, [], parsed.value.returns)
+		const binding = createBinding<Output, BindingAccumulator<Input | undefined, Record<never, never>>>(
+			parsed.value.returns as BindingReturnFactory<Output, Input | undefined, Record<never, never>>,
+			{ input: input !== undefined, steps: [] },
+		)
+		return constructSequence<Input | undefined, Output>(input, output, [], binding)
 	}
 
 	static from<
@@ -211,7 +213,11 @@ class Sequence<
 					error: undefined,
 					continuation: undefined,
 					steps: [...steps],
-					finalizer: { type: 'binding', binding },
+					finalizer: {
+						type: 'binding',
+						binding,
+						bindingVisibility: { input: input !== undefined, steps: steps.map((step) => step.id) },
+					},
 					publicOutput: output,
 					publicError: aggregateError(steps.map((step) => nodeDefinition(step.node).publicError)),
 				},
@@ -226,12 +232,12 @@ class Sequence<
 		E extends JSONValue,
 		C extends JSONValue,
 		S extends StageTypes,
-		Instruction extends LiteralInstruction<unknown>,
-		Value extends NoInfer<Exclude<I, undefined>>,
 	>(
 		id: Id,
 		node: Node<I, O, E, C, S>,
-		...inputs: [I] extends [undefined] ? [] : [input: Binding<Instruction, Value>]
+		...inputs: [I] extends [undefined]
+			? []
+			: [input: BindingReturnFactory<NoInfer<Exclude<I, undefined>>, Input, Stages['steps']>]
 	): Sequence<Input, Output, Error | E, Continuation, AppendedSequenceTypes<Stages, Id, I, O, S, Output>> {
 		if (!(this instanceof Sequence)) throw new TypeError('Invalid Sequence definition')
 		const definition = nodeDefinition(this)
@@ -240,24 +246,46 @@ class Sequence<
 		if (!(node instanceof Node)) throw new TypeError('Invalid step Node')
 		const child = nodeDefinition(node)
 		if (inputs.length !== (child.input === undefined ? 0 : 1)) throw new TypeError('Invalid step input presence')
-		const input = inputs[0]
-		if (child.input !== undefined) {
-			if (input === undefined) throw new TypeError('Invalid step input presence')
-			bindingInstruction(input)
-		}
+		const inputFactory = inputs[0]
+		if (child.input !== undefined && inputFactory === undefined) throw new TypeError('Invalid step input presence')
+		const input =
+			inputFactory === undefined
+				? undefined
+				: createBinding<Exclude<I, undefined>, BindingAccumulator<Input, Stages['steps']>>(inputFactory, {
+						input: definition.input !== undefined,
+						steps: definition.steps.map((step) => ({
+							id: step.id,
+							input: nodeDefinition(step.node).input !== undefined,
+						})),
+					})
 		return new Sequence(
 			{
 				...definition,
-				steps: [...definition.steps, { id, node, ...(input === undefined ? {} : { input }) }],
+				steps: [
+					...definition.steps,
+					{
+						id,
+						node,
+						...(input === undefined
+							? {}
+							: {
+									input,
+									bindingVisibility: {
+										input: definition.input !== undefined,
+										steps: definition.steps.map((step) => step.id),
+									},
+								}),
+					},
+				],
 				publicError: aggregateError([definition.publicError, child.publicError]),
 			},
 			constructionToken,
 		)
 	}
 
-	returns<O extends JSONValue, Instruction extends LiteralInstruction<unknown>, Value extends NoInfer<O>>(
+	returns<O extends JSONValue, Factory extends BindingReturnFactory<NoInfer<O>, Input, Stages['steps']>>(
 		outputContract: NodeContract<O>,
-		binding: Binding<Instruction, Value>,
+		factory: Factory,
 	): Sequence<
 		Input,
 		O,
@@ -279,12 +307,25 @@ class Sequence<
 	> {
 		if (!(this instanceof Sequence)) throw new TypeError('Invalid Sequence definition')
 		const definition = nodeDefinition(this)
-		bindingInstruction(binding)
 		const output = compileContract<O>(outputContract)
+		const binding = createBinding<O, BindingAccumulator<Input, Stages['steps']>>(factory, {
+			input: definition.input !== undefined,
+			steps: definition.steps.map((step) => ({
+				id: step.id,
+				input: nodeDefinition(step.node).input !== undefined,
+			})),
+		})
 		return new Sequence(
 			{
 				...definition,
-				finalizer: { type: 'binding', binding },
+				finalizer: {
+					type: 'binding',
+					binding,
+					bindingVisibility: {
+						input: definition.input !== undefined,
+						steps: definition.steps.map((step) => step.id),
+					},
+				},
 				publicOutput: output,
 			},
 			constructionToken,
@@ -300,8 +341,7 @@ if (import.meta.vitest) {
 			: never
 	type IsSequence<N> = 'step' extends keyof N ? true : false
 
-	it('retains immutable sequence construction and explicit finalizers', async () => {
-		const { Binding } = await import('../binding')
+	it('retains immutable sequence construction and explicit finalizers', () => {
 		let calls = 0
 		const child = Node.from({
 			input: v.string(),
@@ -312,16 +352,20 @@ if (import.meta.vitest) {
 				return { status: 'success', value: true }
 			},
 		})
-		const original = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
-		const appended = original.step(' review ', child, Binding.literal('Review'))
-		const returned = appended.returns(v.string(), Binding.literal('done'))
-		const later = returned.step('cleanup', child, Binding.literal('Clean'))
+		const original = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
+		const appended = original.step(' review ', child, (b) => b.literal('Review'))
+		const returned = appended.returns(v.string(), (b) => b.literal('done'))
+		const later = returned.step('cleanup', child, (b) => b.literal('Clean'))
 		const source = nodeDefinition(original)
 		const chain = nodeDefinition(later)
 		const originalBinding = nodeDefinition(original).finalizer
 		if (originalBinding?.type !== 'binding') throw new Error('Expected sequence finalizer')
 		expect(source.steps).toEqual([])
-		expect(source.finalizer).toEqual({ type: 'binding', binding: originalBinding.binding })
+		expect(source.finalizer).toEqual({
+			type: 'binding',
+			binding: originalBinding.binding,
+			bindingVisibility: { input: true, steps: [] },
+		})
 		expect(nodeDefinition(appended).steps).toHaveLength(1)
 		expect(nodeDefinition(appended).finalizer).toBe(source.finalizer)
 		expect(nodeDefinition(appended).publicOutput).toBe(source.publicOutput)
@@ -329,6 +373,13 @@ if (import.meta.vitest) {
 		expect(nodeDefinition(returned).steps).toHaveLength(1)
 		expect(chain.steps.map((step) => step.id)).toEqual([' review ', 'cleanup'])
 		expect(chain.finalizer).toBe(nodeDefinition(returned).finalizer)
+		expect(nodeDefinition(appended).steps[0]?.bindingVisibility).toEqual({ input: true, steps: [] })
+		expect(chain.steps[1]?.bindingVisibility).toEqual({ input: true, steps: [' review '] })
+		if (chain.finalizer?.type !== 'binding') throw new Error('Expected finalizer')
+		expect(chain.finalizer.bindingVisibility).toEqual({ input: true, steps: [' review '] })
+		expect(nodeDefinition(later.returns(v.string(), (b) => b.literal('later'))).finalizer).toMatchObject({
+			bindingVisibility: { input: true, steps: [' review ', 'cleanup'] },
+		})
 		expect(chain.run).toBe(source.run)
 		expect(chain.output).toBe(source.output)
 		expect(chain.error).toBeUndefined()
@@ -338,12 +389,12 @@ if (import.meta.vitest) {
 		expect(nodeDefinition(appended).publicError).toBe(nodeDefinition(child).error?.schema)
 		expect(source.publicError).toBeUndefined()
 		expect(
-			nodeDefinition(original.step('no-errors', original, Binding.literal('Draft'))).publicError,
+			nodeDefinition(original.step('no-errors', original, (b) => b.literal('Draft'))).publicError,
 		).toBeUndefined()
 		expect(chain.publicError).toEqual({ anyOf: [{ type: 'string' }, { type: 'string' }] })
 		expect(calls).toBe(0)
-		expect(() => appended.step(' review ', child, Binding.literal('Review'))).toThrow(TypeError)
-		expect(() => original.step('review', appended, Binding.literal('Review'))).not.toThrow()
+		expect(() => appended.step(' review ', child, (b) => b.literal('Review'))).toThrow(TypeError)
+		expect(() => original.step('review', appended, (b) => b.literal('Review'))).not.toThrow()
 		expect(
 			'step' in
 				Node.from({ input: v.string(), output: v.string(), run: () => ({ status: 'success', value: '' }) }),
@@ -351,15 +402,15 @@ if (import.meta.vitest) {
 	})
 
 	it('exposes complete immutable sequences and sequence-only composition capabilities', () => {
-		const sequence = Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal(true) })
+		const sequence = Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal(true) })
 		const child = Node.from({
 			input: v.object({ title: v.string() }),
 			output: v.number(),
 			error: v.string(),
 			run: () => ({ status: 'success', value: 1 }),
 		})
-		const changed = sequence.returns(v.string(), Binding.literal('done'))
-		const appended = changed.step('review', child, Binding.literal({ title: 'Draft' }))
+		const changed = sequence.returns(v.string(), (b) => b.literal('done'))
+		const appended = changed.step('review', child, (b) => b.literal({ title: 'Draft' }))
 		const source = Node.from({
 			input: v.string(),
 			output: v.string(),
@@ -389,29 +440,29 @@ if (import.meta.vitest) {
 		expect(nodeDefinition(sequence).steps).toEqual([])
 		expect(nodeDefinition(sequence).publicOutput.schema).toEqual({ type: 'boolean' })
 		expect(nodeDefinition(sequence).finalizer).not.toBe(nodeDefinition(changed).finalizer)
-		const checkedOnly = (nonliteral: Binding<{ bind: 'input' }, boolean>) => {
+		const checkedOnly = (unavailable: Binding<boolean, { input: number }>) => {
 			// @ts-expect-error authored Nodes cannot append sequence steps
 			void child.step
 			// @ts-expect-error authored Nodes cannot replace a sequence return
 			void child.returns
 			// @ts-expect-error sequence output rejects incompatible return Binding
-			Node.sequence({ input: v.string(), output: v.boolean(), returns: Binding.literal('not boolean') })
-			// @ts-expect-error sequence requires a literal return Binding
+			Node.sequence({ input: v.string(), output: v.boolean(), returns: (b) => b.literal('not boolean') })
+			// @ts-expect-error sequence requires a Binding factory
 			Node.sequence({ input: v.string(), output: v.boolean(), returns: 'not a Binding' })
-			// @ts-expect-error only literal return instructions are implemented
-			Node.sequence({ input: v.string(), output: v.boolean(), returns: nonliteral })
+			// @ts-expect-error custom Binding requires incompatible input
+			Node.sequence({ input: v.string(), output: v.boolean(), returns: () => unavailable })
 			// @ts-expect-error supplied undefined is not an omitted input contract
-			Node.sequence({ input: undefined, output: v.boolean(), returns: Binding.literal(true) })
+			Node.sequence({ input: undefined, output: v.boolean(), returns: (b) => b.literal(true) })
 			// @ts-expect-error sequence requires its output contract
-			Node.sequence({ input: v.string(), returns: Binding.literal(true) })
+			Node.sequence({ input: v.string(), returns: (b) => b.literal(true) })
 			// @ts-expect-error sequence requires its final return Binding
 			Node.sequence({ input: v.string(), output: v.boolean() })
 			// @ts-expect-error appended child input is inferred independently
-			sequence.step('review', child, Binding.literal('not an object'))
+			sequence.step('review', child, (b) => b.literal('not an object'))
 			// @ts-expect-error output replacement rejects incompatible return Binding
-			sequence.returns(v.number(), Binding.literal('not a number'))
-			// @ts-expect-error only literal replacement instructions are implemented
-			sequence.returns(v.boolean(), nonliteral)
+			sequence.returns(v.number(), (b) => b.literal('not a number'))
+			// @ts-expect-error custom return requires incompatible input
+			sequence.returns(v.boolean(), () => unavailable)
 			// @ts-expect-error authored Node construction is nonpublic
 			new Node(nodeDefinition(source), constructionToken)
 			// @ts-expect-error sequence construction is nonpublic
@@ -419,7 +470,7 @@ if (import.meta.vitest) {
 			Node.sequence({
 				input: v.string(),
 				output: v.boolean(),
-				returns: Binding.literal(true),
+				returns: () => Binding.literal(true),
 				// @ts-expect-error sequence callbacks are forbidden
 				run: () => ({ status: 'success', value: true }),
 			})
@@ -428,7 +479,7 @@ if (import.meta.vitest) {
 				...nodeDefinition(source),
 				input: v.string(),
 				output: v.string(),
-				returns: Binding.literal('done'),
+				returns: () => Binding.literal('done'),
 			})
 			void appended
 		}
@@ -443,7 +494,7 @@ if (import.meta.vitest) {
 			sequence({
 				input: v.string(),
 				output: v.string(),
-				returns: Binding.literal('done'),
+				returns: () => Binding.literal('done'),
 				run: () => {
 					calls += 1
 					return { status: 'success', value: 'done' }
@@ -459,10 +510,9 @@ if (import.meta.vitest) {
 			transformations += 1
 			return value.trim()
 		})
-		const definition = { input: contract, output: contract, returns: Binding.literal('done') }
+		const definition = { input: contract, output: contract, returns: () => Binding.literal('done') }
 		const sequenceUnknown = (value: unknown): unknown => Reflect.apply(Node.sequence, Node, [value])
 		const sequence = Node.sequence(definition)
-
 		expect(nodeDefinition(sequence).input.schema).toEqual({ type: 'string' })
 		expect(nodeDefinition(sequence).publicOutput.schema).toEqual({ type: 'string' })
 		for (const malformed of [null, undefined, 'not a definition', {}, { ...definition, run: undefined }])
@@ -492,10 +542,10 @@ if (import.meta.vitest) {
 		const returns: unknown = Reflect.get(sequence, 'returns')
 		if (typeof step !== 'function' || typeof returns !== 'function') throw new Error('Expected Sequence methods')
 		for (const receiver of [authored, {}, Object.create(Sequence.prototype)]) {
-			expect((): unknown => Reflect.apply(step, receiver, ['child', authored, Binding.literal('input')])).toThrow(
-				TypeError,
-			)
-			expect((): unknown => Reflect.apply(returns, receiver, [contract, Binding.literal('done')])).toThrow(
+			expect((): unknown =>
+				Reflect.apply(step, receiver, ['child', authored, () => Binding.literal('input')]),
+			).toThrow(TypeError)
+			expect((): unknown => Reflect.apply(returns, receiver, [contract, () => Binding.literal('done')])).toThrow(
 				TypeError,
 			)
 		}
@@ -504,7 +554,7 @@ if (import.meta.vitest) {
 
 	it('rejects forged children and Bindings and compiles return contracts immediately', async () => {
 		const { Binding } = await import('../binding')
-		const node = Node.sequence({ input: v.string(), output: v.string(), returns: Binding.literal('Draft') })
+		const node = Node.sequence({ input: v.string(), output: v.string(), returns: (b) => b.literal('Draft') })
 		const child = Node.from({
 			input: v.string(),
 			output: v.string(),
@@ -513,9 +563,9 @@ if (import.meta.vitest) {
 		const step = (id: unknown, selected: unknown, binding: unknown): unknown =>
 			Reflect.apply(node.step.bind(node), node, [id, selected, binding])
 		for (const id of ['', ' ', 1, null])
-			expect((): unknown => step(id, child, Binding.literal('Draft'))).toThrow(TypeError)
+			expect((): unknown => step(id, child, () => Binding.literal('Draft'))).toThrow(TypeError)
 		for (const selected of [null, {}, Object.create(Node.prototype)])
-			expect((): unknown => step('review', selected, Binding.literal('Draft'))).toThrow(TypeError)
+			expect((): unknown => step('review', selected, () => Binding.literal('Draft'))).toThrow(TypeError)
 		for (const binding of [
 			undefined,
 			null,
@@ -536,7 +586,7 @@ if (import.meta.vitest) {
 			v.define<string, string>(() => '', { schema: () => ({ type: 'string', minLenght: 1 }) }),
 		]) {
 			expect((): unknown =>
-				Reflect.apply(node.returns.bind(node), node, [contract, Binding.literal('Draft')]),
+				Reflect.apply(node.returns.bind(node), node, [contract, () => Binding.literal('Draft')]),
 			).toThrow(TypeError)
 		}
 	})
