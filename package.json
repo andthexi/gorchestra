@@ -4,6 +4,18 @@
 	"private": true,
 	"type": "module",
 	"packageManager": "pnpm@12.19.0",
+	"devEngines": {
+		"runtime": {
+			"name": "node",
+			"version": "^24.11.0",
+			"onFail": "error"
+		},
+		"packageManager": {
+			"name": "pnpm",
+			"version": "^12.19.0",
+			"onFail": "error"
+		}
+	},
 	"scripts": {
 		"lint": "NODE_OPTIONS=--max-old-space-size=8192 eslint .",
 		"lint:fix": "NODE_OPTIONS=--max-old-space-size=8192 eslint . --fix",

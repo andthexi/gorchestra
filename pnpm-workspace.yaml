@@ -3,7 +3,7 @@ packages:
 
 verifyDepsBeforeRun: error
 autoInstallPeers: false
-nodeVersion: 24.22.3
+nodeVersion: 24.11.0
 engineStrict: true
 
 allowBuilds:
