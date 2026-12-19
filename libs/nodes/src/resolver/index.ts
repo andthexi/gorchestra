@@ -1,11 +1,11 @@
 import { v, type Pipe, type PipeError } from 'valleyed'
 
-import { isEstablishedNode, Node } from '../node'
-import type { Node as NodeDefinition } from '../node'
+import type { Node as NodeType } from '../node'
+import { Node, isEstablishedNode } from '../node/index.js'
 import { strictObjectPipe, nonblankStringPipe, nodeReferencePipe, pinnedNodeReferencePipe } from '../protocol'
 import type { NodeReference, PinnedNodeReference } from '../protocol'
 
-export type EstablishedNode = NodeDefinition<
+export type EstablishedNode = NodeType<
 	Pipe<unknown, unknown> | undefined,
 	Pipe<unknown, unknown>,
 	Pipe<unknown, unknown> | undefined,
@@ -39,6 +39,10 @@ export type ResolveResult =
 type CacheKey = { source: string; package: string; version: string }
 type CachedPackage = { version: string; nodes: Record<string, EstablishedNode> }
 type PackageLoad = { status: 'success'; value: CachedPackage } | { status: 'failure'; error: ResolutionError }
+
+const instanceNodePipe = v.instanceOf<EstablishedNode>(
+	Node as unknown as Parameters<typeof v.instanceOf<EstablishedNode>>[0],
+)
 
 export class NodeResolver {
 	private readonly sources: Readonly<Record<string, Source>>
@@ -210,22 +214,13 @@ export class NodeResolver {
 const sourceFailurePipe = strictObjectPipe({ status: v.eq('failure'), error: v.string() })
 const sourceResolveNotFoundPipe = strictObjectPipe({ status: v.eq('not-found') })
 const sourceLoadNotFoundPipe = strictObjectPipe({ status: v.eq('not-found') })
-const sourceLoadSuccessPipe = strictObjectPipe({
-	status: v.eq('success'),
-	package: v.any<unknown>(),
-})
+const sourceLoadSuccessPipe = strictObjectPipe({ status: v.eq('success'), package: v.any<unknown>() })
 const sourceResolveFailurePipe = strictObjectPipe({ status: v.eq('failure'), error: v.string() })
-const sourceResolveSuccessPipe = strictObjectPipe({ status: v.eq('success'), version: nonblankStringPipe })
-const instanceNodePipe = v.instanceOf(
-	Node as unknown as abstract new (
-		...args: unknown[]
-	) => Node<
-		Pipe<unknown, unknown> | undefined,
-		Pipe<unknown, unknown>,
-		Pipe<unknown, unknown> | undefined,
-		Pipe<unknown, unknown> | undefined
-	>,
-)
+const sourceResolveSuccessPipe = strictObjectPipe({
+	status: v.eq('success'),
+	version: nonblankStringPipe,
+})
+
 const packagePipe = strictObjectPipe({
 	version: nonblankStringPipe,
 	nodes: v.record(nonblankStringPipe, instanceNodePipe),
@@ -252,7 +247,7 @@ function copyNodeReference(
 		package: parsed.value.package,
 		node: parsed.value.node,
 	}
-	if (parsed.value.selector !== undefined) captured.selector = parsed.value.selector
+	if (Object.hasOwn(parsed.value, 'selector')) captured.selector = parsed.value.selector
 	return { reference: captured }
 }
 

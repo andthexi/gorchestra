@@ -26,7 +26,7 @@ it('accepts direct, empty, and nested branch shapes', () => {
 	})
 })
 
-it('keeps optional omission, explicit undefined rejection, and field transforms', () => {
+it('keeps optional omission, native explicit undefined acceptance, and field transforms', () => {
 	const pipe = strictObjectPipe({
 		count: v.string().pipe((value) => value.length),
 		label: v.optional(v.number().pipe((value) => String(value))),
@@ -41,7 +41,10 @@ it('keeps optional omission, explicit undefined rejection, and field transforms'
 		valid: true,
 		value: { count: 4, label: '7', fallback: 'given' },
 	})
-	expect(v.validate(pipe, { count: 'four', label: undefined }).valid).toBe(false)
+	expect(v.validate(pipe, { count: 'four', label: undefined })).toEqual({
+		valid: true,
+		value: { count: 4, label: undefined, fallback: 'default' },
+	})
 })
 
 it('rejects non-exact records before getters or authored field transforms run', () => {

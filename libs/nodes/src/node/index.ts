@@ -1,7 +1,7 @@
 import { PipeError, v, type Pipe, type PipeCompiledFn, type PipeInput, type PipeOutput } from 'valleyed'
 
 import {
-	compileChildRequests,
+	childRequestsPipe,
 	strictObjectPipe,
 	type ChildRequest,
 	type JSONCompatible,
@@ -114,7 +114,6 @@ export class Node<
 	ContinuationPipe extends ContractPipe | undefined = undefined,
 > {
 	private readonly compiledOutput: PipeCompiledFn<OutputPipe>
-	private readonly compiledChildren: ReturnType<typeof compileChildRequests>
 	private readonly compiledError: PipeCompiledFn<ErrorPipe & ContractPipe> | undefined
 	private readonly compiledContinuation: PipeCompiledFn<ContinuationPipe & ContractPipe> | undefined
 	private readonly compiledInput: PipeCompiledFn<InputPipe & ContractPipe> | undefined
@@ -131,7 +130,6 @@ export class Node<
 		const output = readDefinitionField(definition, 'output', 'Invalid Node output Pipe')
 		if (!isPipe(output)) throw new TypeError('Invalid Node output Pipe')
 		this.compiledOutput = compilePipe(output, 'output')
-		this.compiledChildren = compileChildRequests()
 		const error = readOptionalDefinitionField(definition, 'error', 'Invalid Node error Pipe')
 		this.compiledError = error.present
 			? compileOptionalPipe<ErrorPipe & ContractPipe>(error.value, 'error')
@@ -252,7 +250,6 @@ export class Node<
 				this.compiledOutput,
 				this.compiledError,
 				this.compiledContinuation,
-				this.compiledChildren,
 			)
 		} catch {
 			return { status: 'failure', error: { code: 'execution', message: 'Node processing failed' } }
@@ -328,7 +325,6 @@ function processOutcome<
 	compiledOutput: PipeCompiledFn<OutputPipe>,
 	compiledError: PipeCompiledFn<ErrorPipe & ContractPipe> | undefined,
 	compiledContinuation: PipeCompiledFn<ContinuationPipe & ContractPipe> | undefined,
-	compiledChildren: ReturnType<typeof compileChildRequests>,
 ): ProcessedNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe> {
 	if (typeof raw !== 'object' || raw === null || !('status' in raw)) return unsupportedOutcome()
 	const outcome = raw as Record<string, unknown>
@@ -350,7 +346,7 @@ function processOutcome<
 				ContinuationPipe
 			>
 		case 'callChildren':
-			return processCallChildren(raw, outcome, compiledContinuation, compiledChildren) as ProcessedNodeOutcome<
+			return processCallChildren(raw, outcome, compiledContinuation) as ProcessedNodeOutcome<
 				OutputPipe,
 				ErrorPipe,
 				ContinuationPipe
@@ -410,20 +406,14 @@ function processCallChildren<ContinuationPipe extends ContractPipe | undefined>(
 	raw: object,
 	outcome: Record<string, unknown>,
 	compiledContinuation: PipeCompiledFn<ContinuationPipe & ContractPipe> | undefined,
-	compiledChildren: ReturnType<typeof compileChildRequests>,
 ): CallChildren<PipeOutput<ContinuationPipe & ContractPipe>> | ExecutionFailure {
-	if (
-		!compiledContinuation ||
-		!v.validate(callChildrenOutcomePipe, raw).valid ||
-		!('children' in outcome) ||
-		!('continuation' in outcome)
-	)
-		return unsupportedOutcome()
+	if (!compiledContinuation || !v.validate(callChildrenOutcomePipe, raw).valid) return unsupportedOutcome()
+	if (!('children' in outcome) || !('continuation' in outcome)) return unsupportedOutcome()
 	const parsed = compiledContinuation(outcome.continuation)
 	if (parsed instanceof PipeError) return validationFailure('continuation')
-	const children = compiledChildren(outcome.children)
-	if (children instanceof PipeError) return unsupportedOutcome()
-	return { status: 'callChildren', children, continuation: parsed }
+	const children = v.validate(childRequestsPipe, outcome.children)
+	if (!children.valid) return unsupportedOutcome()
+	return { status: 'callChildren', children: children.value, continuation: parsed }
 }
 
 function isFailureDetails(value: unknown): value is FailureDetails {

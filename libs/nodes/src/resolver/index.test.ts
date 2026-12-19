@@ -476,15 +476,14 @@ it('rejects mismatched reference forms before consulting a Source', async () => 
 	undefinedOptional.package = 'pkg'
 	undefinedOptional.node = 'entry'
 	undefinedOptional.selector = undefined
-	const referenceWithUndefinedSelector = await resolver.resolve(undefinedOptional as never)
-	if (
-		referenceWithUndefinedSelector.status !== 'failure' ||
-		referenceWithUndefinedSelector.error.code !== 'validation'
-	) {
-		throw new Error('Expected invalid optional reference validation')
-	}
-	expect(resolve).not.toHaveBeenCalled()
-	expect(load).not.toHaveBeenCalled()
+	const referenceWithUndefinedSelector = await resolver.resolve(undefinedOptional)
+	expect(referenceWithUndefinedSelector).toEqual({
+		status: 'failure',
+		error: { code: 'not-found', target: 'package' },
+	})
+	expect(resolve).toHaveBeenCalledTimes(1)
+	expect(resolve).toHaveBeenCalledWith('pkg')
+	expect(load).toHaveBeenCalledExactlyOnceWith('pkg', 'v1')
 })
 
 it('projects native reference Pipe messages and paths for malformed and blank fields', async () => {

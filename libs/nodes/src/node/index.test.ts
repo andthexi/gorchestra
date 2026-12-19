@@ -376,7 +376,7 @@ if (import.meta.vitest) {
 		})
 	})
 
-	it('processes only nonempty keyed raw child requests with exact protocol envelopes', () => {
+	it('rejects invalid child keys and request shapes while accepting explicit undefined input', () => {
 		const node = Node.from({
 			output: v.undefined(),
 			continuation: v.null(),
@@ -403,13 +403,26 @@ if (import.meta.vitest) {
 			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
 		})
 
-		for (const invalidChildren of [
+		expect(
+			node.process({
+				getOutput: () => ({
+					status: 'callChildren',
+					children: { child: { node: request.node, input: undefined } },
+					continuation: null,
+				}),
+			}),
+		).toEqual({
+			status: 'callChildren',
+			children: { child: { node: request.node, input: undefined } },
+			continuation: null,
+		})
+
+		const invalidChildren: unknown[] = [
 			{},
 			[],
 			new Map([['child', request]]),
 			{ ' ': request },
 			{ child: { node: { source: 'catalog', package: 'pkg', node: 'entry' }, extra: true } },
-			{ child: { node: { source: 'catalog', package: 'pkg', node: 'entry' }, input: undefined } },
 			{
 				child: {
 					node: { source: 'catalog', package: 'pkg', node: 'entry', selector: 'latest', unknown: true },
@@ -417,10 +430,11 @@ if (import.meta.vitest) {
 			},
 			Object.defineProperty({}, 'child', { enumerable: true, get: () => request }),
 			Object.defineProperty({ child: request }, Symbol('child'), { enumerable: true, value: request }),
-		]) {
+		]
+		for (const invalidChildRequests of invalidChildren) {
 			expect(
 				node.process({
-					getOutput: () => ({ status: 'callChildren', children: invalidChildren, continuation: null }),
+					getOutput: () => ({ status: 'callChildren', children: invalidChildRequests, continuation: null }),
 				}),
 			).toEqual({
 				status: 'failure',
