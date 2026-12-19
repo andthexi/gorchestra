@@ -24,6 +24,9 @@ it('accepts direct, empty, and nested branch shapes', () => {
 		valid: true,
 		value: { inner: { value: 'ok' } },
 	})
+	const nestedResult = v.validate(nested, { inner: { value: 'ok', extra: true, other: false } })
+	if (nestedResult.valid) throw new Error('Expected nested exact-record validation failure')
+	expect(nestedResult.error.messages).toMatchObject([{ path: 'inner.extra' }, { path: 'inner.other' }])
 })
 
 it('keeps optional omission, native explicit undefined acceptance, and field transforms', () => {
@@ -77,17 +80,24 @@ it('rejects non-exact records before getters or authored field transforms run', 
 	const nonEnumerable = { value: 'ok' }
 	Object.defineProperty(nonEnumerable, 'extra', { enumerable: false, value: true })
 
-	for (const input of [
-		{ value: 'ok', extra: true },
-		accessor,
-		accessorValue,
-		withSymbol,
-		nonEnumerable,
-		Object.assign(Object.create({ inherited: true }) as object, { value: 'ok' }),
-	]) {
-		expect(v.validate(pipe, input).valid).toBe(false)
+	const unexpectedProperties = v.validate(pipe, { value: 'ok', extra: true, other: false })
+	if (unexpectedProperties.valid) throw new Error('Expected unexpected-property validation failure')
+	expect(unexpectedProperties.error.messages).toMatchObject([
+		{ message: 'Unexpected property', path: 'extra' },
+		{ message: 'Unexpected property', path: 'other' },
+	])
+	for (const [input, expectedPath] of [
+		[accessor, 'extra'],
+		[accessorValue, 'value'],
+		[withSymbol, String(symbolKey)],
+		[nonEnumerable, 'extra'],
+	] as const) {
+		const result = v.validate(pipe, input)
+		if (result.valid) throw new Error('Expected invalid exact-record input')
+		expect(result.error.messages.map(({ path }) => path)).toContain(expectedPath)
 	}
-
+	const inherited = v.validate(pipe, Object.assign(Object.create({ inherited: true }) as object, { value: 'ok' }))
+	expect(inherited.valid).toBe(false)
 	expect(getterCalls).toBe(0)
 	expect(transforms).toBe(0)
 })

@@ -12,7 +12,6 @@ export type { ChildRequest } from '../protocol'
 
 export type ContractPipe = Pipe<unknown, unknown>
 type EmptyPipe = Pipe<never, never>
-const establishedNodes = new WeakSet<object>()
 type ValidatedPipe<PipeType extends ContractPipe> =
 	JSONCompatible<PipeInput<PipeType>> extends true
 		? JSONCompatible<PipeOutput<PipeType>> extends true
@@ -124,31 +123,21 @@ export class Node<
 		definition: Definition<OutputPipe, InputPipe, ErrorPipe, ContinuationPipe>,
 	) {
 		if (token !== nodeConstructionToken) throw new TypeError('Invalid Node construction')
-		if (typeof definition !== 'object' || definition === null) throw new TypeError('Invalid Node definition')
-		const runDefinition = readDefinitionField(definition, 'run', 'Invalid Node definition')
-		if (typeof runDefinition !== 'function') throw new TypeError('Invalid Node definition')
-		const output = readDefinitionField(definition, 'output', 'Invalid Node output Pipe')
-		if (!isPipe(output)) throw new TypeError('Invalid Node output Pipe')
-		this.compiledOutput = compilePipe(output, 'output')
-		const error = readOptionalDefinitionField(definition, 'error', 'Invalid Node error Pipe')
-		this.compiledError = error.present
-			? compileOptionalPipe<ErrorPipe & ContractPipe>(error.value, 'error')
-			: undefined
-		const continuation = readOptionalDefinitionField(definition, 'continuation', 'Invalid Node continuation Pipe')
-		this.compiledContinuation = continuation.present
-			? compileOptionalPipe<ContinuationPipe & ContractPipe>(continuation.value, 'continuation')
-			: undefined
-		const input = readOptionalDefinitionField(definition, 'input', 'Invalid Node input Pipe')
-		if (input.present) {
-			if (!isPipe(input.value)) throw new TypeError('Invalid Node input Pipe')
-			this.compiledInput = compilePipe(input.value, 'input')
+		const constructorDefinition = definition as unknown as {
+			output: OutputPipe
+			error?: ErrorPipe
+			continuation?: ContinuationPipe
+			input?: InputPipe
+			run: Definition<OutputPipe, InputPipe, ErrorPipe, ContinuationPipe>['run']
 		}
-
-		try {
-			this.runDefinition = Function.prototype.bind.call(runDefinition, undefined) as typeof this.runDefinition
-		} catch {
-			throw new TypeError('Invalid Node definition')
-		}
+		this.runDefinition = constructorDefinition.run
+		this.compiledOutput = v.compile(constructorDefinition.output)
+		this.compiledError =
+			constructorDefinition.error === undefined ? undefined : v.compile(constructorDefinition.error)
+		this.compiledContinuation =
+			constructorDefinition.continuation === undefined ? undefined : v.compile(constructorDefinition.continuation)
+		this.compiledInput =
+			constructorDefinition.input === undefined ? undefined : v.compile(constructorDefinition.input)
 	}
 
 	static from<
@@ -199,9 +188,7 @@ export class Node<
 					}
 				: { continuation?: never }),
 	): Node<InputPipe, OutputPipe, ErrorPipe, ContinuationPipe> {
-		const node = new Node<InputPipe, OutputPipe, ErrorPipe, ContinuationPipe>(nodeConstructionToken, definition)
-		establishedNodes.add(node)
-		return node
+		return new Node<InputPipe, OutputPipe, ErrorPipe, ContinuationPipe>(nodeConstructionToken, definition)
 	}
 
 	prepare = (context: PreparationContext): PreparedNodeInput<InputPipe> => {
@@ -226,7 +213,8 @@ export class Node<
 		context: ExecutionContext<InputPipe extends ContractPipe ? PipeOutput<InputPipe> : undefined, ContinuationPipe>,
 	): Promise<RawNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>> => {
 		try {
-			const authored = await this.runDefinition(context)
+			const runDefinition = this.runDefinition
+			const authored = await runDefinition(context)
 			if (typeof authored !== 'object' || authored === null) return unsupportedOutcome()
 			switch (authored.status) {
 				case 'success':
@@ -254,35 +242,6 @@ export class Node<
 		} catch {
 			return { status: 'failure', error: { code: 'execution', message: 'Node processing failed' } }
 		}
-	}
-}
-
-export function isEstablishedNode(
-	value: unknown,
-): value is Node<ContractPipe | undefined, ContractPipe, ContractPipe | undefined, ContractPipe | undefined> {
-	return typeof value === 'object' && value !== null && establishedNodes.has(value)
-}
-
-function compilePipe<PipeType extends ContractPipe>(
-	pipe: PipeType,
-	boundary: 'input' | 'output',
-): PipeCompiledFn<PipeType> {
-	try {
-		return v.compile(pipe)
-	} catch {
-		throw new TypeError(`Invalid Node ${boundary} Pipe`)
-	}
-}
-
-function compileOptionalPipe<PipeType extends ContractPipe>(
-	pipe: unknown,
-	boundary: 'error' | 'continuation',
-): PipeCompiledFn<PipeType> {
-	if (!isPipe(pipe)) throw new TypeError(`Invalid Node ${boundary} Pipe`)
-	try {
-		return v.compile(pipe)
-	} catch {
-		throw new TypeError(`Invalid Node ${boundary} Pipe`)
 	}
 }
 
@@ -329,8 +288,11 @@ function processOutcome<
 	if (typeof raw !== 'object' || raw === null || !('status' in raw)) return unsupportedOutcome()
 	const outcome = raw as Record<string, unknown>
 	switch (outcome.status) {
-		case 'success':
-			return processSuccess(raw, outcome, compiledOutput)
+		case 'success': {
+			if (!v.validate(successOutcomePipe, raw).valid || !('value' in outcome)) return unsupportedOutcome()
+			const parsed = compiledOutput(outcome.value)
+			return parsed instanceof PipeError ? validationFailure('output') : { status: 'success', value: parsed }
+		}
 		case 'error':
 			return processDomainError(raw, outcome, compiledError) as ProcessedNodeOutcome<
 				OutputPipe,
@@ -354,17 +316,6 @@ function processOutcome<
 		default:
 			return unsupportedOutcome()
 	}
-}
-
-function processSuccess<OutputPipe extends ContractPipe>(
-	raw: object,
-	outcome: Record<string, unknown>,
-	compiledOutput: PipeCompiledFn<OutputPipe>,
-): Success<PipeOutput<OutputPipe>> | ExecutionFailure {
-	if (!v.validate(successOutcomePipe, raw).valid || !('value' in outcome)) return unsupportedOutcome()
-	const parsed = compiledOutput(outcome.value)
-	if (parsed instanceof PipeError) return validationFailure('output')
-	return { status: 'success', value: parsed }
 }
 
 function processDomainError<ErrorPipe extends ContractPipe | undefined>(
@@ -428,43 +379,6 @@ function isFailureDetails(value: unknown): value is FailureDetails {
 			)
 		default:
 			return false
-	}
-}
-
-function isPipe(value: unknown): value is ContractPipe {
-	try {
-		return (
-			typeof value === 'object' &&
-			value !== null &&
-			'pipe' in value &&
-			typeof value.pipe === 'function' &&
-			'compile' in value &&
-			typeof value.compile === 'function'
-		)
-	} catch {
-		return false
-	}
-}
-
-function readDefinitionField(definition: object, key: string, message: string): unknown {
-	try {
-		return Reflect.get(definition, key)
-	} catch {
-		throw new TypeError(message)
-	}
-}
-
-function readOptionalDefinitionField(
-	definition: object,
-	key: string,
-	message: string,
-): { present: true; value: unknown } | { present: false } {
-	try {
-		return Reflect.has(definition, key)
-			? { present: true, value: Reflect.get(definition, key) }
-			: { present: false }
-	} catch {
-		throw new TypeError(message)
 	}
 }
 

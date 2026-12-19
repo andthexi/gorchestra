@@ -4,7 +4,7 @@ Private ESM package for reusable, Package-exported Nodes and explicit Source acq
 
 ## Status
 
-The package exports `Node.from` (a factory for real Node instances with a private constructor) and `NodeResolver`. Packages contain established Nodes; a configured Source selects versions and loads a Package by exact version. The resolver returns pinned provenance for selected Nodes and supports exact pinned loads. See the example below for the public API composition.
+The package exports `Node.from` (a factory for Node instances with a private constructor) and `NodeResolver`. Node authors supply typed definitions with actual Valleyed Pipes; `Node.from` compiles them directly, allowing native compile errors to propagate. The SDK validates runtime values at declared execution boundaries, while the resolver loads Packages by exact version and returns pinned provenance for selected Nodes.
 
 The [domain context](../../docs/nodes/CONTEXT.md) and [ADRs](../../docs/nodes/adr/) record the accepted language and decisions. AST, Bindings, composite implementations, discovery metadata, production Source adapters and Engine machinery are not provided by this package.
 

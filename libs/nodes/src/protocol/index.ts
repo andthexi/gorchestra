@@ -1,4 +1,4 @@
-import { v, type Pipe, type PipeInput, type PipeOutput } from 'valleyed'
+import { PipeError, v, type Pipe, type PipeInput, type PipeOutput } from 'valleyed'
 
 export type JSONValue = null | boolean | number | string | readonly JSONValue[] | { readonly [key: string]: JSONValue }
 
@@ -60,17 +60,24 @@ export function strictObjectPipe<Branches extends Parameters<typeof v.object>[0]
 	const objectPipe = v.object(branches)
 	const expectedKeys = Object.keys(branches)
 	return v
-		.custom<PipeInput<typeof objectPipe>>((value) => {
-			if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+		.define<PipeInput<typeof objectPipe>, PipeInput<typeof objectPipe>>((value) => {
+			if (typeof value !== 'object' || value === null || Array.isArray(value))
+				return PipeError.root('Must be a plain object', value)
 			const prototype = Reflect.getPrototypeOf(value)
-			if (prototype !== Object.prototype && prototype !== null) return false
-			const keys = Reflect.ownKeys(value)
-			if (keys.some((key) => typeof key !== 'string' || !expectedKeys.includes(key))) return false
-			return keys.every((key) => {
-				if (typeof key !== 'string') return false
+			if (prototype !== Object.prototype && prototype !== null)
+				return PipeError.root('Must be a plain object', value)
+			const errors: PipeError[] = []
+			for (const key of Reflect.ownKeys(value)) {
+				const path = String(key)
 				const descriptor = Object.getOwnPropertyDescriptor(value, key)
-				return descriptor !== undefined && descriptor.enumerable && 'value' in descriptor
-			})
+				const propertyValue: unknown = descriptor && 'value' in descriptor ? descriptor.value : undefined
+				if (typeof key !== 'string' || !expectedKeys.includes(key)) {
+					errors.push(PipeError.root('Unexpected property', propertyValue, path))
+				} else if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+					errors.push(PipeError.root('Must be an enumerable data property', propertyValue, path))
+				}
+			}
+			return errors.length > 0 ? PipeError.rootFrom(errors) : value
 		})
 		.pipe(objectPipe)
 }
@@ -95,23 +102,8 @@ const childRequestPipe = strictObjectPipe({
 })
 
 export const childRequestsPipe = v
-	.custom((value: Record<string, PipeInput<typeof childRequestPipe>>) => {
-		if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-		const prototype = Reflect.getPrototypeOf(value)
-		if (prototype !== Object.prototype && prototype !== null) return false
-		return Reflect.ownKeys(value).every((key) => {
-			if (typeof key !== 'string') return false
-			const descriptor = Object.getOwnPropertyDescriptor(value, key)
-			return descriptor !== undefined && descriptor.enumerable && 'value' in descriptor
-		})
-	})
-	.pipe(
-		v.record(nonblankStringPipe, childRequestPipe),
-		v.custom(
-			(children: Record<string, PipeInput<typeof childRequestPipe>>) => Object.keys(children).length > 0,
-			'At least one child is required',
-		),
-	)
+	.record(nonblankStringPipe, childRequestPipe)
+	.pipe(v.custom((children) => Object.keys(children).length > 0, 'At least one child is required'))
 
 export type PinnedNodeReference = {
 	source: string

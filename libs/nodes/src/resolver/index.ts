@@ -1,7 +1,7 @@
-import { v, type Pipe, type PipeError } from 'valleyed'
+import { v, PipeError, type Pipe } from 'valleyed'
 
 import type { Node as NodeType } from '../node'
-import { Node, isEstablishedNode } from '../node/index.js'
+import { Node } from '../node/index.js'
 import { strictObjectPipe, nonblankStringPipe, nodeReferencePipe, pinnedNodeReferencePipe } from '../protocol'
 import type { NodeReference, PinnedNodeReference } from '../protocol'
 
@@ -198,15 +198,14 @@ export class NodeResolver {
 		const packageEnvelope = copyPlainDataRecord(sourceResult.value.package)
 		const exportEnvelope = packageEnvelope && copyPlainDataRecord(packageEnvelope.nodes)
 		if (!packageEnvelope || !exportEnvelope) return acquisitionFailure('Invalid Package')
-		const parsed = v.validate(packagePipe, packageEnvelope)
-		if (!parsed.valid) return acquisitionFailure('Invalid Package')
-		if (parsed.value.version !== key.version) return acquisitionFailure('Invalid Package')
+		const parsed = compiledPackagePipe(packageEnvelope)
+		if (parsed instanceof PipeError) return acquisitionFailure('Invalid Package')
+		if (parsed.version !== key.version) return acquisitionFailure('Invalid Package')
 		const nodes: Record<string, EstablishedNode> = Object.create(null) as Record<string, EstablishedNode>
 		for (const [name, node] of Object.entries(exportEnvelope)) {
-			if (!isEstablishedNode(node)) return acquisitionFailure('Invalid Package')
-			nodes[name] = node
+			nodes[name] = node as EstablishedNode
 		}
-		const value = { version: parsed.value.version, nodes }
+		const value = { version: parsed.version, nodes }
 		this.packages.set(cacheId, value)
 		return { status: 'success', value }
 	}
@@ -225,6 +224,7 @@ const packagePipe = strictObjectPipe({
 	version: nonblankStringPipe,
 	nodes: v.record(nonblankStringPipe, instanceNodePipe),
 })
+const compiledPackagePipe = v.compile(packagePipe, { allErrors: true })
 
 function copyCachedNodes(nodes: Record<string, EstablishedNode>): Record<string, EstablishedNode> {
 	const copy: Record<string, EstablishedNode> = Object.create(null) as Record<string, EstablishedNode>

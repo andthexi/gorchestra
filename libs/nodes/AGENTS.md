@@ -9,9 +9,10 @@
 ## Local contracts
 
 - Keep authored Node behavior within the accepted Node and Source/Package contracts recorded in `docs/nodes/CONTEXT.md` and its individual ADRs.
-- `strictObjectPipe` composes Valleyed's object validator with an exact own-key gate, preserving native optional-field behavior and rejecting non-exact records before field transforms.
-- `Node` and `NodeResolver` are behavior-owning classes; `Node.from` remains the factory for established Node instances, and the `Node` constructor is private.
-- Prefer native Valleyed pipes for scalar and shape validation; retain custom predicates only for additional validation the native pipes do not express, and retain handwritten guards only for established identity, descriptor, prototype, or exact-record safety that has no equivalent native pipe.
+- `strictObjectPipe` composes a Valleyed object validator with an exact own-key gate that accumulates path-specific errors before field transforms; the native object pipe retains optional/default behavior.
+- `Node` and `NodeResolver` are behavior-owning classes; `Node.from` is the factory for typed Node definitions, and the `Node` constructor is private.
+- Node authors provide valid definitions and actual Valleyed Pipes; `Node.from` compiles them directly and allows native compile errors to propagate, while Node execution validates values at the declared runtime boundaries.
+- Prefer native Valleyed pipes for scalar and shape validation; retain custom predicates only for additional validation the native pipes do not express, and retain handwritten guards only for descriptor, prototype, or exact-record safety that has no equivalent native pipe.
 - Declare Valleyed as `latest`; shared workspace overrides own its resolved version. Do not add Ajv, schema-export prerequisites or package-specific dependency overrides.
 - Organize functionality as modules: `src/node/` owns Node implementation and its runtime tests; `src/resolver/` owns resolution/acquisition and its unit/integration tests; `src/protocol/` owns shared protocol pipes and their runtime tests. Keep `src/index.ts` as the public package facade.
 - Preserve Core-style package conventions, adjusted for Nodes ownership: TypeScript includes source, module tests and `vitest.config.ts` in one project; Vitest disables dotenv loading and uses the established thread-pool convention. Follow [project rules](../../docs/RULES.md) for module layout and test philosophy.

@@ -514,7 +514,8 @@ it('projects native reference Pipe messages and paths for malformed and blank fi
 	}
 	expect(missingReference).toMatchObject({ error: { messages: [{ path: 'package' }] } })
 	expect(extraReference).toMatchObject({
-		error: { messages: [{ message: "doesn't pass custom rule" }] },
+		status: 'failure',
+		error: { code: 'validation', messages: [{ message: 'Unexpected property', path: 'extra' }] },
 	})
 	expect(blankReference).toMatchObject({
 		error: { code: 'validation', messages: [{ path: 'package' }] },
@@ -754,7 +755,7 @@ it('rejects extra fields at shared Source and Package protocol envelopes', async
 	if (invalidReference.status !== 'failure' || invalidReference.error.code !== 'validation') {
 		throw new Error('Expected malformed reference validation')
 	}
-	expect(Object.keys(invalidReference.error.messages[0] ?? {}).sort()).toEqual(['message'])
+	expect(Object.keys(invalidReference.error.messages[0] ?? {}).sort()).toEqual(['message', 'path'])
 	const invalidPinnedReference = await invalidPackageResolver.load({
 		source: 'catalog',
 		package: 'pkg',
@@ -765,7 +766,7 @@ it('rejects extra fields at shared Source and Package protocol envelopes', async
 	if (invalidPinnedReference.status !== 'failure' || invalidPinnedReference.error.code !== 'validation') {
 		throw new Error('Expected malformed pinned reference validation')
 	}
-	expect(Object.keys(invalidPinnedReference.error.messages[0] ?? {}).sort()).toEqual(['message'])
+	expect(Object.keys(invalidPinnedReference.error.messages[0] ?? {}).sort()).toEqual(['message', 'path'])
 
 	const inheritedOnlyNode = Node.from({ output: v.undefined(), run: () => ({ status: 'success', value: undefined }) })
 	const inheritedResolver = new NodeResolver({

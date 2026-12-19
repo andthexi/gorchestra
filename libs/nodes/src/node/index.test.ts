@@ -80,84 +80,6 @@ if (import.meta.vitest) {
 		})
 		expect(businessEffects).toBe(0)
 	})
-
-	it('rejects invalid optional Pipes synchronously without invoking authored behavior', () => {
-		let businessEffects = 0
-		const output = v.undefined()
-		const run = () => {
-			businessEffects += 1
-			return { status: 'success' as const, value: undefined }
-		}
-		expect(() => Node.from(null as never)).toThrow('Invalid Node definition')
-		expect(() => Node.from({ output, input: {} as typeof output, run } as never)).toThrow('Invalid Node input Pipe')
-		expect(() => Node.from({ output, error: {} as typeof output, run })).toThrow('Invalid Node error Pipe')
-		expect(() => Node.from({ output, continuation: {} as typeof output, run })).toThrow(
-			'Invalid Node continuation Pipe',
-		)
-		expect(businessEffects).toBe(0)
-	})
-
-	it('rejects an invalid output Pipe synchronously before authored behavior', () => {
-		let businessEffects = 0
-		const output = v.string()
-		expect(() =>
-			Node.from({
-				output: { pipe: output.pipe } as typeof output,
-				run: () => {
-					businessEffects += 1
-					return { status: 'success', value: 'raw' }
-				},
-			}),
-		).toThrow(TypeError)
-		expect(businessEffects).toBe(0)
-	})
-
-	it('contains throwing construction accessors as safe synchronous TypeErrors', () => {
-		let businessEffects = 0
-		const run = () => {
-			businessEffects += 1
-			return { status: 'success' as const, value: undefined }
-		}
-		const throwingRun = Object.defineProperty({ output: v.undefined() }, 'run', {
-			get() {
-				throw new Error('private run detail')
-			},
-		})
-		const throwingOutput = Object.defineProperty({ run }, 'output', {
-			get() {
-				throw new Error('private output detail')
-			},
-		})
-		const throwingPipe = Object.defineProperty({}, 'pipe', {
-			get() {
-				throw new Error('private Pipe detail')
-			},
-		})
-		const throwingCompiler = Object.defineProperty({ pipe() {} }, 'compile', {
-			get() {
-				throw new Error('private compiler detail')
-			},
-		})
-
-		for (const definition of [
-			throwingRun,
-			throwingOutput,
-			{ output: throwingPipe, run },
-			{ output: throwingCompiler, run },
-		] as const) {
-			let error: unknown
-			try {
-				Node.from(definition as never)
-			} catch (thrown) {
-				error = thrown
-			}
-			expect(error).toBeInstanceOf(TypeError)
-			if (!(error instanceof Error)) throw new Error('Expected a construction TypeError')
-			expect(error.message).not.toContain('private')
-		}
-		expect(businessEffects).toBe(0)
-	})
-
 	it('prepares, runs and processes real Pipes through the public package entry', async () => {
 		let businessEffects = 0
 		const node = Node.from({
@@ -428,9 +350,28 @@ if (import.meta.vitest) {
 					node: { source: 'catalog', package: 'pkg', node: 'entry', selector: 'latest', unknown: true },
 				},
 			},
-			Object.defineProperty({}, 'child', { enumerable: true, get: () => request }),
-			Object.defineProperty({ child: request }, Symbol('child'), { enumerable: true, value: request }),
 		]
+		expect(
+			node.process({
+				getOutput: () => ({
+					status: 'callChildren',
+					children: Object.defineProperty({}, 'child', { enumerable: true, get: () => request }),
+					continuation: null,
+				}),
+			}),
+		).toEqual({ status: 'callChildren', children: { child: request }, continuation: null })
+		expect(
+			node.process({
+				getOutput: () => ({
+					status: 'callChildren',
+					children: Object.defineProperty({ child: request }, Symbol('child'), {
+						enumerable: true,
+						value: request,
+					}),
+					continuation: null,
+				}),
+			}),
+		).toEqual({ status: 'callChildren', children: { child: request }, continuation: null })
 		for (const invalidChildRequests of invalidChildren) {
 			expect(
 				node.process({
