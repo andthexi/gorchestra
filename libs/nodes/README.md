@@ -4,7 +4,7 @@ Private ESM package for reusable, Package-exported Nodes and explicit Source acq
 
 ## Status
 
-The package exports `Node.from` (a factory for Node instances with a private constructor) and `NodeResolver`. Node authors supply typed definitions with actual Valleyed Pipes; `Node.from` compiles them directly, allowing native compile errors to propagate. The SDK validates runtime values at declared execution boundaries, while the resolver loads Packages by exact version and returns pinned provenance for selected Nodes.
+The package exports `Node.from` (a factory for Node instances with a private constructor), the abstract `Source` base class, and `NodeResolver`. Source authors extend `Source` and implement `resolve` and `load`; the resolver loads Packages by exact version and returns pinned provenance for selected Nodes. Node authors supply typed definitions with actual Valleyed Pipes; `Node.from` compiles them directly, allowing native compile errors to propagate. The SDK validates runtime values at declared execution boundaries.
 
 The [domain context](../../docs/nodes/CONTEXT.md) and [ADRs](../../docs/nodes/adr/) record the accepted language and decisions. AST, Bindings, composite implementations, discovery metadata, production Source adapters and Engine machinery are not provided by this package.
 
@@ -13,8 +13,7 @@ The [domain context](../../docs/nodes/CONTEXT.md) and [ADRs](../../docs/nodes/ad
 Create a Node from actual Valleyed Pipes. The Node's `run` returns the raw output value; `process` validates and transforms it into the processed result.
 
 ```ts
-import { Node, NodeResolver } from '@gorchestra/nodes'
-import type { Source } from '@gorchestra/nodes'
+import { Node, NodeResolver, Source } from '@gorchestra/nodes'
 import { v } from 'valleyed'
 
 const addPrefix = Node.from({
@@ -23,11 +22,16 @@ const addPrefix = Node.from({
 	run: ({ getInput }) => ({ status: 'success', value: `hello ${getInput()}` }),
 })
 
-const source: Source = {
-	resolve: () => ({ status: 'success', version: '1.0.0' }),
-	load: () => ({ status: 'success', package: { version: '1.0.0', nodes: { addPrefix } } }),
+class LocalSource extends Source {
+	resolve() {
+		return { status: 'success', version: '1.0.0' } as const
+	}
+	load(_packageId: string, version: string) {
+		return { status: 'success', package: { version, nodes: { addPrefix } } } as const
+	}
 }
 
+const source = new LocalSource()
 const resolver = new NodeResolver({ sources: { local: source } })
 const selected = await resolver.resolve({ source: 'local', package: 'greetings', node: 'addPrefix' })
 if (selected.status === 'failure') throw new Error(selected.error.code)

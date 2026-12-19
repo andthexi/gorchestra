@@ -1,8 +1,8 @@
 import { v } from 'valleyed'
 import { expect, it } from 'vitest'
 
-import { Node, NodeResolver } from '@gorchestra/nodes'
-import type { Source } from '@gorchestra/nodes'
+import { Node, NodeResolver, Source } from '@gorchestra/nodes'
+import type { SourceLoadResult, SourceResolveResult } from '@gorchestra/nodes'
 
 it('resolves a Package Node, runs and processes it, then reloads its pinned identity', async () => {
 	let selections = 0
@@ -16,20 +16,22 @@ it('resolves a Package Node, runs and processes it, then reloads its pinned iden
 			return { status: 'success', value: `hello ${context.getInput()}` }
 		},
 	})
-	const source: Source = {
-		resolve: (packageId, selector) => {
+	class GreetingSource extends Source {
+		resolve(packageId: string, selector?: string): SourceResolveResult {
 			expect(packageId).toBe('greetings')
 			expect(selector).toBe('stable')
 			selections += 1
 			return { status: 'success', version: '1.2.3' }
-		},
-		load: (packageId, version) => {
+		}
+		load(packageId: string, version: string): SourceLoadResult {
 			expect(packageId).toBe('greetings')
 			expect(version).toBe('1.2.3')
 			loads += 1
 			return { status: 'success', package: { version, nodes: { greet: greeting } } }
-		},
+		}
 	}
+	const source = new GreetingSource()
+	expect(source).toBeInstanceOf(Source)
 	const resolver = new NodeResolver({ sources: { local: source } })
 
 	const resolved = await resolver.resolve({
@@ -84,13 +86,16 @@ it('acquires a valid Package without running Nodes and does not replace a cached
 	})
 	const replacement = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'replacement' }) })
 	const exports = { entry: node }
-	const source: Source = {
-		resolve: () => ({ status: 'success', version: 'v1' }),
-		load: (_packageId, version) => {
+	class LocalSource extends Source {
+		resolve() {
+			return { status: 'success', version: 'v1' } as const
+		}
+		load(_packageId: string, version: string): SourceLoadResult {
 			loadEffects += 1
 			return { status: 'success', package: { version, nodes: exports } }
-		},
+		}
 	}
+	const source = new LocalSource()
 	const resolver = new NodeResolver({ sources: { local: source } })
 
 	const missing = await resolver.resolve({ source: 'local', package: 'example', node: 'missing' })
