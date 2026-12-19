@@ -1,8 +1,8 @@
 import { v } from 'valleyed'
 import { expect, it, vi } from 'vitest'
 
-import { Node, NodeResolver } from '@gorchestra/nodes'
-import type { Source, SourceLoadResult, SourceResolveResult } from '@gorchestra/nodes'
+import { Node, NodeResolver, Source } from '@gorchestra/nodes'
+import type { SourceLoadResult, SourceResolveResult } from '@gorchestra/nodes'
 
 function deferred<Value>() {
 	let resolve!: (value: Value) => void
@@ -14,8 +14,25 @@ function deferred<Value>() {
 	return { promise, resolve, reject }
 }
 
-function sourceWithDeferredLoads(resolve: () => SourceResolveResult, load: Source['load']): Source {
-	return { resolve, load }
+class CallbackSource extends Source {
+	constructor(
+		private readonly select: Source['resolve'],
+		private readonly acquire: Source['load'],
+	) {
+		super()
+	}
+
+	resolve(packageId: string, selector?: string) {
+		return selector === undefined ? this.select(packageId) : this.select(packageId, selector)
+	}
+
+	load(packageId: string, version: string) {
+		return this.acquire(packageId, version)
+	}
+}
+
+function sourceWith(resolve: Source['resolve'], load: Source['load']): Source {
+	return new CallbackSource(resolve, load)
 }
 
 it('shares overlapping exact loads across exports and returns independent results and mappings', async () => {
@@ -28,7 +45,7 @@ it('shares overlapping exact loads across exports and returns independent result
 		releaseSource = gate.promise
 		return gate.promise
 	})
-	const source = sourceWithDeferredLoads(() => ({ status: 'success', version: 'v1' }), load)
+	const source = sourceWith(() => ({ status: 'success', version: 'v1' }), load)
 	const resolver = new NodeResolver({ sources: { catalog: source } })
 	const firstRequest = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'first' })
 	const secondRequest = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'second' })
@@ -83,14 +100,14 @@ it('keeps source, package, and version identities isolated during overlap', asyn
 	const calls: string[] = []
 	const resolver = new NodeResolver({
 		sources: {
-			catalog: sourceWithDeferredLoads(
+			catalog: sourceWith(
 				() => ({ status: 'success', version: 'v1' }),
 				(packageId) => {
 					calls.push(`catalog:${packageId}`)
 					return packageId === 'pkg' ? catalogGate.promise : packageGate.promise
 				},
 			),
-			mirror: sourceWithDeferredLoads(
+			mirror: sourceWith(
 				() => ({ status: 'success', version: 'v1' }),
 				(_packageId, version) => {
 					calls.push(`mirror:${version}`)
@@ -133,16 +150,16 @@ it('resolves changing versions on every call and exact-loads the earlier pinned 
 	const loads: string[] = []
 	const resolver = new NodeResolver({
 		sources: {
-			catalog: {
-				resolve: () => ({ status: 'success', version: versions[versionIndex++]! }),
-				load: (_packageId, version) => {
+			catalog: sourceWith(
+				() => ({ status: 'success', version: versions[versionIndex++]! }),
+				(_packageId, version) => {
 					loads.push(version)
 					return {
 						status: 'success',
 						package: { version, nodes: { entry: version === 'v1' ? expectedNode : wrongNode } },
 					}
 				},
-			},
+			),
 		},
 	})
 	const first = await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry', selector: 'stable' })
@@ -163,7 +180,7 @@ it('resolves changing versions on every call and exact-loads the earlier pinned 
 })
 
 it('uses the selected Source class receiver and a copied config registry', async () => {
-	class CatalogSource implements Source {
+	class CatalogSource extends Source {
 		private readonly version = 'v1'
 		private readonly node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'catalog' }) })
 		resolve(): SourceResolveResult {
@@ -190,11 +207,31 @@ it('uses the selected Source class receiver and a copied config registry', async
 	).toEqual({ status: 'success', value: 'catalog' })
 })
 
+it('accepts synchronous and asynchronous Source implementations', async () => {
+	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'entry' }) })
+	class MixedSource extends Source {
+		resolve() {
+			return Promise.resolve({ status: 'success' as const, version: 'v1' })
+		}
+
+		load(_packageId: string, version: string): SourceLoadResult {
+			return { status: 'success', package: { version, nodes: { entry: node } } }
+		}
+	}
+	const resolver = new NodeResolver({ sources: { catalog: new MixedSource() } })
+
+	expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toMatchObject({
+		status: 'success',
+		node,
+		reference: { version: 'v1' },
+	})
+})
+
 it('projects actual scalar Pipe messages and paths without exposing rejected values', async () => {
 	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'unused' }) })
 	const resolver = new NodeResolver({
 		sources: {
-			catalog: sourceWithDeferredLoads(
+			catalog: sourceWith(
 				() => ({ status: 'success', version: 'v1' }),
 				() => ({ status: 'success', package: { version: 'v1', nodes: { entry: node } } }),
 			),
@@ -229,7 +266,7 @@ it('releases rejected loads for retry and reads back successful retry through re
 	let call = 0
 	const load = vi.fn((_packageId: string, _version: string) => (++call === 1 ? rejected.promise : retry.promise))
 	const resolver = new NodeResolver({
-		sources: { catalog: sourceWithDeferredLoads(() => ({ status: 'success', version: 'v1' }), load) },
+		sources: { catalog: sourceWith(() => ({ status: 'success', version: 'v1' }), load) },
 	})
 	const failedFirst = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
 	const failedSecond = resolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })
@@ -256,7 +293,7 @@ it('releases not-found loads so a later exact acquisition can retry successfully
 	let call = 0
 	const load = vi.fn((_packageId: string, _version: string) => (++call === 1 ? missing.promise : retry.promise))
 	const resolver = new NodeResolver({
-		sources: { catalog: sourceWithDeferredLoads(() => ({ status: 'success', version: 'v1' }), load) },
+		sources: { catalog: sourceWith(() => ({ status: 'success', version: 'v1' }), load) },
 	})
 	const first = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
 	const second = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
@@ -282,10 +319,10 @@ it('keeps same-source Package loads isolated by selected version during overlap'
 	const v1Gate = deferred<SourceLoadResult>()
 	const v2Gate = deferred<SourceLoadResult>()
 	const load = vi.fn((_packageId: string, version: string) => (version === 'v1' ? v1Gate.promise : v2Gate.promise))
-	const source: Source = {
-		resolve: (_packageId, selector) => ({ status: 'success', version: selector === 'stable' ? 'v1' : 'v2' }),
+	const source = sourceWith(
+		(_packageId, selector) => ({ status: 'success', version: selector === 'stable' ? 'v1' : 'v2' }),
 		load,
-	}
+	)
 	const resolver = new NodeResolver({ sources: { catalog: source } })
 	const v1Request = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry', selector: 'stable' })
 	const v2Request = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry', selector: 'preview' })
@@ -317,19 +354,19 @@ it('captures reference identity before awaiting Source selection', async () => {
 	const selectedNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'selected' }) })
 	const selectionCalls: [string, string | undefined][] = []
 	const loadCalls: [string, string][] = []
-	const originalSource: Source = {
-		resolve: (packageId, selector) => {
+	const originalSource = sourceWith(
+		(packageId, selector) => {
 			selectionCalls.push([packageId, selector])
 			return selection.promise
 		},
-		load: (packageId, version) => {
+		(packageId, version) => {
 			loadCalls.push([packageId, version])
 			return packageResult.promise
 		},
-	}
+	)
 	const replacementResolve = vi.fn(() => ({ status: 'success' as const, version: 'replacement' }))
 	const replacementLoad = vi.fn(() => ({ status: 'not-found' as const }))
-	const replacementSource: Source = { resolve: replacementResolve, load: replacementLoad }
+	const replacementSource = sourceWith(replacementResolve, replacementLoad)
 	const sources = { catalog: originalSource }
 	const resolver = new NodeResolver({ sources })
 	const reference = { source: 'catalog', package: 'pkg', node: 'entry', selector: ' stable ' }
@@ -360,13 +397,13 @@ it('forwards default and exact selectors unchanged to Source selection', async (
 	const selections: [string, string | undefined][] = []
 	const resolver = new NodeResolver({
 		sources: {
-			catalog: {
-				resolve: (packageId, selector) => {
+			catalog: sourceWith(
+				(packageId, selector) => {
 					selections.push([packageId, selector])
 					return { status: 'success', version: 'v1' }
 				},
-				load: (_packageId, version) => ({ status: 'success', package: { version, nodes: { entry: node } } }),
-			},
+				(_packageId, version) => ({ status: 'success', package: { version, nodes: { entry: node } } }),
+			),
 		},
 	})
 
@@ -390,18 +427,18 @@ it('projects missing acquisition targets and safe Source failures', async () => 
 	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'unused' }) })
 	const resolver = new NodeResolver({
 		sources: {
-			catalog: {
-				resolve: () => ({ status: 'not-found' }),
-				load: () => ({ status: 'not-found' }),
-			},
-			missingNode: {
-				resolve: () => ({ status: 'success', version: 'v1' }),
-				load: () => ({ status: 'success', package: { version: 'v1', nodes: { entry: node } } }),
-			},
-			failed: {
-				resolve: () => ({ status: 'failure', error: 'selection unavailable' }),
-				load: () => ({ status: 'failure', error: 'load unavailable' }),
-			},
+			catalog: sourceWith(
+				() => ({ status: 'not-found' }),
+				() => ({ status: 'not-found' }),
+			),
+			missingNode: sourceWith(
+				() => ({ status: 'success', version: 'v1' }),
+				() => ({ status: 'success', package: { version: 'v1', nodes: { entry: node } } }),
+			),
+			failed: sourceWith(
+				() => ({ status: 'failure', error: 'selection unavailable' }),
+				() => ({ status: 'failure', error: 'load unavailable' }),
+			),
 		},
 	})
 
@@ -432,7 +469,12 @@ it('projects missing acquisition targets and safe Source failures', async () => 
 	expect(
 		() =>
 			new NodeResolver({
-				sources: { ' ': { resolve: () => ({ status: 'not-found' }), load: () => ({ status: 'not-found' }) } },
+				sources: {
+					' ': sourceWith(
+						() => ({ status: 'not-found' }),
+						() => ({ status: 'not-found' }),
+					),
+				},
 			}),
 	).toThrow(TypeError)
 	expect(
@@ -446,7 +488,7 @@ it('projects missing acquisition targets and safe Source failures', async () => 
 it('rejects mismatched reference forms before consulting a Source', async () => {
 	const resolve = vi.fn(() => ({ status: 'success' as const, version: 'v1' }))
 	const load = vi.fn(() => ({ status: 'not-found' as const }))
-	const resolver = new NodeResolver({ sources: { catalog: { resolve, load } } })
+	const resolver = new NodeResolver({ sources: { catalog: sourceWith(resolve, load) } })
 
 	const requestWithVersion = await resolver.resolve({
 		source: 'catalog',
@@ -489,7 +531,7 @@ it('rejects mismatched reference forms before consulting a Source', async () => 
 it('projects native reference Pipe messages and paths for malformed and blank fields', async () => {
 	const resolve = vi.fn(() => ({ status: 'success' as const, version: 'v1' }))
 	const load = vi.fn(() => ({ status: 'not-found' as const }))
-	const resolver = new NodeResolver({ sources: { catalog: { resolve, load } } })
+	const resolver = new NodeResolver({ sources: { catalog: sourceWith(resolve, load) } })
 	const missingReference = await resolver.resolve({ source: 'catalog', node: 'entry' } as never)
 	const extraReference = await resolver.resolve({
 		source: 'catalog',
@@ -530,18 +572,18 @@ it('projects native reference Pipe messages and paths for malformed and blank fi
 it('contains unexpected Source exceptions without exposing thrown details', async () => {
 	const resolver = new NodeResolver({
 		sources: {
-			throwsOnResolve: {
-				resolve: () => {
+			throwsOnResolve: sourceWith(
+				() => {
 					throw new Error('private selection detail')
 				},
-				load: () => ({ status: 'not-found' }),
-			},
-			throwsOnLoad: {
-				resolve: () => ({ status: 'success', version: 'v1' }),
-				load: () => {
+				() => ({ status: 'not-found' }),
+			),
+			throwsOnLoad: sourceWith(
+				() => ({ status: 'success', version: 'v1' }),
+				() => {
 					throw new Error('private load detail')
 				},
-			},
+			),
 		},
 	})
 
@@ -559,14 +601,14 @@ it('projects malformed Source and Package protocol results to safe acquisition f
 	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'unused' }) })
 	const resolver = new NodeResolver({
 		sources: {
-			malformedSelection: {
-				resolve: () => ({ status: 'success', version: ' ' }),
-				load: () => ({ status: 'not-found' }),
-			},
-			malformedLoad: {
-				resolve: () => ({ status: 'success', version: 'v1' }),
-				load: () => ({ status: 'future', package: { version: 'v1', nodes: { entry: node } } }) as never,
-			},
+			malformedSelection: sourceWith(
+				() => ({ status: 'success', version: ' ' }),
+				() => ({ status: 'not-found' }),
+			),
+			malformedLoad: sourceWith(
+				() => ({ status: 'success', version: 'v1' }),
+				() => ({ status: 'future', package: { version: 'v1', nodes: { entry: node } } }) as never,
+			),
 		},
 	})
 
@@ -586,20 +628,20 @@ it('does not cache Source or protocol failures and retries later successful resu
 	let loadAttempts = 0
 	const resolver = new NodeResolver({
 		sources: {
-			catalog: {
-				resolve: () => {
+			catalog: sourceWith(
+				() => {
 					selectionAttempts += 1
 					return selectionAttempts === 1
 						? { status: 'failure', error: 'try selection again' }
 						: { status: 'success', version: 'v1' }
 				},
-				load: (_packageId, version) => {
+				(_packageId, version) => {
 					loadAttempts += 1
 					return loadAttempts === 1
 						? ({ status: 'success', package: { version, nodes: { forged: {} } } } as never)
 						: { status: 'success', package: { version, nodes: { entry: node } } }
 				},
-			},
+			),
 		},
 	})
 
@@ -630,10 +672,10 @@ it('rejects mismatched or partly invalid Packages without invoking Node phases',
 	})
 	const validResolver = new NodeResolver({
 		sources: {
-			catalog: {
-				resolve: () => ({ status: 'failure', error: 'unused selection' }),
-				load: (_packageId, version) => ({ status: 'success', package: { version, nodes: { entry: node } } }),
-			},
+			catalog: sourceWith(
+				() => ({ status: 'failure', error: 'unused selection' }),
+				(_packageId, version) => ({ status: 'success', package: { version, nodes: { entry: node } } }),
+			),
 		},
 	})
 	expect(await validResolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })).toEqual({
@@ -644,10 +686,10 @@ it('rejects mismatched or partly invalid Packages without invoking Node phases',
 
 	const mismatchedResolver = new NodeResolver({
 		sources: {
-			catalog: {
-				resolve: () => ({ status: 'failure', error: 'unused selection' }),
-				load: () => ({ status: 'success', package: { version: 'v2', nodes: { entry: node } } }),
-			},
+			catalog: sourceWith(
+				() => ({ status: 'failure', error: 'unused selection' }),
+				() => ({ status: 'success', package: { version: 'v2', nodes: { entry: node } } }),
+			),
 		},
 	})
 	expect(await mismatchedResolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })).toEqual({
@@ -657,13 +699,13 @@ it('rejects mismatched or partly invalid Packages without invoking Node phases',
 
 	const partiallyInvalidResolver = new NodeResolver({
 		sources: {
-			catalog: {
-				resolve: () => ({ status: 'failure', error: 'unused selection' }),
-				load: (_packageId, version) => ({
+			catalog: sourceWith(
+				() => ({ status: 'failure', error: 'unused selection' }),
+				(_packageId, version) => ({
 					status: 'success',
 					package: { version, nodes: { entry: node, forged: {} as never } },
 				}),
-			},
+			),
 		},
 	})
 	expect(
@@ -683,10 +725,7 @@ it('keeps a valid Package cached after a selected export is missing', async () =
 	}))
 	const resolver = new NodeResolver({
 		sources: {
-			catalog: {
-				resolve: () => ({ status: 'success', version: 'v1' }),
-				load,
-			},
+			catalog: sourceWith(() => ({ status: 'success', version: 'v1' }), load),
 		},
 	})
 
@@ -706,10 +745,10 @@ it('rejects extra fields at shared Source and Package protocol envelopes', async
 	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'unused' }) })
 	const invalidSelectionResolver = new NodeResolver({
 		sources: {
-			catalog: {
-				resolve: () => ({ status: 'success', version: 'v1', extra: true }) as never,
-				load: () => ({ status: 'success', package: { version: 'v1', nodes: { entry: node } } }),
-			},
+			catalog: sourceWith(
+				() => ({ status: 'success', version: 'v1', extra: true }) as never,
+				() => ({ status: 'success', package: { version: 'v1', nodes: { entry: node } } }),
+			),
 		},
 	})
 	expect(await invalidSelectionResolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toEqual({
@@ -719,10 +758,10 @@ it('rejects extra fields at shared Source and Package protocol envelopes', async
 
 	const invalidPackageEnvelopeResolver = new NodeResolver({
 		sources: {
-			catalog: {
-				resolve: () => ({ status: 'success', version: 'v1' }),
-				load: () => ({ status: 'success', package: { version: 'v1', nodes: { entry: node } }, extra: true }),
-			},
+			catalog: sourceWith(
+				() => ({ status: 'success', version: 'v1' }),
+				() => ({ status: 'success', package: { version: 'v1', nodes: { entry: node } }, extra: true }) as never,
+			),
 		},
 	})
 	expect(await invalidPackageEnvelopeResolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toEqual({
@@ -732,13 +771,14 @@ it('rejects extra fields at shared Source and Package protocol envelopes', async
 
 	const invalidPackageResolver = new NodeResolver({
 		sources: {
-			catalog: {
-				resolve: () => ({ status: 'success', version: 'v1' }),
-				load: () => ({
-					status: 'success',
-					package: { version: 'v1', nodes: { entry: node }, extra: true },
-				}),
-			},
+			catalog: sourceWith(
+				() => ({ status: 'success', version: 'v1' }),
+				() =>
+					({
+						status: 'success',
+						package: { version: 'v1', nodes: { entry: node }, extra: true },
+					}) as never,
+			),
 		},
 	})
 	expect(await invalidPackageResolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toEqual({
@@ -771,13 +811,13 @@ it('rejects extra fields at shared Source and Package protocol envelopes', async
 	const inheritedOnlyNode = Node.from({ output: v.undefined(), run: () => ({ status: 'success', value: undefined }) })
 	const inheritedResolver = new NodeResolver({
 		sources: {
-			catalog: {
-				resolve: () => ({ status: 'success', version: 'v1' }),
-				load: () => ({
+			catalog: sourceWith(
+				() => ({ status: 'success', version: 'v1' }),
+				() => ({
 					status: 'success',
 					package: { version: 'v1', nodes: { entry: inheritedOnlyNode } },
 				}),
-			},
+			),
 		},
 	})
 	expect(await inheritedResolver.resolve({ source: 'catalog', package: 'pkg', node: 'toString' })).toEqual({

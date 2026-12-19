@@ -20,9 +20,8 @@ export type {
 	Package,
 	ResolutionError,
 	ResolveResult,
-	Source,
 	SourceLoadResult,
 	SourceResolveResult,
 } from './resolver'
-export { NodeResolver } from './resolver'
+export { NodeResolver, Source } from './resolver'
 export type { JSONCompatible, JSONPipe, JSONValue, NodeReference, PinnedNodeReference } from './protocol'
