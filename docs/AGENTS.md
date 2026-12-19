@@ -38,3 +38,4 @@ The `docs/` tree contains canonical domain context, ADRs, and focused documentat
 ## Child DOX Index
 
 - `docs/core/AGENTS.md` — current Core language and architectural decisions at `libs/core`. Start at [context](core/CONTEXT.md) and relevant [ADRs](core/adr/).
+- `docs/nodes/AGENTS.md` — accepted Nodes language and architectural decisions at `libs/nodes`. Start at [context](nodes/CONTEXT.md) and relevant [ADRs](nodes/adr/).

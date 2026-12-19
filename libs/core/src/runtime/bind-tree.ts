@@ -6,7 +6,7 @@ import type { OperationContext } from './define-operation'
 import { invokeOperation } from './invoke-operation'
 import type { Owner } from './owner'
 
-type Leaf = {
+export type Leaf = {
 	readonly title: string
 	readonly description: string
 	readonly input: Pipe<unknown, unknown>
@@ -21,14 +21,14 @@ export type OperationGroup = {
 	readonly children: Readonly<Record<string, Leaf | OperationGroup>>
 	readonly handler?: never
 }
-type BoundNode<N> = N extends OperationGroup
+export type BoundNode<N> = N extends OperationGroup
 	? BoundTree<N['children']>
 	: N extends Leaf
 		? (
 				...args: [PipeInput<N['input']>] extends [undefined] ? [] : [input: PipeInput<N['input']>]
 			) => Promise<Result<PipeOutput<N['output']>, PipeOutput<N['error']> | SharedOperationError>>
 		: never
-type BoundTree<T> = { readonly [K in keyof T]: BoundNode<T[K]> }
+export type BoundTree<T> = { readonly [K in keyof T]: BoundNode<T[K]> }
 
 export function bindTree<T extends OperationGroup['children']>(
 	tree: T,

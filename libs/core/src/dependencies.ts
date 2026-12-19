@@ -25,9 +25,9 @@ export type StorageAdapter = OrmAdapter &
 
 // Admission proves the supplied implementation supports the fixed Core
 // contract. Preserve A here, not in the owner or returned lifecycle views.
-type CatalogChange = (typeof migrations)[number]['changes'][number]
-type RequiredField = CatalogChange['pk']['type'] | CatalogChange['fields'][number]['type']
-type DeclaresField<T extends readonly unknown[], F> = [T] extends [never]
+export type CatalogChange = (typeof migrations)[number]['changes'][number]
+export type RequiredField = CatalogChange['pk']['type'] | CatalogChange['fields'][number]['type']
+export type DeclaresField<T extends readonly unknown[], F> = [T] extends [never]
 	? false
 	: 0 extends 1 & T
 		? false
@@ -38,12 +38,12 @@ type DeclaresField<T extends readonly unknown[], F> = [T] extends [never]
 					? true
 					: DeclaresField<Rest, F>
 			: false
-type MissingFields<T extends readonly unknown[], F = RequiredField> = F extends unknown
+export type MissingFields<T extends readonly unknown[], F = RequiredField> = F extends unknown
 	? [DeclaresField<T, F>] extends [true]
 		? never
 		: F
 	: never
-type AdapterFitsStorage<A extends StorageAdapter> = A extends unknown
+export type AdapterFitsStorage<A extends StorageAdapter> = A extends unknown
 	? [typeof migrations] extends [readonly Migration<A>[]]
 		? [MissingFields<A['supportedFieldTypes']>] extends [never]
 			? true
@@ -52,8 +52,8 @@ type AdapterFitsStorage<A extends StorageAdapter> = A extends unknown
 	: never
 // Compare each member with the original whole type. Capability compatibility
 // alone cannot keep independently selected adapter/config unions paired.
-type IsUnion<A, Whole = A> = A extends unknown ? ([Whole] extends [A] ? false : true) : never
-type StorageAdmission<A extends StorageAdapter> = 0 extends 1 & A
+export type IsUnion<A, Whole = A> = A extends unknown ? ([Whole] extends [A] ? false : true) : never
+export type StorageAdmission<A extends StorageAdapter> = 0 extends 1 & A
 	? never
 	: [A] extends [never]
 		? never
