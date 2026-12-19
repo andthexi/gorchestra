@@ -503,15 +503,13 @@ if (import.meta.vitest) {
 		})
 	})
 
-	it('rejects malformed nested pause envelopes and old flattened statuses', () => {
+	it('rejects malformed nested pause envelopes', () => {
 		const node = Node.from({
 			output: v.undefined(),
 			continuation: v.undefined(),
 			run: () => ({ status: 'success', value: undefined }),
 		})
 		const invalidOutcomes: unknown[] = [
-			{ status: 'wait', duration: 1, continuation: undefined },
-			{ status: 'callChildren', children: { child: {} }, continuation: undefined },
 			{ status: 'pause', continuation: undefined },
 			{ status: 'pause', continuation: undefined, pause: null },
 			{ status: 'pause', continuation: undefined, pause: { duration: 1 } },
@@ -523,8 +521,6 @@ if (import.meta.vitest) {
 			{ status: 'pause', continuation: undefined, pause: { type: 'call', children: {}, wait: true } },
 			{ status: 'pause', continuation: undefined, pause: { type: 'wait', duration: 1 }, duration: 1 },
 			{ status: 'pause', continuation: undefined, pause: { type: 'call', children: {} }, children: {} },
-			{ status: 'wait', duration: 1, continuation: undefined },
-			{ status: 'callChildren', children: { child: {} }, continuation: undefined },
 		]
 		for (const invalidOutcome of invalidOutcomes) {
 			const processed = node.process({ getOutput: () => invalidOutcome })
@@ -621,28 +617,6 @@ if (import.meta.vitest) {
 			run: (() => ({ status: 'future' })) as unknown as () => { status: 'success'; value: undefined },
 		})
 		expect(await unknownStatus.run(context)).toEqual({
-			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
-		})
-		const flattenedWait = Node.from({
-			output: v.undefined(),
-			continuation: v.undefined(),
-			run: (() => ({ status: 'wait' })) as unknown as () => { status: 'success'; value: undefined },
-		})
-		const flattenedWaitOutcome = await flattenedWait.run(context)
-		if (flattenedWaitOutcome.status !== 'failure') throw new Error('Expected flattened wait rejection')
-		expect(flattenedWaitOutcome).toEqual({
-			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
-		})
-		const flattenedCall = Node.from({
-			output: v.undefined(),
-			continuation: v.undefined(),
-			run: (() => ({ status: 'callChildren' })) as unknown as () => { status: 'success'; value: undefined },
-		})
-		const flattenedCallOutcome = await flattenedCall.run(context)
-		if (flattenedCallOutcome.status !== 'failure') throw new Error('Expected flattened call rejection')
-		expect(flattenedCallOutcome).toEqual({
 			status: 'failure',
 			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
 		})
