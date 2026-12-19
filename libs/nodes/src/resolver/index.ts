@@ -16,9 +16,9 @@ export type SourceLoadResult =
 export type SourceResolveResult =
 	{ status: 'success'; version: string } | { status: 'not-found' } | { status: 'failure'; error: string }
 
-export interface Source {
-	resolve(packageId: string, selector?: string): SourceResolveResult | Promise<SourceResolveResult>
-	load(packageId: string, version: string): SourceLoadResult | Promise<SourceLoadResult>
+export abstract class Source {
+	abstract resolve(packageId: string, selector?: string): SourceResolveResult | Promise<SourceResolveResult>
+	abstract load(packageId: string, version: string): SourceLoadResult | Promise<SourceLoadResult>
 }
 
 export type Package = {
