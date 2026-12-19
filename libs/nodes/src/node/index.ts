@@ -6,9 +6,9 @@ import {
 	type ChildRequest,
 	type JSONCompatible,
 	type JSONValue,
-} from './protocol'
+} from '../protocol'
 
-export type { ChildRequest } from './protocol'
+export type { ChildRequest } from '../protocol'
 
 export type ContractPipe = Pipe<unknown, unknown>
 type EmptyPipe = Pipe<never, never>
@@ -105,127 +105,159 @@ export interface ExecutionContext<Input, ContinuationPipe extends ContractPipe |
 	getChildResult(id: string): Promise<ChildResult>
 }
 
-export type Node<
+const nodeConstructionToken = Symbol('Node construction')
+
+export class Node<
 	InputPipe extends ContractPipe | undefined,
 	OutputPipe extends ContractPipe,
 	ErrorPipe extends ContractPipe | undefined = undefined,
 	ContinuationPipe extends ContractPipe | undefined = undefined,
-> = {
-	prepare(context: PreparationContext): PreparedNodeInput<InputPipe>
-	run(
-		context: ExecutionContext<InputPipe extends ContractPipe ? PipeOutput<InputPipe> : undefined, ContinuationPipe>,
-	): Promise<RawNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>>
-	process(context: ProcessingContext): ProcessedNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>
-}
+> {
+	private readonly compiledOutput: PipeCompiledFn<OutputPipe>
+	private readonly compiledChildren: ReturnType<typeof compileChildRequests>
+	private readonly compiledError: PipeCompiledFn<ErrorPipe & ContractPipe> | undefined
+	private readonly compiledContinuation: PipeCompiledFn<ContinuationPipe & ContractPipe> | undefined
+	private readonly compiledInput: PipeCompiledFn<InputPipe & ContractPipe> | undefined
+	private readonly runDefinition: Definition<OutputPipe, InputPipe, ErrorPipe, ContinuationPipe>['run']
 
-function establishNode<
-	OutputPipe extends ContractPipe | EmptyPipe,
-	InputPipe extends ContractPipe | undefined,
-	ErrorPipe extends ContractPipe | undefined,
-	ContinuationPipe extends ContractPipe | undefined,
->(
-	definition: Definition<OutputPipe, InputPipe, ErrorPipe, ContinuationPipe>,
-): Node<InputPipe, OutputPipe, ErrorPipe, ContinuationPipe> {
-	if (typeof definition !== 'object' || definition === null) throw new TypeError('Invalid Node definition')
-	const runDefinition = readDefinitionField(definition, 'run', 'Invalid Node definition')
-	if (typeof runDefinition !== 'function') throw new TypeError('Invalid Node definition')
-	const output = readDefinitionField(definition, 'output', 'Invalid Node output Pipe')
-	if (!isPipe(output)) throw new TypeError('Invalid Node output Pipe')
-	const compiledOutput = compilePipe(output, 'output')
-	const compiledChildren = compileChildRequests()
-	const error = readOptionalDefinitionField(definition, 'error', 'Invalid Node error Pipe')
-	const compiledError = error.present
-		? compileOptionalPipe<ErrorPipe & ContractPipe>(error.value, 'error')
-		: undefined
-	const continuation = readOptionalDefinitionField(definition, 'continuation', 'Invalid Node continuation Pipe')
-	const compiledContinuation = continuation.present
-		? compileOptionalPipe<ContinuationPipe & ContractPipe>(continuation.value, 'continuation')
-		: undefined
-	const input = readOptionalDefinitionField(definition, 'input', 'Invalid Node input Pipe')
-	let compiledInput: PipeCompiledFn<InputPipe & ContractPipe> | undefined
-	if (input.present) {
-		if (!isPipe(input.value)) throw new TypeError('Invalid Node input Pipe')
-		compiledInput = compilePipe(input.value, 'input')
+	private constructor(
+		token: typeof nodeConstructionToken,
+		definition: Definition<OutputPipe, InputPipe, ErrorPipe, ContinuationPipe>,
+	) {
+		if (token !== nodeConstructionToken) throw new TypeError('Invalid Node construction')
+		if (typeof definition !== 'object' || definition === null) throw new TypeError('Invalid Node definition')
+		const runDefinition = readDefinitionField(definition, 'run', 'Invalid Node definition')
+		if (typeof runDefinition !== 'function') throw new TypeError('Invalid Node definition')
+		const output = readDefinitionField(definition, 'output', 'Invalid Node output Pipe')
+		if (!isPipe(output)) throw new TypeError('Invalid Node output Pipe')
+		this.compiledOutput = compilePipe(output, 'output')
+		this.compiledChildren = compileChildRequests()
+		const error = readOptionalDefinitionField(definition, 'error', 'Invalid Node error Pipe')
+		this.compiledError = error.present
+			? compileOptionalPipe<ErrorPipe & ContractPipe>(error.value, 'error')
+			: undefined
+		const continuation = readOptionalDefinitionField(definition, 'continuation', 'Invalid Node continuation Pipe')
+		this.compiledContinuation = continuation.present
+			? compileOptionalPipe<ContinuationPipe & ContractPipe>(continuation.value, 'continuation')
+			: undefined
+		const input = readOptionalDefinitionField(definition, 'input', 'Invalid Node input Pipe')
+		if (input.present) {
+			if (!isPipe(input.value)) throw new TypeError('Invalid Node input Pipe')
+			this.compiledInput = compilePipe(input.value, 'input')
+		}
+
+		try {
+			this.runDefinition = Function.prototype.bind.call(runDefinition, undefined) as typeof this.runDefinition
+		} catch {
+			throw new TypeError('Invalid Node definition')
+		}
 	}
 
-	let run: Definition<OutputPipe, InputPipe, ErrorPipe, ContinuationPipe>['run']
-	try {
-		run = Function.prototype.bind.call(runDefinition, undefined) as typeof run
-	} catch {
-		throw new TypeError('Invalid Node definition')
-	}
-	const node = {
-		prepare(context: PreparationContext) {
-			if (!compiledInput)
-				return { status: 'success' } as { status: 'success' } | { status: 'failure'; error: FailureDetails }
-			try {
-				const parsed = compiledInput(context.getInput())
-				if (parsed instanceof PipeError) {
-					return {
-						status: 'failure',
-						error: { code: 'validation', boundary: 'input', message: 'Node validation failed' },
-					} as { status: 'failure'; error: FailureDetails }
+	static from<
+		OutputPipe extends Pipe<unknown, unknown> | Pipe<never, never>,
+		InputPipe extends Pipe<unknown, unknown> | undefined = undefined,
+		ErrorPipe extends Pipe<unknown, unknown> | undefined = undefined,
+		ContinuationPipe extends Pipe<unknown, unknown> | undefined = undefined,
+	>(
+		definition: {
+			output: JSONCompatible<PipeInput<OutputPipe>> extends true
+				? JSONCompatible<PipeOutput<OutputPipe>> extends true
+					? OutputPipe
+					: never
+				: never
+			run(
+				context: ExecutionContext<
+					InputPipe extends Pipe<unknown, unknown> ? PipeOutput<InputPipe> : undefined,
+					ContinuationPipe
+				>,
+			):
+				| RawNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>
+				| Promise<RawNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>>
+		} & (InputPipe extends Pipe<unknown, unknown>
+			? {
+					input: JSONCompatible<PipeInput<InputPipe>> extends true
+						? JSONCompatible<PipeOutput<InputPipe>> extends true
+							? InputPipe
+							: never
+						: never
 				}
-				return { status: 'success', input: parsed } as { status: 'success'; input: PipeOutput<InputPipe> }
-			} catch {
+			: { input?: never }) &
+			(ErrorPipe extends Pipe<unknown, unknown>
+				? {
+						error: JSONCompatible<PipeInput<ErrorPipe>> extends true
+							? JSONCompatible<PipeOutput<ErrorPipe>> extends true
+								? ErrorPipe
+								: never
+							: never
+					}
+				: { error?: never }) &
+			(ContinuationPipe extends Pipe<unknown, unknown>
+				? {
+						continuation: JSONCompatible<PipeInput<ContinuationPipe>> extends true
+							? JSONCompatible<PipeOutput<ContinuationPipe>> extends true
+								? ContinuationPipe
+								: never
+							: never
+					}
+				: { continuation?: never }),
+	): Node<InputPipe, OutputPipe, ErrorPipe, ContinuationPipe> {
+		const node = new Node<InputPipe, OutputPipe, ErrorPipe, ContinuationPipe>(nodeConstructionToken, definition)
+		establishedNodes.add(node)
+		return node
+	}
+
+	prepare = (context: PreparationContext): PreparedNodeInput<InputPipe> => {
+		if (!this.compiledInput) return { status: 'success' } as PreparedNodeInput<InputPipe>
+		try {
+			const parsed = this.compiledInput(context.getInput())
+			if (parsed instanceof PipeError)
 				return {
 					status: 'failure',
-					error: { code: 'execution', message: 'Node preparation failed' },
-				} as { status: 'failure'; error: FailureDetails }
-			}
-		},
-		async run(
-			context: ExecutionContext<
-				InputPipe extends ContractPipe ? PipeOutput<InputPipe> : undefined,
-				ContinuationPipe
-			>,
-		) {
-			try {
-				const authored = await run(context)
-				if (typeof authored !== 'object' || authored === null) return unsupportedOutcome()
-				switch (authored.status) {
-					case 'success':
-					case 'error':
-					case 'failure':
-					case 'wait':
-					case 'callChildren':
-						return authored
-					default:
-						return unsupportedOutcome()
-				}
-			} catch {
-				return { status: 'failure', error: { code: 'execution', message: 'Node run failed' } }
-			}
-		},
-		process(context: ProcessingContext) {
-			try {
-				return processOutcome(
-					context.getOutput(),
-					compiledOutput,
-					compiledError,
-					compiledContinuation,
-					compiledChildren,
-				)
-			} catch {
-				return { status: 'failure', error: { code: 'execution', message: 'Node processing failed' } }
-			}
-		},
-	} as unknown as Node<InputPipe, OutputPipe, ErrorPipe, ContinuationPipe>
-	establishedNodes.add(node)
-	return node
-}
+					error: { code: 'validation', boundary: 'input', message: 'Node validation failed' },
+				} as PreparedNodeInput<InputPipe>
+			return { status: 'success', input: parsed } as PreparedNodeInput<InputPipe>
+		} catch {
+			return {
+				status: 'failure',
+				error: { code: 'execution', message: 'Node preparation failed' },
+			} as PreparedNodeInput<InputPipe>
+		}
+	}
 
-export const Node = {
-	from<
-		OutputPipe extends ContractPipe | EmptyPipe,
-		InputPipe extends ContractPipe | undefined = undefined,
-		ErrorPipe extends ContractPipe | undefined = undefined,
-		ContinuationPipe extends ContractPipe | undefined = undefined,
-	>(
-		definition: Definition<OutputPipe, InputPipe, ErrorPipe, ContinuationPipe>,
-	): Node<InputPipe, OutputPipe, ErrorPipe, ContinuationPipe> {
-		return establishNode<OutputPipe, InputPipe, ErrorPipe, ContinuationPipe>(definition)
-	},
+	run = async (
+		context: ExecutionContext<InputPipe extends ContractPipe ? PipeOutput<InputPipe> : undefined, ContinuationPipe>,
+	): Promise<RawNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>> => {
+		try {
+			const authored = await this.runDefinition(context)
+			if (typeof authored !== 'object' || authored === null) return unsupportedOutcome()
+			switch (authored.status) {
+				case 'success':
+				case 'error':
+				case 'failure':
+				case 'wait':
+				case 'callChildren':
+					return authored
+				default:
+					return unsupportedOutcome()
+			}
+		} catch {
+			return { status: 'failure', error: { code: 'execution', message: 'Node run failed' } }
+		}
+	}
+
+	process = (context: ProcessingContext): ProcessedNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe> => {
+		try {
+			return processOutcome(
+				context.getOutput(),
+				this.compiledOutput,
+				this.compiledError,
+				this.compiledContinuation,
+				this.compiledChildren,
+			)
+		} catch {
+			return { status: 'failure', error: { code: 'execution', message: 'Node processing failed' } }
+		}
+	}
 }
 
 export function isEstablishedNode(
@@ -257,36 +289,27 @@ function compileOptionalPipe<PipeType extends ContractPipe>(
 	}
 }
 
-const unknownValuePipe = v.custom<unknown>(() => true)
+const unknownValuePipe = v.any<unknown>()
 
-const successOutcomePipe = strictObjectPipe(
-	['status', 'value'],
-	v.object({ status: v.eq('success'), value: unknownValuePipe }),
-)
-const domainErrorOutcomePipe = strictObjectPipe(
-	['status', 'error'],
-	v.object({ status: v.eq('error'), error: unknownValuePipe }),
-)
-const failureOutcomePipe = strictObjectPipe(
-	['status', 'error'],
-	v.object({ status: v.eq('failure'), error: unknownValuePipe }),
-)
-const waitOutcomePipe = strictObjectPipe(
-	['status', 'duration', 'continuation'],
-	v.object({ status: v.eq('wait'), duration: unknownValuePipe, continuation: unknownValuePipe }),
-)
-const callChildrenOutcomePipe = strictObjectPipe(
-	['status', 'children', 'continuation'],
-	v.object({ status: v.eq('callChildren'), children: unknownValuePipe, continuation: unknownValuePipe }),
-)
-const validationFailureDetailsPipe = strictObjectPipe(
-	['code', 'boundary', 'message'],
-	v.object({ code: v.eq('validation'), boundary: unknownValuePipe, message: unknownValuePipe }),
-)
-const executionFailureDetailsPipe = strictObjectPipe(
-	['code', 'message'],
-	v.object({ code: v.eq('execution'), message: unknownValuePipe }),
-)
+const successOutcomePipe = strictObjectPipe({ status: v.eq('success'), value: unknownValuePipe })
+const domainErrorOutcomePipe = strictObjectPipe({ status: v.eq('error'), error: unknownValuePipe })
+const failureOutcomePipe = strictObjectPipe({ status: v.eq('failure'), error: unknownValuePipe })
+const waitOutcomePipe = strictObjectPipe({
+	status: v.eq('wait'),
+	duration: v.number().pipe(v.gt(0), v.lt(Infinity)),
+	continuation: unknownValuePipe,
+})
+const callChildrenOutcomePipe = strictObjectPipe({
+	status: v.eq('callChildren'),
+	children: unknownValuePipe,
+	continuation: unknownValuePipe,
+})
+const validationFailureDetailsPipe = strictObjectPipe({
+	code: v.eq('validation'),
+	boundary: v.in(['input', 'output', 'error', 'continuation']),
+	message: v.eq('Node validation failed'),
+})
+const executionFailureDetailsPipe = strictObjectPipe({ code: v.eq('execution'), message: v.string() })
 
 function unsupportedOutcome(): ExecutionFailure {
 	return { status: 'failure', error: { code: 'execution', message: 'Node returned an unsupported outcome' } }
@@ -375,15 +398,12 @@ function processWait<ContinuationPipe extends ContractPipe | undefined>(
 		!compiledContinuation ||
 		!v.validate(waitOutcomePipe, raw).valid ||
 		!('duration' in outcome) ||
-		!('continuation' in outcome) ||
-		typeof outcome.duration !== 'number' ||
-		!Number.isFinite(outcome.duration) ||
-		outcome.duration <= 0
+		!('continuation' in outcome)
 	)
 		return unsupportedOutcome()
 	const parsed = compiledContinuation(outcome.continuation)
 	if (parsed instanceof PipeError) return validationFailure('continuation')
-	return { status: 'wait', duration: outcome.duration, continuation: parsed }
+	return { status: 'wait', duration: outcome.duration as number, continuation: parsed }
 }
 
 function processCallChildren<ContinuationPipe extends ContractPipe | undefined>(
@@ -410,20 +430,10 @@ function isFailureDetails(value: unknown): value is FailureDetails {
 	if (typeof value !== 'object' || value === null || !('code' in value)) return false
 	switch (value.code) {
 		case 'validation':
-			return (
-				v.validate(validationFailureDetailsPipe, value).valid &&
-				'boundary' in value &&
-				(value.boundary === 'input' ||
-					value.boundary === 'output' ||
-					value.boundary === 'error' ||
-					value.boundary === 'continuation') &&
-				'message' in value &&
-				(value as Record<string, unknown>).message === 'Node validation failed'
-			)
+			return v.validate(validationFailureDetailsPipe, value).valid
 		case 'execution':
 			return (
 				v.validate(executionFailureDetailsPipe, value).valid &&
-				'message' in value &&
 				typeof (value as Record<string, unknown>).message === 'string'
 			)
 		default:

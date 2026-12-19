@@ -210,15 +210,15 @@ it('projects actual scalar Pipe messages and paths without exposing rejected val
 	} as never)
 	expect(invalidSource).toEqual({
 		status: 'failure',
-		error: { code: 'validation', messages: [{ message: "doesn't pass custom rule", path: 'source' }] },
+		error: { code: 'validation', messages: [{ message: 'is not a string', path: 'source' }] },
 	})
 	expect(invalidPackageId).toEqual({
 		status: 'failure',
-		error: { code: 'validation', messages: [{ message: "doesn't pass custom rule", path: 'package' }] },
+		error: { code: 'validation', messages: [{ message: 'is not a string', path: 'package' }] },
 	})
 	expect(invalidVersion).toEqual({
 		status: 'failure',
-		error: { code: 'validation', messages: [{ message: "doesn't pass custom rule", path: 'version' }] },
+		error: { code: 'validation', messages: [{ message: 'is not a string', path: 'version' }] },
 	})
 })
 

@@ -9,8 +9,12 @@
 ## Local contracts
 
 - Keep authored Node behavior within the accepted Node and Source/Package contracts recorded in `docs/nodes/CONTEXT.md` and its individual ADRs.
+- `strictObjectPipe` accepts a Valleyed object branch map, derives its exact keys and optional-field metadata, and rejects non-exact records before chaining the matching `v.object` validator.
+- `Node` and `NodeResolver` are behavior-owning classes; `Node.from` remains the factory for established Node instances, and the `Node` constructor is private.
+- Prefer native Valleyed pipes for scalar and shape validation; retain handwritten guards only for established identity, descriptor, prototype, or exact-record safety that has no equivalent native pipe.
 - Declare Valleyed as `latest`; shared workspace overrides own its resolved version. Do not add Ajv, schema-export prerequisites or package-specific dependency overrides.
-- Preserve Core-style package conventions, adjusted for Nodes ownership: TypeScript includes source, neighboring tests and `vitest.config.ts` in one project; Vitest disables dotenv loading and uses the established thread-pool convention.
+- Organize functionality as modules: `src/node/` owns Node implementation and its runtime tests; `src/resolver/` owns resolution/acquisition and its unit/integration tests; `src/protocol/` owns shared protocol pipes and their runtime tests. Keep `src/index.ts` as the public package facade.
+- Preserve Core-style package conventions, adjusted for Nodes ownership: TypeScript includes source, module tests and `vitest.config.ts` in one project; Vitest disables dotenv loading and uses the established thread-pool convention. Follow [project rules](../../docs/RULES.md) for module layout and test philosophy.
 - Do not implement AST/Bindings/composite behavior, discovery metadata, production Source loaders or Engine machinery in this package scope.
 
 ## Verification

@@ -1,4 +1,4 @@
-import { v, type Pipe, type PipeInput, type PipeOutput, type PipeCompiledFn } from 'valleyed'
+import { PipeError, v, type Pipe, type PipeInput, type PipeOutput, type PipeCompiledFn } from 'valleyed'
 
 export type JSONValue = null | boolean | number | string | readonly JSONValue[] | { readonly [key: string]: JSONValue }
 
@@ -50,51 +50,49 @@ export type NodeReference = {
 
 export type ChildRequest = { node: NodeReference; input?: JSONValue }
 
-const nonblankStringPipe = v.custom<string>((value) => typeof value === 'string' && value.trim().length > 0)
-export function strictObjectPipe<Input extends Record<string, unknown>, Output>(
-	keys: readonly string[],
-	pipe: Pipe<Input, Output>,
-	optionalKeys: readonly string[] = [],
-): Pipe<Input, Output> {
-	return v.custom<Input>((value) => isExactRecordKeys(value, keys, optionalKeys)).pipe(pipe)
+const nonblankStringCheckPipe = v.string().pipe(v.asTrimmed(), v.min(1))
+export const nonblankStringPipe = v.define((value: string) => {
+	if (typeof value !== 'string') return PipeError.root('is not a string', value)
+	const parsed = v.validate(nonblankStringCheckPipe, value)
+	return parsed.valid ? value : parsed.error
+})
+
+export function strictObjectPipe<Branches extends Parameters<typeof v.object>[0]>(
+	branches: Branches,
+): ReturnType<typeof v.object<Branches>> {
+	const keys = Object.keys(branches)
+	const optionalKeys = Object.entries(branches)
+		.filter(([, branch]) => v.context(branch).optional)
+		.map(([key]) => key)
+	const objectPipe = v.object(branches)
+	return v
+		.custom<PipeInput<typeof objectPipe>>((value) => isExactRecordKeys(value, keys, optionalKeys))
+		.pipe(objectPipe)
 }
 
-export const nodeReferencePipe = strictObjectPipe(
-	['source', 'package', 'node', 'selector'],
-	v.object({
-		source: nonblankStringPipe,
-		package: nonblankStringPipe,
-		node: nonblankStringPipe,
-		selector: v.optional(nonblankStringPipe),
-	}),
-	['selector'],
-)
+export const nodeReferencePipe = strictObjectPipe({
+	source: nonblankStringPipe,
+	package: nonblankStringPipe,
+	node: nonblankStringPipe,
+	selector: v.optional(nonblankStringPipe),
+})
 
-export const pinnedNodeReferencePipe = strictObjectPipe(
-	['source', 'package', 'node', 'version'],
-	v.object({
-		source: nonblankStringPipe,
-		package: nonblankStringPipe,
-		node: nonblankStringPipe,
-		version: nonblankStringPipe,
-	}),
-)
+export const pinnedNodeReferencePipe = strictObjectPipe({
+	source: nonblankStringPipe,
+	package: nonblankStringPipe,
+	node: nonblankStringPipe,
+	version: nonblankStringPipe,
+})
 
-const childRequestPipe = strictObjectPipe(
-	['node', 'input'],
-	v.object({
-		node: nodeReferencePipe,
-		input: v.optional(v.custom<JSONValue>(() => true)),
-	}),
-	['input'],
-)
-
-const childIdentifierPipe = v.custom<string>((value) => typeof value === 'string' && value.trim().length > 0)
+const childRequestPipe = strictObjectPipe({
+	node: nodeReferencePipe,
+	input: v.optional(v.any<JSONValue>()),
+})
 
 const childRequestsPipe = v.custom<Record<string, ChildRequest>>((children) => {
 	if (!isChildRequestRecord(children)) return false
 	return Reflect.ownKeys(children).every((key) => {
-		if (typeof key !== 'string' || !v.validate(childIdentifierPipe, key).valid) return false
+		if (typeof key !== 'string' || !v.validate(nonblankStringPipe, key).valid) return false
 		const descriptor = Object.getOwnPropertyDescriptor(children, key)
 		if (!descriptor || !('value' in descriptor)) return false
 		return v.validate(childRequestPipe, descriptor.value).valid

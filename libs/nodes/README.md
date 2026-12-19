@@ -4,7 +4,7 @@ Private ESM package for reusable, Package-exported Nodes and explicit Source acq
 
 ## Status
 
-The package exports `Node.from` and `NodeResolver`. Packages contain established Nodes; a configured Source selects versions and loads a Package by exact version. The resolver returns pinned provenance for selected Nodes and supports exact pinned loads. See the example below for the public API composition.
+The package exports `Node.from` (a factory for real Node instances with a private constructor) and `NodeResolver`. Packages contain established Nodes; a configured Source selects versions and loads a Package by exact version. The resolver returns pinned provenance for selected Nodes and supports exact pinned loads. See the example below for the public API composition.
 
 The [domain context](../../docs/nodes/CONTEXT.md) and [ADRs](../../docs/nodes/adr/) record the accepted language and decisions. AST, Bindings, composite implementations, discovery metadata, production Source adapters and Engine machinery are not provided by this package.
 
@@ -49,8 +49,9 @@ const result = selected.node.process({ getOutput: () => raw })
 
 - The package root is the sole public import surface; expose only implemented behavior and types used by public consumers or other modules.
 - Valleyed is declared as `latest`; shared workspace overrides own the resolved version. No Ajv dependency or schema-export prerequisite belongs to the Nodes design.
-- TypeScript includes source, neighboring tests and the authored `vitest.config.ts` in one project. Project-reference checking uses `noEmit`; TypeScript's JavaScript declaration outputs under `libs/nodes/` are generated artifacts and must not be retained as package source.
-- Vitest uses neighboring runtime tests and supported in-source tests, disables dotenv loading and follows the Core package's pool convention. Do not add dummy tests, skipped acceptance checks or `passWithNoTests` to hide a test gap.
+- TypeScript includes source, module tests and the authored `vitest.config.ts` in one project. Project-reference checking uses `noEmit`; TypeScript's JavaScript declaration outputs under `libs/nodes/` are generated artifacts and must not be retained as package source.
+- Multi-file functionality modules keep their implementation and behavior-focused tests together: `src/node/`, `src/resolver/` (including resolver integration tests), and `src/protocol/`. `src/index.ts` remains the public package facade.
+- Vitest runs module runtime tests, disables dotenv loading and follows the Core package's pool convention. Follow [project rules](../../docs/RULES.md) for authored type checking and runtime test policy; do not add dummy tests, skipped acceptance checks or `passWithNoTests` to hide a test gap.
 
 ## Verification
 
@@ -67,4 +68,4 @@ pnpm fallow:check
 pnpm fallow:audit --base main
 ```
 
-The repository declares the supported runtime and package manager. TypeScript checks public and consumer-facing types; package tests cover Node phases, acquisition and public package-entry composition. Root lint/format and Fallow checks run against maintained source. Remove only obsolete compiler-emitted `vitest.config.js`, `vitest.config.d.ts` and `vitest.config.js.map` files; retain and typecheck the authored `vitest.config.ts`.
+The repository declares the supported runtime and package manager. Ordinary TypeScript project checking enforces public and consumer-facing type contracts; package runtime tests cover Node phases, acquisition and public package-entry composition. Root lint/format and Fallow checks run against maintained source. Remove only obsolete compiler-emitted `vitest.config.js`, `vitest.config.d.ts` and `vitest.config.js.map` files; retain and typecheck the authored `vitest.config.ts`.

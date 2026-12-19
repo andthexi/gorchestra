@@ -1,9 +1,9 @@
 import { v, type Pipe, type PipeError } from 'valleyed'
 
-import { isEstablishedNode } from './node'
-import type { Node as NodeDefinition } from './node'
-import { strictObjectPipe } from './protocol'
-import { nodeReferencePipe, pinnedNodeReferencePipe, type NodeReference, type PinnedNodeReference } from './protocol'
+import { isEstablishedNode, Node } from '../node'
+import type { Node as NodeDefinition } from '../node'
+import { strictObjectPipe, nonblankStringPipe, nodeReferencePipe, pinnedNodeReferencePipe } from '../protocol'
+import type { NodeReference, PinnedNodeReference } from '../protocol'
 
 export type EstablishedNode = NodeDefinition<
 	Pipe<unknown, unknown> | undefined,
@@ -52,7 +52,8 @@ export class NodeResolver {
 		const sources: Record<string, Source> = Object.create(null) as Record<string, Source>
 		for (const key of Object.keys(sourceRegistry)) {
 			const source = sourceRegistry[key]
-			if (key.trim().length === 0 || !isSource(source)) throw new TypeError('Invalid NodeResolver configuration')
+			if (!v.validate(nonblankStringPipe, key).valid || !isSource(source))
+				throw new TypeError('Invalid NodeResolver configuration')
 			sources[key] = source
 		}
 		this.sources = sources
@@ -189,16 +190,16 @@ export class NodeResolver {
 
 	private validatePackageEnvelope(envelope: Record<string, unknown>, key: CacheKey, cacheId: string): PackageLoad {
 		const sourceResult = v.validate(sourceLoadSuccessPipe, envelope)
-		if (!sourceResult.valid || !isRecord(sourceResult.value.package)) return acquisitionFailure('Invalid Package')
+		if (!sourceResult.valid) return acquisitionFailure('Invalid Package')
 		const packageEnvelope = copyPlainDataRecord(sourceResult.value.package)
-		if (!packageEnvelope) return acquisitionFailure('Invalid Package')
+		const exportEnvelope = packageEnvelope && copyPlainDataRecord(packageEnvelope.nodes)
+		if (!packageEnvelope || !exportEnvelope) return acquisitionFailure('Invalid Package')
 		const parsed = v.validate(packagePipe, packageEnvelope)
 		if (!parsed.valid) return acquisitionFailure('Invalid Package')
-		const exports = copyPlainDataRecord(parsed.value.nodes)
-		if (parsed.value.version !== key.version || !exports) return acquisitionFailure('Invalid Package')
+		if (parsed.value.version !== key.version) return acquisitionFailure('Invalid Package')
 		const nodes: Record<string, EstablishedNode> = Object.create(null) as Record<string, EstablishedNode>
-		for (const [name, node] of Object.entries(exports)) {
-			if (name.trim().length === 0 || !isEstablishedNode(node)) return acquisitionFailure('Invalid Package')
+		for (const [name, node] of Object.entries(exportEnvelope)) {
+			if (!isEstablishedNode(node)) return acquisitionFailure('Invalid Package')
 			nodes[name] = node
 		}
 		const value = { version: parsed.value.version, nodes }
@@ -206,34 +207,29 @@ export class NodeResolver {
 		return { status: 'success', value }
 	}
 }
-const sourceFailurePipe = strictObjectPipe(
-	['status', 'error'],
-	v.object({ status: v.eq('failure'), error: v.string() }),
+const sourceFailurePipe = strictObjectPipe({ status: v.eq('failure'), error: v.string() })
+const sourceResolveNotFoundPipe = strictObjectPipe({ status: v.eq('not-found') })
+const sourceLoadNotFoundPipe = strictObjectPipe({ status: v.eq('not-found') })
+const sourceLoadSuccessPipe = strictObjectPipe({
+	status: v.eq('success'),
+	package: v.any<unknown>(),
+})
+const sourceResolveFailurePipe = strictObjectPipe({ status: v.eq('failure'), error: v.string() })
+const sourceResolveSuccessPipe = strictObjectPipe({ status: v.eq('success'), version: nonblankStringPipe })
+const instanceNodePipe = v.instanceOf(
+	Node as unknown as abstract new (
+		...args: unknown[]
+	) => Node<
+		Pipe<unknown, unknown> | undefined,
+		Pipe<unknown, unknown>,
+		Pipe<unknown, unknown> | undefined,
+		Pipe<unknown, unknown> | undefined
+	>,
 )
-const sourceResolveNotFoundPipe = strictObjectPipe(['status'], v.object({ status: v.eq('not-found') }))
-const sourceLoadNotFoundPipe = strictObjectPipe(['status'], v.object({ status: v.eq('not-found') }))
-const sourceLoadSuccessPipe = strictObjectPipe(
-	['status', 'package'],
-	v.object({ status: v.eq('success'), package: v.custom<Record<string, unknown>>((value) => isRecord(value)) }),
-)
-const sourceResolveFailurePipe = strictObjectPipe(
-	['status', 'error'],
-	v.object({ status: v.eq('failure'), error: v.string() }),
-)
-const sourceResolveSuccessPipe = strictObjectPipe(
-	['status', 'version'],
-	v.object({ status: v.eq('success'), version: v.string() }),
-)
-const packagePipe = strictObjectPipe(
-	['version', 'nodes'],
-	v.object({
-		version: v.string(),
-		nodes: v.custom<Record<string, unknown>>((value) => isRecord(value)),
-	}),
-)
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
+const packagePipe = strictObjectPipe({
+	version: nonblankStringPipe,
+	nodes: v.record(nonblankStringPipe, instanceNodePipe),
+})
 
 function copyCachedNodes(nodes: Record<string, EstablishedNode>): Record<string, EstablishedNode> {
 	const copy: Record<string, EstablishedNode> = Object.create(null) as Record<string, EstablishedNode>
@@ -274,10 +270,13 @@ function projectPipeErrors(error: PipeError): { message: string; path?: string }
 	return error.messages.map(({ message, path }) => (path === undefined ? { message } : { message, path }))
 }
 
+const plainRecordPipe = v.object({})
+
 function copyPlainDataRecord(value: unknown): Record<string, unknown> | undefined {
 	try {
-		if (!isRecord(value)) return undefined
-		const prototype: object | null = Object.getPrototypeOf(value) as object | null
+		if (!v.validate(plainRecordPipe, value).valid || typeof value !== 'object' || value === null) return undefined
+		const record = value as Record<string, unknown>
+		const prototype: object | null = Object.getPrototypeOf(record) as object | null
 		if (prototype !== Object.prototype && prototype !== null) return undefined
 		const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>
 		for (const key of Reflect.ownKeys(value)) {
@@ -323,7 +322,7 @@ function parseSourceResolveResult(
 			}
 			case 'success': {
 				const parsed = v.validate(sourceResolveSuccessPipe, envelope)
-				return parsed.valid && parsed.value.version.trim().length > 0
+				return parsed.valid
 					? { status: 'success', version: parsed.value.version }
 					: { status: 'failure', message: 'Invalid Package selection' }
 			}

@@ -97,6 +97,21 @@ if (import.meta.vitest) {
 		expect(businessEffects).toBe(0)
 	})
 
+	it('rejects an invalid output Pipe synchronously before authored behavior', () => {
+		let businessEffects = 0
+		const output = v.string()
+		expect(() =>
+			Node.from({
+				output: { pipe: output.pipe } as typeof output,
+				run: () => {
+					businessEffects += 1
+					return { status: 'success', value: 'raw' }
+				},
+			}),
+		).toThrow(TypeError)
+		expect(businessEffects).toBe(0)
+	})
+
 	it('contains throwing construction accessors as safe synchronous TypeErrors', () => {
 		let businessEffects = 0
 		const run = () => {
@@ -267,8 +282,10 @@ if (import.meta.vitest) {
 			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
 		})
 	})
-
 	it('requires payload properties even when their Pipe accepts undefined', () => {
+		const instance = Node.from({ output: v.undefined(), run: () => ({ status: 'success', value: undefined }) })
+		expect(instance).toBeInstanceOf(Node)
+		expect(Node).toHaveProperty('from')
 		const node = Node.from({
 			output: v.undefined(),
 			error: v.undefined(),
