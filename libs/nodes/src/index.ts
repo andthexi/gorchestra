@@ -2,6 +2,7 @@ export { Node } from './node'
 export type {
 	ContractPipe,
 	NodeOutcome,
+	Pause,
 	PreparedNodeInput,
 	ExecutionContext,
 	FailureDetails,

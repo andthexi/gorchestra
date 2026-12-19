@@ -10,10 +10,11 @@ The [domain context](../../docs/nodes/CONTEXT.md) and [ADRs](../../docs/nodes/ad
 
 ## Usage
 
-Create a Node from actual Valleyed Pipes. The Node's `run` returns the raw output value; `process` validates and transforms it into the processed result.
+Create a Node from actual Valleyed Pipes. `Node.from` accepts only `success`, `error`, `failure`, and the unified `pause` outcome when a continuation Pipe is declared. A pause carries its continuation once and nests either a positive finite wait duration or a nonempty keyed child-request batch under `pause.type`. `run` preserves the authored raw outcome; `process` validates it and applies the continuation Pipe transformation.
 
 ```ts
 import { Node, NodeResolver, Source } from '@gorchestra/nodes'
+import type { ExecutionContext, RawNodeOutcome } from '@gorchestra/nodes'
 import { v } from 'valleyed'
 
 const addPrefix = Node.from({
@@ -22,12 +23,30 @@ const addPrefix = Node.from({
 	run: ({ getInput }) => ({ status: 'success', value: `hello ${getInput()}` }),
 })
 
+const continuation = v.string().pipe(Number)
+const yielding = Node.from({
+	output: v.undefined(),
+	continuation,
+	run: (context: ExecutionContext<undefined, typeof continuation>) =>
+		context.getTurn().type === 'start'
+			? { status: 'pause', continuation: '5', pause: { type: 'wait', duration: 1 } }
+			: { status: 'success', value: undefined },
+})
+
+const rawYield: RawNodeOutcome<ReturnType<typeof v.undefined>, undefined, typeof continuation> = {
+	status: 'pause',
+	continuation: '5',
+	pause: { type: 'wait', duration: 1 },
+}
+
+void rawYield
+
 class LocalSource extends Source {
 	resolve() {
 		return { status: 'success', version: '1.0.0' } as const
 	}
 	load(_packageId: string, version: string) {
-		return { status: 'success', package: { version, nodes: { addPrefix } } } as const
+		return { status: 'success', package: { version, nodes: { addPrefix, yielding } } } as const
 	}
 }
 

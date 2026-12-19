@@ -26,11 +26,10 @@ export type FailureDetails =
 export type Success<Value> = { status: 'success'; value: Value }
 export type DomainError<Value> = { status: 'error'; error: Value }
 export type ExecutionFailure = { status: 'failure'; error: FailureDetails }
-export type Wait<Continuation> = { status: 'wait'; duration: number; continuation: Continuation }
-export type CallChildren<Continuation> = {
-	status: 'callChildren'
-	children: Record<string, ChildRequest>
+export type Pause<Continuation> = {
+	status: 'pause'
 	continuation: Continuation
+	pause: { type: 'wait'; duration: number } | { type: 'call'; children: Record<string, ChildRequest> }
 }
 export type ChildResult =
 	| { status: 'success'; value: JSONValue | undefined }
@@ -47,9 +46,7 @@ export type NodeOutcome<
 	| Success<PipeInput<OutputPipe>>
 	| (ErrorPipe extends ContractPipe ? DomainError<PipeInput<ErrorPipe>> : never)
 	| ExecutionFailure
-	| (ContinuationPipe extends ContractPipe
-			? Wait<PipeInput<ContinuationPipe>> | CallChildren<PipeInput<ContinuationPipe>>
-			: never)
+	| (ContinuationPipe extends ContractPipe ? Pause<PipeInput<ContinuationPipe>> : never)
 export type RawNodeOutcome<
 	OutputPipe extends ContractPipe,
 	ErrorPipe extends ContractPipe | undefined,
@@ -63,9 +60,7 @@ export type ProcessedNodeOutcome<
 	| Success<PipeOutput<OutputPipe>>
 	| (ErrorPipe extends ContractPipe ? DomainError<PipeOutput<ErrorPipe>> : never)
 	| ExecutionFailure
-	| (ContinuationPipe extends ContractPipe
-			? Wait<PipeOutput<ContinuationPipe>> | CallChildren<PipeOutput<ContinuationPipe>>
-			: never)
+	| (ContinuationPipe extends ContractPipe ? Pause<PipeOutput<ContinuationPipe>> : never)
 type ContractGate<Key extends string, PipeType extends ContractPipe | undefined> = PipeType extends ContractPipe
 	? { [Field in Key]: ValidatedPipe<PipeType> }
 	: { [Field in Key]?: never }
@@ -220,8 +215,7 @@ export class Node<
 				case 'success':
 				case 'error':
 				case 'failure':
-				case 'wait':
-				case 'callChildren':
+				case 'pause':
 					return authored
 				default:
 					return unsupportedOutcome()
@@ -250,15 +244,13 @@ const unknownValuePipe = v.any<unknown>()
 const successOutcomePipe = strictObjectPipe({ status: v.eq('success'), value: unknownValuePipe })
 const domainErrorOutcomePipe = strictObjectPipe({ status: v.eq('error'), error: unknownValuePipe })
 const failureOutcomePipe = strictObjectPipe({ status: v.eq('failure'), error: unknownValuePipe })
-const waitOutcomePipe = strictObjectPipe({
-	status: v.eq('wait'),
-	duration: v.number().pipe(v.gt(0), v.lt(Infinity)),
+const waitPausePipe = strictObjectPipe({ type: v.eq('wait'), duration: v.number().pipe(v.gt(0), v.lt(Infinity)) })
+const callPausePipe = strictObjectPipe({ type: v.eq('call'), children: unknownValuePipe })
+const pauseVariantPipe = v.or([waitPausePipe, callPausePipe])
+const pauseOutcomePipe = strictObjectPipe({
+	status: v.eq('pause'),
 	continuation: unknownValuePipe,
-})
-const callChildrenOutcomePipe = strictObjectPipe({
-	status: v.eq('callChildren'),
-	children: unknownValuePipe,
-	continuation: unknownValuePipe,
+	pause: unknownValuePipe,
 })
 const validationFailureDetailsPipe = strictObjectPipe({
 	code: v.eq('validation'),
@@ -301,18 +293,46 @@ function processOutcome<
 			>
 		case 'failure':
 			return processFailure(raw, outcome)
+		case 'pause':
+			return processPause(raw, outcome, compiledContinuation)
+
+		default:
+			return unsupportedOutcome()
+	}
+}
+
+function processPause<
+	OutputPipe extends ContractPipe,
+	ErrorPipe extends ContractPipe | undefined,
+	ContinuationPipe extends ContractPipe | undefined,
+>(
+	raw: object,
+	outcome: Record<string, unknown>,
+	compiledContinuation: PipeCompiledFn<ContinuationPipe & ContractPipe> | undefined,
+): ProcessedNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe> {
+	if (!compiledContinuation || !v.validate(pauseOutcomePipe, raw).valid) return unsupportedOutcome()
+	if (!('continuation' in outcome) || !('pause' in outcome)) return unsupportedOutcome()
+	const parsed = compiledContinuation(outcome.continuation)
+	if (parsed instanceof PipeError) return validationFailure('continuation')
+	if (typeof outcome.pause !== 'object' || outcome.pause === null) return unsupportedOutcome()
+	const validatedPause = v.validate(pauseVariantPipe, outcome.pause)
+	if (!validatedPause.valid) return unsupportedOutcome()
+	switch (validatedPause.value.type) {
 		case 'wait':
-			return processWait(raw, outcome, compiledContinuation) as ProcessedNodeOutcome<
-				OutputPipe,
-				ErrorPipe,
-				ContinuationPipe
-			>
-		case 'callChildren':
-			return processCallChildren(raw, outcome, compiledContinuation) as ProcessedNodeOutcome<
-				OutputPipe,
-				ErrorPipe,
-				ContinuationPipe
-			>
+			return {
+				status: 'pause',
+				continuation: parsed,
+				pause: { type: 'wait', duration: validatedPause.value.duration },
+			} as ProcessedNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>
+		case 'call': {
+			const children = v.validate(childRequestsPipe, validatedPause.value.children)
+			if (!children.valid) return unsupportedOutcome()
+			return {
+				status: 'pause',
+				continuation: parsed,
+				pause: { type: 'call', children: children.value },
+			} as ProcessedNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>
+		}
 		default:
 			return unsupportedOutcome()
 	}
@@ -334,37 +354,6 @@ function processFailure(raw: object, outcome: Record<string, unknown>): Executio
 	return v.validate(failureOutcomePipe, raw).valid && isFailureDetails(outcome.error)
 		? (raw as ExecutionFailure)
 		: unsupportedOutcome()
-}
-
-function processWait<ContinuationPipe extends ContractPipe | undefined>(
-	raw: object,
-	outcome: Record<string, unknown>,
-	compiledContinuation: PipeCompiledFn<ContinuationPipe & ContractPipe> | undefined,
-): Wait<PipeOutput<ContinuationPipe & ContractPipe>> | ExecutionFailure {
-	if (
-		!compiledContinuation ||
-		!v.validate(waitOutcomePipe, raw).valid ||
-		!('duration' in outcome) ||
-		!('continuation' in outcome)
-	)
-		return unsupportedOutcome()
-	const parsed = compiledContinuation(outcome.continuation)
-	if (parsed instanceof PipeError) return validationFailure('continuation')
-	return { status: 'wait', duration: outcome.duration as number, continuation: parsed }
-}
-
-function processCallChildren<ContinuationPipe extends ContractPipe | undefined>(
-	raw: object,
-	outcome: Record<string, unknown>,
-	compiledContinuation: PipeCompiledFn<ContinuationPipe & ContractPipe> | undefined,
-): CallChildren<PipeOutput<ContinuationPipe & ContractPipe>> | ExecutionFailure {
-	if (!compiledContinuation || !v.validate(callChildrenOutcomePipe, raw).valid) return unsupportedOutcome()
-	if (!('children' in outcome) || !('continuation' in outcome)) return unsupportedOutcome()
-	const parsed = compiledContinuation(outcome.continuation)
-	if (parsed instanceof PipeError) return validationFailure('continuation')
-	const children = v.validate(childRequestsPipe, outcome.children)
-	if (!children.valid) return unsupportedOutcome()
-	return { status: 'callChildren', children: children.value, continuation: parsed }
 }
 
 function isFailureDetails(value: unknown): value is FailureDetails {

@@ -11,6 +11,7 @@
 - Keep authored Node behavior within the accepted Node and Source/Package contracts recorded in `docs/nodes/CONTEXT.md` and its individual ADRs.
 - `strictObjectPipe` composes a Valleyed object validator with an exact own-key gate that accumulates path-specific errors before field transforms; the native object pipe retains optional/default behavior.
 - `Node`, `NodeResolver`, and `Source` are behavior-owning classes; `Source` is abstract and requires `resolve` and `load`, while `Node.from` is the factory for typed Node definitions and the `Node` constructor is private.
+- A continuation-capable Node exposes one `status: 'pause'` outcome with a shared continuation and nested `pause.type: 'wait' | 'call'` variant; raw continuation input and processed continuation output retain their Pipe contracts.
 - Node authors provide valid definitions and actual Valleyed Pipes; `Node.from` compiles them directly and allows native compile errors to propagate, while Node execution validates values at the declared runtime boundaries.
 - Prefer native Valleyed pipes for scalar and shape validation; retain custom predicates only for additional validation the native pipes do not express, and retain handwritten guards only for descriptor, prototype, or exact-record safety that has no equivalent native pipe.
 - Declare Valleyed as `latest`; shared workspace overrides own its resolved version. Do not add Ajv, schema-export prerequisites or package-specific dependency overrides.
