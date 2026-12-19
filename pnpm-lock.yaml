@@ -7,7 +7,7 @@ importers:
     configDependencies: {}
     packageManagerDependencies:
       pnpm:
-        specifier: 12.19.0
+        specifier: ^12.19.0
         version: 12.19.0
 
 packages:
@@ -224,6 +224,12 @@ importers:
       equipped:
         specifier: 5.3.8
         version: 5.3.8(@types/json-schema@7.0.15)(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
+      valleyed:
+        specifier: 4.5.25
+        version: 4.5.25
+
+  libs/nodes:
+    dependencies:
       valleyed:
         specifier: 4.5.25
         version: 4.5.25

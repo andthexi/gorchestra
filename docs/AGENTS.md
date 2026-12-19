@@ -20,7 +20,7 @@ The `docs/` tree contains canonical domain context, ADRs, and focused documentat
 - Keep decision disposition separate from implementation status. `docs/core/` documents the current `libs/core` design. Package documentation owns current implementation status; documentation for removed implementations is not retained here. Use Consumer for the application boundary, not as a reference to an existing application or a migration from one.
 - ADR filenames use sortable date+time prefixes: `YYYY-MM-DD-HHMM-slug.md`.
 - Update relevant context docs or ADRs when a change alters durable domain language, decisions, responsibilities, or relationships.
-- Prefer linking to canonical source or context over duplicating detailed rules in multiple docs.
+- Prefer linking to canonical source or context over duplicating detailed rules in multiple docs. Project-wide source-module and testing conventions live in [RULES.md](RULES.md).
 - Documents must retain the context, decisions and evidence needed to stand on their own. Do not cite temporary planning folders, local archives or brainstorming notes; use substantive explanations and durable source citations instead.
 
 ## Work Guidance
@@ -37,4 +37,6 @@ The `docs/` tree contains canonical domain context, ADRs, and focused documentat
 
 ## Child DOX Index
 
+- `docs/RULES.md` — canonical project-wide source-module organization and testing rules.
 - `docs/core/AGENTS.md` — current Core language and architectural decisions at `libs/core`. Start at [context](core/CONTEXT.md) and relevant [ADRs](core/adr/).
+- `docs/nodes/AGENTS.md` — accepted Nodes language and architectural decisions at `libs/nodes`. Start at [context](nodes/CONTEXT.md) and relevant [ADRs](nodes/adr/).

@@ -32,4 +32,5 @@ The `libs/` tree contains workspace packages that implement Gorchestra source su
 
 ## Child DOX Index
 
-- `libs/core/AGENTS.md` — the remaining Core implementation package, documented in `docs/core`; ordinary TypeScript and InMemoryAdapter runtime tests.
+- `libs/core/AGENTS.md` — the Core implementation package, documented in `docs/core`; ordinary TypeScript and InMemoryAdapter runtime tests.
+- `libs/nodes/AGENTS.md` — the Nodes authoring and explicit Source-acquisition package, documented in `docs/nodes`; runtime module tests and ordinary TypeScript checking.

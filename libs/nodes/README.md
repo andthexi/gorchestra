@@ -1,0 +1,71 @@
+# @gorchestra/nodes
+
+Private ESM package for reusable, Package-exported Nodes and explicit Source acquisition.
+
+## Status
+
+The package exports `Node.from` (a factory for Node instances with a private constructor) and `NodeResolver`. Node authors supply typed definitions with actual Valleyed Pipes; `Node.from` compiles them directly, allowing native compile errors to propagate. The SDK validates runtime values at declared execution boundaries, while the resolver loads Packages by exact version and returns pinned provenance for selected Nodes.
+
+The [domain context](../../docs/nodes/CONTEXT.md) and [ADRs](../../docs/nodes/adr/) record the accepted language and decisions. AST, Bindings, composite implementations, discovery metadata, production Source adapters and Engine machinery are not provided by this package.
+
+## Usage
+
+Create a Node from actual Valleyed Pipes. The Node's `run` returns the raw output value; `process` validates and transforms it into the processed result.
+
+```ts
+import { Node, NodeResolver } from '@gorchestra/nodes'
+import type { Source } from '@gorchestra/nodes'
+import { v } from 'valleyed'
+
+const addPrefix = Node.from({
+	input: v.string(),
+	output: v.string().pipe((value) => value.toUpperCase()),
+	run: ({ getInput }) => ({ status: 'success', value: `hello ${getInput()}` }),
+})
+
+const source: Source = {
+	resolve: () => ({ status: 'success', version: '1.0.0' }),
+	load: () => ({ status: 'success', package: { version: '1.0.0', nodes: { addPrefix } } }),
+}
+
+const resolver = new NodeResolver({ sources: { local: source } })
+const selected = await resolver.resolve({ source: 'local', package: 'greetings', node: 'addPrefix' })
+if (selected.status === 'failure') throw new Error(selected.error.code)
+
+const prepared = selected.node.prepare({ getInput: () => 'there' })
+if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Input preparation failed')
+
+const raw = await selected.node.run({
+	getInput: () => prepared.input,
+	getTurn: () => ({ type: 'start' }),
+	getChildResult: async () => ({ status: 'none' }),
+})
+const result = selected.node.process({ getOutput: () => raw })
+```
+
+`selected.reference` records the Source, Package, Node and selected version. Pass that pinned reference to `resolver.load` to request the exact Package version without reselecting it. A Source adapter is host-supplied; this package does not provide production loaders or installation of external Packages.
+
+## Workspace conventions
+
+- The package root is the sole public import surface; expose only implemented behavior and types used by public consumers or other modules.
+- Valleyed is declared as `latest`; shared workspace overrides own the resolved version. No Ajv dependency or schema-export prerequisite belongs to the Nodes design.
+- TypeScript includes source, module tests and the authored `vitest.config.ts` in one project. Project-reference checking uses `noEmit`; TypeScript's JavaScript declaration outputs under `libs/nodes/` are generated artifacts and must not be retained as package source.
+- Multi-file functionality modules keep their implementation and behavior-focused tests together: `src/node/`, `src/resolver/` (including resolver integration tests), and `src/protocol/`. `src/index.ts` remains the public package facade.
+- Vitest runs module runtime tests, disables dotenv loading and follows the Core package's pool convention. Follow [project rules](../../docs/RULES.md) for authored type checking and runtime test policy; do not add dummy tests, skipped acceptance checks or `passWithNoTests` to hide a test gap.
+
+## Verification
+
+Run from the repository root:
+
+```sh
+pnpm --filter @gorchestra/nodes test
+pnpm exec tsc -b libs/nodes --pretty false
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm format
+pnpm fallow:check
+pnpm fallow:audit --base main
+```
+
+The repository declares the supported runtime and package manager. Ordinary TypeScript project checking enforces public and consumer-facing type contracts; package runtime tests cover Node phases, acquisition and public package-entry composition. Root lint/format and Fallow checks run against maintained source. Remove only obsolete compiler-emitted `vitest.config.js`, `vitest.config.d.ts` and `vitest.config.js.map` files; retain and typecheck the authored `vitest.config.ts`.
