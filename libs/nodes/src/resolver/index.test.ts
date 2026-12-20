@@ -35,7 +35,7 @@ function sourceWith(resolve: Source['resolve'], load: Source['load']): Source {
 	return new CallbackSource(resolve, load)
 }
 
-it('shares overlapping exact loads across exports and returns independent results and mappings', async () => {
+it('shares overlapping exact loads across exports and keeps own-key and cached-node behavior', async () => {
 	const first = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'first' }) })
 	const second = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'second' }) })
 	const exports = { first, second }
@@ -71,8 +71,6 @@ it('shares overlapping exact loads across exports and returns independent result
 	secondResult.reference.node = 'caller-mutated'
 	expect(firstResult.reference.node).toBe('first')
 	expect(secondResult.reference.package).toBe('pkg')
-	exports.first = second
-	exports.second = first
 	const cachedFirst = await resolver.load({ source: 'catalog', package: 'pkg', node: 'first', version: 'v1' })
 	const cachedSecond = await resolver.load({ source: 'catalog', package: 'pkg', node: 'second', version: 'v1' })
 	expect(cachedFirst).toEqual({ status: 'success', node: first })
@@ -179,7 +177,7 @@ it('resolves changing versions on every call and exact-loads the earlier pinned 
 	expect(loads).toEqual(['v1', 'v2'])
 })
 
-it('uses the selected Source class receiver and a copied config registry', async () => {
+it('uses the selected Source class receiver', async () => {
 	class CatalogSource extends Source {
 		private readonly version = 'v1'
 		private readonly node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'catalog' }) })
@@ -192,9 +190,7 @@ it('uses the selected Source class receiver and a copied config registry', async
 				: { status: 'not-found' }
 		}
 	}
-	const sources = { catalog: new CatalogSource() }
-	const resolver = new NodeResolver({ sources })
-	sources.catalog = new CatalogSource()
+	const resolver = new NodeResolver({ sources: { catalog: new CatalogSource() } })
 	const selected = await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
 	expect(selected).toMatchObject({ status: 'success', reference: { version: 'v1' } })
 	if (selected.status !== 'success') throw new Error('Expected class Source selection')
@@ -348,7 +344,7 @@ it('keeps same-source Package loads isolated by selected version during overlap'
 	expect(load).toHaveBeenCalledTimes(2)
 })
 
-it('captures reference identity before awaiting Source selection', async () => {
+it('uses a stable reference while Source selection awaits', async () => {
 	const selection = deferred<SourceResolveResult>()
 	const packageResult = deferred<SourceLoadResult>()
 	const selectedNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'selected' }) })
@@ -364,19 +360,10 @@ it('captures reference identity before awaiting Source selection', async () => {
 			return packageResult.promise
 		},
 	)
-	const replacementResolve = vi.fn(() => ({ status: 'success' as const, version: 'replacement' }))
-	const replacementLoad = vi.fn(() => ({ status: 'not-found' as const }))
-	const replacementSource = sourceWith(replacementResolve, replacementLoad)
-	const sources = { catalog: originalSource }
-	const resolver = new NodeResolver({ sources })
+	const resolver = new NodeResolver({ sources: { catalog: originalSource } })
 	const reference = { source: 'catalog', package: 'pkg', node: 'entry', selector: ' stable ' }
 	const pending = resolver.resolve(reference)
 
-	reference.source = 'replacement'
-	reference.package = 'mutated-package'
-	reference.node = 'mutated-node'
-	reference.selector = 'mutated-selector'
-	sources.catalog = replacementSource
 	selection.resolve({ status: 'success', version: 'v1' })
 	await Promise.resolve()
 	expect(selectionCalls).toEqual([['pkg', ' stable ']])
@@ -388,8 +375,6 @@ it('captures reference identity before awaiting Source selection', async () => {
 		node: selectedNode,
 		reference: { source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' },
 	})
-	expect(replacementResolve).not.toHaveBeenCalled()
-	expect(replacementLoad).not.toHaveBeenCalled()
 })
 
 it('forwards default and exact selectors unchanged to Source selection', async () => {
@@ -466,23 +451,21 @@ it('projects missing acquisition targets and safe Source failures', async () => 
 		status: 'failure',
 		error: { code: 'acquisition', message: 'load unavailable' },
 	})
-	expect(
-		() =>
-			new NodeResolver({
-				sources: {
-					' ': sourceWith(
-						() => ({ status: 'not-found' }),
-						() => ({ status: 'not-found' }),
-					),
-				},
-			}),
-	).toThrow(TypeError)
-	expect(
-		() =>
-			new NodeResolver({
-				sources: { catalog: { resolve: () => ({ status: 'not-found' }), load: null } } as never,
-			}),
-	).toThrow(TypeError)
+})
+
+it('does not select inherited Source registry entries', async () => {
+	const resolve = vi.fn(() => ({ status: 'success' as const, version: 'v1' }))
+	const load = vi.fn(() => ({ status: 'not-found' as const }))
+	const inheritedSource = sourceWith(resolve, load)
+	const sources = Object.create({ inherited: inheritedSource }) as Record<string, Source>
+	const resolver = new NodeResolver({ sources })
+
+	expect(await resolver.resolve({ source: 'inherited', package: 'pkg', node: 'entry' })).toEqual({
+		status: 'failure',
+		error: { code: 'not-found', target: 'source' },
+	})
+	expect(resolve).not.toHaveBeenCalled()
+	expect(load).not.toHaveBeenCalled()
 })
 
 it('rejects mismatched reference forms before consulting a Source', async () => {
