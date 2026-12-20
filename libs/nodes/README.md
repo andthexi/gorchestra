@@ -66,7 +66,7 @@ const raw = await selected.node.run({
 const result = selected.node.process({ getOutput: () => raw })
 ```
 
-`selected.reference` records the Source, Package, Node and selected version. Pass that pinned reference to `resolver.load` to request the exact Package version without reselecting it. A Source adapter is host-supplied; this package does not provide production loaders or installation of external Packages.
+`selected.reference` records the Source, Package, Node and selected version. Pass that pinned reference to `resolver.load` to request the exact Package version without reselecting it. Keep each source registry, resolver reference, Source result, and Package export map stable after handing it to the resolver; the resolver validates but does not defensively copy these values. A Source adapter is host-supplied; this package does not provide production loaders or installation of external Packages.
 
 ## Workspace conventions
 

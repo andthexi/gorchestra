@@ -37,8 +37,7 @@ export type ResolveResult =
 	| { status: 'failure'; error: ResolutionError }
 
 type CacheKey = { source: string; package: string; version: string }
-type CachedPackage = { version: string; nodes: Record<string, EstablishedNode> }
-type PackageLoad = { status: 'success'; value: CachedPackage } | { status: 'failure'; error: ResolutionError }
+type PackageLoad = { status: 'success'; value: Package } | { status: 'failure'; error: ResolutionError }
 
 const instanceNodePipe = v.instanceOf<EstablishedNode>(
 	Node as unknown as Parameters<typeof v.instanceOf<EstablishedNode>>[0],
@@ -46,40 +45,29 @@ const instanceNodePipe = v.instanceOf<EstablishedNode>(
 
 export class NodeResolver {
 	private readonly sources: Readonly<Record<string, Source>>
-	private readonly packages: Map<string, CachedPackage> = new Map()
+	private readonly packages: Map<string, PackageLoad> = new Map()
 	private readonly inFlightPackages: Map<string, Promise<PackageLoad>> = new Map()
 
 	constructor(config: { sources: Record<string, Source> }) {
-		const configuration = copyPlainDataRecord(config)
-		const sourceRegistry = configuration && copyPlainDataRecord(configuration.sources)
-		if (!configuration || !sourceRegistry) throw new TypeError('Invalid NodeResolver configuration')
-		const sources: Record<string, Source> = Object.create(null) as Record<string, Source>
-		for (const key of Object.keys(sourceRegistry)) {
-			const source = sourceRegistry[key]
-			if (!v.validate(nonblankStringPipe, key).valid || !isSource(source))
-				throw new TypeError('Invalid NodeResolver configuration')
-			sources[key] = source
-		}
-		this.sources = sources
+		this.sources = config.sources
 	}
 
 	async resolve(reference: NodeReference): Promise<ResolveResult> {
-		const capturedResult = copyNodeReference(reference)
-		if ('validation' in capturedResult)
+		const parsedReference = v.validate(nodeReferencePipe, reference)
+		if (!parsedReference.valid)
 			return {
 				status: 'failure',
-				error: { code: 'validation', messages: capturedResult.validation },
+				error: { code: 'validation', messages: projectPipeErrors(parsedReference.error) },
 			}
-		const captured = capturedResult.reference
-		const source = Object.hasOwn(this.sources, captured.source) ? this.sources[captured.source] : undefined
+		const source = Object.hasOwn(this.sources, reference.source) ? this.sources[reference.source] : undefined
 		if (!source) return { status: 'failure', error: { code: 'not-found', target: 'source' } }
 
 		let selection: unknown
 		try {
 			selection =
-				captured.selector === undefined
-					? await source.resolve(captured.package)
-					: await source.resolve(captured.package, captured.selector)
+				reference.selector === undefined
+					? await source.resolve(reference.package)
+					: await source.resolve(reference.package, reference.selector)
 		} catch {
 			return { status: 'failure', error: { code: 'acquisition', message: 'Package selection failed' } }
 		}
@@ -94,37 +82,36 @@ export class NodeResolver {
 				break
 		}
 
-		const key = { source: captured.source, package: captured.package, version: parsedSelection.version }
+		const key = { source: reference.source, package: reference.package, version: parsedSelection.version }
 		const loaded = await this.loadPackage(source, key)
 		if (loaded.status === 'failure') return loaded
-		const node = Object.hasOwn(loaded.value.nodes, captured.node) ? loaded.value.nodes[captured.node] : undefined
+		const node = Object.hasOwn(loaded.value.nodes, reference.node) ? loaded.value.nodes[reference.node] : undefined
 		if (!node) return { status: 'failure', error: { code: 'not-found', target: 'node' } }
 		return {
 			status: 'success',
 			node,
 			reference: {
-				source: captured.source,
-				package: captured.package,
-				node: captured.node,
+				source: reference.source,
+				package: reference.package,
+				node: reference.node,
 				version: parsedSelection.version,
 			},
 		}
 	}
 
 	async load(reference: PinnedNodeReference): Promise<LoadResult> {
-		const capturedResult = copyPinnedReference(reference)
-		if ('validation' in capturedResult)
+		const parsedReference = v.validate(pinnedNodeReferencePipe, reference)
+		if (!parsedReference.valid)
 			return {
 				status: 'failure',
-				error: { code: 'validation', messages: capturedResult.validation },
+				error: { code: 'validation', messages: projectPipeErrors(parsedReference.error) },
 			}
-		const captured = capturedResult.reference
-		const source = Object.hasOwn(this.sources, captured.source) ? this.sources[captured.source] : undefined
+		const source = Object.hasOwn(this.sources, reference.source) ? this.sources[reference.source] : undefined
 		if (!source) return { status: 'failure', error: { code: 'not-found', target: 'source' } }
-		const key = { source: captured.source, package: captured.package, version: captured.version }
+		const key = { source: reference.source, package: reference.package, version: reference.version }
 		const loaded = await this.loadPackage(source, key)
 		if (loaded.status === 'failure') return loaded
-		const node = Object.hasOwn(loaded.value.nodes, captured.node) ? loaded.value.nodes[captured.node] : undefined
+		const node = Object.hasOwn(loaded.value.nodes, reference.node) ? loaded.value.nodes[reference.node] : undefined
 		if (!node) return { status: 'failure', error: { code: 'not-found', target: 'node' } }
 		return { status: 'success', node }
 	}
@@ -132,8 +119,7 @@ export class NodeResolver {
 	private async loadPackage(source: Source, key: CacheKey): Promise<PackageLoad> {
 		const cacheId = JSON.stringify([key.source, key.package, key.version])
 		const cached = this.packages.get(cacheId)
-		if (cached)
-			return { status: 'success', value: { version: cached.version, nodes: copyCachedNodes(cached.nodes) } }
+		if (cached) return cached
 
 		let loading = this.inFlightPackages.get(cacheId)
 		if (!loading) {
@@ -141,13 +127,7 @@ export class NodeResolver {
 			this.inFlightPackages.set(cacheId, loading)
 		}
 
-		const loaded = await loading
-		return loaded.status === 'success'
-			? {
-					status: 'success',
-					value: { version: loaded.value.version, nodes: copyCachedNodes(loaded.value.nodes) },
-				}
-			: loaded
+		return loading
 	}
 
 	private beginPackageLoad(source: Source, key: CacheKey, cacheId: string): Promise<PackageLoad> {
@@ -169,45 +149,25 @@ export class NodeResolver {
 
 	private validateLoadedPackage(result: unknown, key: CacheKey, cacheId: string): PackageLoad {
 		try {
-			const envelope = copyPlainDataRecord(result)
-			if (!envelope || typeof envelope.status !== 'string') return acquisitionFailure('Invalid Package')
-			switch (envelope.status) {
-				case 'not-found': {
-					const parsed = v.validate(sourceLoadNotFoundPipe, envelope)
-					return parsed.valid
-						? { status: 'failure', error: { code: 'not-found', target: 'package' } }
-						: acquisitionFailure('Invalid Package')
-				}
-				case 'failure': {
-					const parsed = v.validate(sourceFailurePipe, envelope)
-					return parsed.valid ? acquisitionFailure(parsed.value.error) : acquisitionFailure('Invalid Package')
-				}
-				case 'success':
-					return this.validatePackageEnvelope(envelope, key, cacheId)
-				default:
-					return acquisitionFailure('Invalid Package')
-			}
+			const notFound = v.validate(sourceLoadNotFoundPipe, result)
+			if (notFound.valid) return { status: 'failure', error: { code: 'not-found', target: 'package' } }
+			const failed = v.validate(sourceFailurePipe, result)
+			if (failed.valid) return acquisitionFailure(failed.value.error)
+			const loaded = v.validate(sourceLoadSuccessPipe, result)
+			if (!loaded.valid) return acquisitionFailure('Invalid Package')
+			return this.validatePackageEnvelope(loaded.value.package, key, cacheId)
 		} catch {
 			return acquisitionFailure('Invalid Package')
 		}
 	}
 
-	private validatePackageEnvelope(envelope: Record<string, unknown>, key: CacheKey, cacheId: string): PackageLoad {
-		const sourceResult = v.validate(sourceLoadSuccessPipe, envelope)
-		if (!sourceResult.valid) return acquisitionFailure('Invalid Package')
-		const packageEnvelope = copyPlainDataRecord(sourceResult.value.package)
-		const exportEnvelope = packageEnvelope && copyPlainDataRecord(packageEnvelope.nodes)
-		if (!packageEnvelope || !exportEnvelope) return acquisitionFailure('Invalid Package')
-		const parsed = compiledPackagePipe(packageEnvelope)
+	private validatePackageEnvelope(packageValue: unknown, key: CacheKey, cacheId: string): PackageLoad {
+		const parsed = compiledPackagePipe(packageValue)
 		if (parsed instanceof PipeError) return acquisitionFailure('Invalid Package')
 		if (parsed.version !== key.version) return acquisitionFailure('Invalid Package')
-		const nodes: Record<string, EstablishedNode> = Object.create(null) as Record<string, EstablishedNode>
-		for (const [name, node] of Object.entries(exportEnvelope)) {
-			nodes[name] = node as EstablishedNode
-		}
-		const value = { version: parsed.version, nodes }
-		this.packages.set(cacheId, value)
-		return { status: 'success', value }
+		const loaded: PackageLoad = { status: 'success', value: packageValue as Package }
+		this.packages.set(cacheId, loaded)
+		return loaded
 	}
 }
 const sourceFailurePipe = strictObjectPipe({ status: v.eq('failure'), error: v.string() })
@@ -226,104 +186,22 @@ const packagePipe = strictObjectPipe({
 })
 const compiledPackagePipe = v.compile(packagePipe, { allErrors: true })
 
-function copyCachedNodes(nodes: Record<string, EstablishedNode>): Record<string, EstablishedNode> {
-	const copy: Record<string, EstablishedNode> = Object.create(null) as Record<string, EstablishedNode>
-	for (const key of Object.keys(nodes)) {
-		const node = nodes[key]
-		if (node) copy[key] = node
-	}
-	return copy
-}
-
-function copyNodeReference(
-	value: unknown,
-): { reference: NodeReference } | { validation: { message: string; path?: string }[] } {
-	const reference = copyPlainDataRecord(value)
-	if (!reference) return { validation: [{ message: 'must be plain object' }] }
-	const parsed = v.validate(nodeReferencePipe, reference)
-	if (!parsed.valid) return { validation: projectPipeErrors(parsed.error) }
-	const captured: NodeReference = {
-		source: parsed.value.source,
-		package: parsed.value.package,
-		node: parsed.value.node,
-	}
-	if (Object.hasOwn(parsed.value, 'selector')) captured.selector = parsed.value.selector
-	return { reference: captured }
-}
-
-function copyPinnedReference(
-	value: unknown,
-): { reference: PinnedNodeReference } | { validation: { message: string; path?: string }[] } {
-	const reference = copyPlainDataRecord(value)
-	if (!reference) return { validation: [{ message: 'must be plain object' }] }
-	const parsed = v.validate(pinnedNodeReferencePipe, reference)
-	if (!parsed.valid) return { validation: projectPipeErrors(parsed.error) }
-	return { reference: parsed.value }
-}
-
 function projectPipeErrors(error: PipeError): { message: string; path?: string }[] {
 	return error.messages.map(({ message, path }) => (path === undefined ? { message } : { message, path }))
-}
-
-const plainRecordPipe = v.object({})
-
-function copyPlainDataRecord(value: unknown): Record<string, unknown> | undefined {
-	try {
-		if (!v.validate(plainRecordPipe, value).valid || typeof value !== 'object' || value === null) return undefined
-		const record = value as Record<string, unknown>
-		const prototype: object | null = Object.getPrototypeOf(record) as object | null
-		if (prototype !== Object.prototype && prototype !== null) return undefined
-		const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>
-		for (const key of Reflect.ownKeys(value)) {
-			if (typeof key !== 'string') return undefined
-			const descriptor: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(value, key)
-			if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) return undefined
-			const propertyValue: unknown = descriptor.value
-			copy[key] = propertyValue
-		}
-		return copy
-	} catch {
-		return undefined
-	}
-}
-const isSource = (value: unknown): value is Source => {
-	if (typeof value !== 'object' || value === null) return false
-	try {
-		return typeof Reflect.get(value, 'resolve') === 'function' && typeof Reflect.get(value, 'load') === 'function'
-	} catch {
-		return false
-	}
 }
 
 function parseSourceResolveResult(
 	value: unknown,
 ): { status: 'success'; version: string } | { status: 'not-found' } | { status: 'failure'; message: string } {
 	try {
-		const envelope = copyPlainDataRecord(value)
-		if (!envelope || typeof envelope.status !== 'string')
-			return { status: 'failure', message: 'Invalid Package selection' }
-		switch (envelope.status) {
-			case 'not-found': {
-				const parsed = v.validate(sourceResolveNotFoundPipe, envelope)
-				return parsed.valid
-					? { status: 'not-found' }
-					: { status: 'failure', message: 'Invalid Package selection' }
-			}
-			case 'failure': {
-				const parsed = v.validate(sourceResolveFailurePipe, envelope)
-				return parsed.valid
-					? { status: 'failure', message: parsed.value.error }
-					: { status: 'failure', message: 'Invalid Package selection' }
-			}
-			case 'success': {
-				const parsed = v.validate(sourceResolveSuccessPipe, envelope)
-				return parsed.valid
-					? { status: 'success', version: parsed.value.version }
-					: { status: 'failure', message: 'Invalid Package selection' }
-			}
-			default:
-				return { status: 'failure', message: 'Invalid Package selection' }
-		}
+		const notFound = v.validate(sourceResolveNotFoundPipe, value)
+		if (notFound.valid) return { status: 'not-found' }
+		const failed = v.validate(sourceResolveFailurePipe, value)
+		if (failed.valid) return { status: 'failure', message: failed.value.error }
+		const selected = v.validate(sourceResolveSuccessPipe, value)
+		return selected.valid
+			? { status: 'success', version: selected.value.version }
+			: { status: 'failure', message: 'Invalid Package selection' }
 	} catch {
 		return { status: 'failure', message: 'Invalid Package selection' }
 	}

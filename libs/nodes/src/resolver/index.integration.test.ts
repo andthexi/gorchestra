@@ -74,7 +74,7 @@ it('resolves a Package Node, runs and processes it, then reloads its pinned iden
 	expect(loads).toBe(1)
 })
 
-it('acquires a valid Package without running Nodes and does not replace a cached Node', async () => {
+it('acquires a valid Package without running Nodes and retains its cached Node', async () => {
 	let nodeEffects = 0
 	let loadEffects = 0
 	const node = Node.from({
@@ -84,7 +84,6 @@ it('acquires a valid Package without running Nodes and does not replace a cached
 			return { status: 'success', value: 'unused' }
 		},
 	})
-	const replacement = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'replacement' }) })
 	const exports = { entry: node }
 	class LocalSource extends Source {
 		resolve() {
@@ -102,7 +101,6 @@ it('acquires a valid Package without running Nodes and does not replace a cached
 	expect(missing).toEqual({ status: 'failure', error: { code: 'not-found', target: 'node' } })
 	expect(nodeEffects).toBe(0)
 	expect(loadEffects).toBe(1)
-	exports.entry = replacement
 
 	const selected = await resolver.load({ source: 'local', package: 'example', node: 'entry', version: 'v1' })
 	expect(selected).toEqual({ status: 'success', node })
