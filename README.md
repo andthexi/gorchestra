@@ -1,15 +1,16 @@
 # Gorchestra
 
-Gorchestra is a goal-oriented delivery orchestration project. This repository contains the reusable Core orchestration package and the reusable Nodes package; no application entrypoint or Consumer app is implemented.
+Gorchestra is a goal-oriented delivery orchestration project. This repository contains the reusable Core orchestration package, the reusable Nodes package, and a concrete in-memory Source provider; no application entrypoint or Consumer app is implemented.
 
 ## Workspace layout
 
-This repo is a private pnpm workspace. The root `package.json` owns shared TypeScript, lint, formatting, and tests. `pnpm-workspace.yaml` includes packages under `libs/*`.
+This repo is a private pnpm workspace. The root `package.json` owns shared TypeScript, lint, formatting, and tests. `pnpm-workspace.yaml` includes packages under `libs/*` and the nested concrete Source providers under `libs/sources/*`.
 
 Current workspace packages:
 
 - `libs/core` (`@gorchestra/core`) — the Portfolio-level implementation package, exported directly from TypeScript source. It provides native storage opening, explicit setup/migration, shared cleanup, attributed Project/Secret/Asset operations, Core-owned Secret protection, derived Secret usages, Memory hierarchy and immutable Revision operations, plus encrypted Portfolio export and atomic import. See [package status](libs/core/README.md) and [domain context](docs/core/CONTEXT.md).
-- `libs/nodes` (`@gorchestra/nodes`) — private ESM package for Package-exported executable Nodes and explicit Source acquisition. The public `Node` authoring contract and `NodeResolver` selection/pinning are implemented; production Source adapters and Engine machinery are excluded. See [package usage](libs/nodes/README.md), [domain context](docs/nodes/CONTEXT.md) and [architectural decisions](docs/nodes/adr/).
+- `libs/nodes` (`@gorchestra/nodes`) — private ESM package for Package-exported executable Nodes and the shared Source contract. The public `Node` authoring contract and `NodeResolver` selection/pinning are implemented; concrete providers and Engine machinery are separate. See [package usage](libs/nodes/README.md), [domain context](docs/nodes/CONTEXT.md) and [architectural decisions](docs/nodes/adr/).
+- `libs/sources/inmemory` (`@gorchestra/source-inmemory`) — private ESM package implementing the Nodes Source contract with a caller-supplied in-memory catalog. See [package usage](libs/sources/inmemory/README.md) and [provider context](docs/sources/inmemory/CONTEXT.md).
 
 ## Core documentation
 

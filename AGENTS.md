@@ -74,6 +74,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 - Keep shared `@types/node` declarations aligned with the supported Node major declared in `pnpm-workspace.yaml`, regardless of the runtime used for tooling.
 - CI sets up the pinned Node and pnpm versions and invokes root `pnpm` commands directly on the runner. Keep dependency installation explicit and script-free; do not reintroduce a Docker wrapper or claim network/filesystem isolation for these checks.
 - For repo-wide source/config changes, run from repo root: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format`, and `pnpm fallow:audit --base <target-ref>`.
+- Source project-reference verification keeps Core's existing ordinary no-emit checking. Nodes and InMemorySource use explicit package-local declaration-only build settings, with declarations in each package's `node_modules/.cache/tsc` and build metadata in each package's `node_modules/.cache/tsbuildinfo`. Keep the full root project graph and all source, runtime tests and TypeScript tool configs checked; package exports remain authored TypeScript source.
 
 ## Child DOX Index
 
@@ -81,3 +82,4 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 - `docs/RULES.md` — canonical project-wide source-module and testing conventions.
 - `libs/AGENTS.md` — workspace package contracts and package child index.
 - `docs/nodes/AGENTS.md` — accepted Nodes language and architectural decisions at `libs/nodes`; start at [context](docs/nodes/CONTEXT.md) and relevant [ADRs](docs/nodes/adr/).
+- `docs/sources/AGENTS.md` — concrete Source-provider documentation; start at the [InMemorySource context](docs/sources/inmemory/CONTEXT.md) and its package usage in `libs/sources/inmemory/README.md`.

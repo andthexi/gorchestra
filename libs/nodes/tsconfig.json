@@ -4,6 +4,10 @@
 	"compilerOptions": {
 		"composite": true,
 		"rootDir": ".",
+		"noEmit": false,
+		"emitDeclarationOnly": true,
+		"noEmitOnError": true,
+		"outDir": "./node_modules/.cache/tsc",
 		"tsBuildInfoFile": "./node_modules/.cache/tsbuildinfo/nodes.tsbuildinfo"
 	},
 	"include": ["src/**/*.ts", "vitest.config.ts"]
