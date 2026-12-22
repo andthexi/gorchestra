@@ -14,14 +14,8 @@ export type {
 	PreparationContext,
 	ProcessingContext,
 } from './node'
-export type {
-	EstablishedNode,
-	LoadResult,
-	Package,
-	ResolutionError,
-	ResolveResult,
-	SourceLoadResult,
-	SourceResolveResult,
-} from './resolver'
-export { NodeResolver, Source } from './resolver'
+export { Source } from './source'
+export type { NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from './source'
+export type { LoadResult, ResolutionError, ResolveResult } from './resolver'
+export { NodeResolver } from './resolver'
 export type { JSONCompatible, JSONPipe, JSONValue, NodeReference, PinnedNodeReference } from './protocol'

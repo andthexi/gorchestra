@@ -13,7 +13,7 @@ The `libs/` tree contains workspace packages that implement Gorchestra source su
 
 ## Local Contracts
 
-- Packages live under `libs/*` and are included by `pnpm-workspace.yaml`.
+- Workspace packages may live at `libs/*` or `libs/*/*`; pnpm and root analysis discover both depths, while each TypeScript package is explicitly registered in root project references. Root owns shared declaration-only policy; each package owns its full input scope and isolated cache output/buildinfo.
 - Package tests should be configured in the package, not in root Vitest config.
 - Package source changes that alter durable domain language or decisions must be synchronized with relevant docs.
 
@@ -33,4 +33,5 @@ The `libs/` tree contains workspace packages that implement Gorchestra source su
 ## Child DOX Index
 
 - `libs/core/AGENTS.md` — the Core implementation package, documented in `docs/core`; ordinary TypeScript and InMemoryAdapter runtime tests.
-- `libs/nodes/AGENTS.md` — the Nodes authoring and explicit Source-acquisition package, documented in `docs/nodes`; runtime module tests and ordinary TypeScript checking.
+- `libs/nodes/AGENTS.md` — the Nodes authoring and Source-contract package, documented in `docs/nodes`; runtime module tests and ordinary TypeScript checking.
+- `libs/sources/AGENTS.md` — package contracts for concrete Source providers, including the [`@gorchestra/source-inmemory` package](sources/inmemory/README.md) and its [local guidance](sources/inmemory/AGENTS.md).

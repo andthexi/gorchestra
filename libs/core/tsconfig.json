@@ -4,7 +4,8 @@
 	"compilerOptions": {
 		"composite": true,
 		"rootDir": ".",
+		"outDir": "./node_modules/.cache/tsc",
 		"tsBuildInfoFile": "./node_modules/.cache/tsbuildinfo/core.tsbuildinfo"
 	},
-	"include": ["src/**/*.ts", "vitest.config.ts"]
+	"include": ["src/**/*.ts", "src/storage/migrations/initial-foundation.expected.json", "vitest.config.ts"]
 }

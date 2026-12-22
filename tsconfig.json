@@ -3,6 +3,8 @@
 	"extends": "xi-configs/tsconfig/node-library-ts-source",
 	"compilerOptions": {
 		"types": ["node", "vitest/importMeta"],
+		"noEmit": false,
+		"emitDeclarationOnly": true,
 		"exactOptionalPropertyTypes": true,
 		"noUncheckedIndexedAccess": true,
 		"noImplicitOverride": true,
@@ -15,5 +17,5 @@
 		"noUnusedParameters": false
 	},
 	"files": [],
-	"references": [{ "path": "./libs/core" }, { "path": "./libs/nodes" }]
+	"references": [{ "path": "./libs/core" }, { "path": "./libs/nodes" }, { "path": "./libs/sources/inmemory" }]
 }
