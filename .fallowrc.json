@@ -1,6 +1,6 @@
 {
 	"$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
-	"entry": ["libs/*/src/index.ts", "libs/sources/*/src/index.ts"],
+	"entry": ["libs/*/src/index.ts", "libs/*/*/src/index.ts"],
 	"ignorePatterns": [".trowel/**", "node_modules/**", "dist/**", "coverage/**"],
 	"duplicates": {
 		"minTokens": 90,

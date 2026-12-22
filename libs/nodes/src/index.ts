@@ -15,7 +15,7 @@ export type {
 	ProcessingContext,
 } from './node'
 export { Source } from './source'
-export type { EstablishedNode, NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from './source'
+export type { NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from './source'
 export type { LoadResult, ResolutionError, ResolveResult } from './resolver'
 export { NodeResolver } from './resolver'
 export type { JSONCompatible, JSONPipe, JSONValue, NodeReference, PinnedNodeReference } from './protocol'

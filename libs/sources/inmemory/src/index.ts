@@ -1,2 +1,2 @@
-export { InMemorySource } from './inmemory/index.js'
-export type { InMemorySourceCatalog } from './inmemory/index.js'
+export { InMemorySource } from './inmemory-source.js'
+export type { InMemorySourceCatalog } from './inmemory-source.js'

@@ -8,7 +8,7 @@
 
 ## Work guidance
 
-- Keep provider behavior within the accepted Source contract; expose only established package behavior.
+- Keep provider behavior within the accepted Source contract; expose only implemented package behavior.
 - Register TypeScript packages in the root project references and include package-local Vitest config in the package TypeScript project.
 
 ## Child DOX Index

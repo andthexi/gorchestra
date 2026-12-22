@@ -29,7 +29,7 @@ export default defineConfig([
 		settings: {
 			'import-x/resolver-next': [
 				createTypeScriptImportResolver({
-					project: ['tsconfig.json', 'libs/*/tsconfig.json', 'libs/sources/*/tsconfig.json'],
+					project: ['tsconfig.json', 'libs/*/tsconfig.json', 'libs/*/*/tsconfig.json'],
 				}),
 			],
 		},

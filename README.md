@@ -4,7 +4,7 @@ Gorchestra is a goal-oriented delivery orchestration project. This repository co
 
 ## Workspace layout
 
-This repo is a private pnpm workspace. The root `package.json` owns shared TypeScript, lint, formatting, and tests. `pnpm-workspace.yaml` includes packages under `libs/*` and the nested concrete Source providers under `libs/sources/*`.
+This repo is a private pnpm workspace. The root `package.json` owns shared TypeScript, lint, formatting, and tests. `pnpm-workspace.yaml` includes packages under `libs/*` and `libs/*/*`. The root project owns declaration-only emit policy; Core, Nodes and InMemorySource maintain full inputs and distinct package-local caches. For the approved Source PR local package runtime gate, all Core runtime tests are excluded; shared static/build/dependency/security checks and repository-required exact-head CI remain in force.
 
 Current workspace packages:
 

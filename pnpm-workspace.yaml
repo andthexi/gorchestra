@@ -1,6 +1,6 @@
 packages:
     - 'libs/*'
-    - 'libs/sources/*'
+    - 'libs/*/*'
 
 verifyDepsBeforeRun: error
 autoInstallPeers: false

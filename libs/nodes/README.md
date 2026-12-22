@@ -4,7 +4,7 @@ Private ESM package for reusable, Package-exported Nodes and explicit Source acq
 
 ## Status
 
-The package exports `Node.from` (a factory for Node instances with a private constructor), the abstract six-method `Source` base class, and `NodeResolver`. Sources provide Package, version, and Node metadata plus exact Node acquisition through asynchronous result values. `NodeResolver.resolve` selects a Source-owned version and pins the returned exact version; `load` uses that pin without reselecting. Its private cache holds only successfully validated Nodes, keyed by Source, Package, exact version, and Node name. See the separate [`@gorchestra/source-inmemory` usage guide](../sources/inmemory/README.md) for a concrete provider. Node authors supply typed definitions with actual Valleyed Pipes; `Node.from` compiles them directly, allowing native compile errors to propagate. The SDK validates runtime values at declared execution boundaries.
+The package exports `Node.from` (a factory for Node instances with a private constructor), the abstract six-method `Source` base class, and `NodeResolver`. Sources provide Package, version, and Node metadata plus exact Node acquisition through asynchronous result values. `NodeResolver.resolve` selects a Source-owned version and pins the returned exact version; `load` uses that pin without reselecting. Its private cache holds only Nodes accepted by native `v.instanceOf(Node)` validation, keyed by Source, Package, exact version, and Node name. See the separate [`@gorchestra/source-inmemory` usage guide](../sources/inmemory/README.md) for a concrete provider. Node authors supply typed definitions with actual Valleyed Pipes; `Node.from` compiles them directly, allowing native compile errors to propagate. The SDK validates runtime values at declared execution boundaries.
 
 The [domain context](../../docs/nodes/CONTEXT.md) and [ADRs](../../docs/nodes/adr/) record the accepted language and decisions. AST, Bindings, composite implementations, production Source loaders and Engine machinery are not provided by this package; concrete adapters live in separate packages.
 
@@ -80,8 +80,8 @@ const result = selected.node.process({ getOutput: () => raw })
 
 - The package root is the sole public import surface; expose only implemented behavior and types used by public consumers or other modules.
 - Valleyed is declared as `latest`; shared workspace overrides own the resolved version. No Ajv dependency or schema-export prerequisite belongs to the Nodes design.
-- TypeScript includes source, module tests and the authored `vitest.config.ts` in one project. Project-reference checking emits declarations only under `libs/nodes/node_modules/.cache/tsc`, with build metadata under `libs/nodes/node_modules/.cache/tsbuildinfo`; package exports remain authored TypeScript source.
-- Multi-file functionality modules keep their implementation and behavior-focused tests together: `src/node/`, `src/resolver/` (including resolver integration tests), and `src/protocol/`. `src/index.ts` remains the public package facade.
+- Root `tsconfig.json` owns declaration-only emit policy. Project-reference checking emits declarations only under `libs/nodes/node_modules/.cache/tsc`, with build metadata under `libs/nodes/node_modules/.cache/tsbuildinfo`; package exports remain authored TypeScript source. Core, Nodes and InMemorySource remain in the complete static/type/output graph.
+- Multi-file functionality modules keep their implementation and behavior-focused tests together: `src/node/`, `src/resolver/` (including resolver integration tests), and `src/protocol/`. `src/index.ts` remains the public package facade. Internal Nodes tests import package-owned modules through relative source paths.
 - Vitest runs module runtime tests, disables dotenv loading and follows the Core package's pool convention. Follow [project rules](../../docs/RULES.md) for authored type checking and runtime test policy; do not add dummy tests, skipped acceptance checks or `passWithNoTests` to hide a test gap.
 
 ## Verification
@@ -96,7 +96,7 @@ pnpm typecheck
 pnpm test
 pnpm format
 pnpm fallow:check
-pnpm fallow:audit --base main
+pnpm fallow:audit --base e01559deab1b8fbaafef7c9a0a7f90e5a49d24fd
 ```
 
-The repository declares the supported runtime and package manager. Ordinary TypeScript project checking enforces public and consumer-facing type contracts; package runtime tests cover Node phases, acquisition and public package-entry composition. Root lint/format and Fallow checks run against maintained source. Keep the authored `vitest.config.ts` in the checked project; declarations are build artifacts confined to the package cache.
+The repository declares the supported runtime and package manager. Ordinary TypeScript project checking enforces public and consumer-facing type contracts; package runtime tests cover Node phases, acquisition and API composition. Root lint/format and Fallow checks run against maintained source. Keep the authored `vitest.config.ts` in the checked project; declarations are build artifacts confined to package caches. For the approved Source PR runtime gate, Core runtime tests are excluded only from the local package runtime aggregate; complete shared static/build/dependency/security checks and repository-required exact-head CI remain required.

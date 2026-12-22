@@ -2,7 +2,7 @@ import { Node, NodeResolver } from '@gorchestra/nodes'
 import { v } from 'valleyed'
 import { expect, it } from 'vitest'
 
-import { InMemorySource } from '@gorchestra/source-inmemory'
+import { InMemorySource } from './index.js'
 
 it('selects and acquires public catalog Nodes at an opaque pin without authored execution', async () => {
 	let effects = 0

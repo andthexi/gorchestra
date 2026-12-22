@@ -105,14 +105,24 @@ it('rejects malformed metadata, unsupported results, and extra own keys', () => 
 	for (const [pipe, result] of malformedResults) expect(v.validate(pipe, result).valid).toBe(false)
 })
 
-it('accepts only constructor-established Nodes in successful getNode results', () => {
+it('accepts native Node instances in successful getNode results and rejects malformed values', () => {
 	const node = Node.from({ output: v.undefined(), run: () => ({ status: 'success', value: undefined }) })
 	const accepted = v.validate(getNodeResultPipe, { status: 'success', value: node })
 	if (!accepted.valid) throw new Error(JSON.stringify(accepted.error.messages))
-	if (accepted.value.status !== 'success') throw new Error('Expected established Node success result')
+	if (accepted.value.status !== 'success') throw new Error('Expected Node success result')
 	expect(accepted.value.value).toBe(node)
 
-	for (const value of [{}, { constructor: Node }, Object.create(Node.prototype) as unknown, () => undefined]) {
+	for (const value of [{}, () => undefined]) {
 		expect(v.validate(getNodeResultPipe, { status: 'success', value }).valid).toBe(false)
+	}
+})
+
+it('accepts Valleyed-native constructor and prototype values without invoking Node behavior', () => {
+	const acceptedValues = [{ constructor: Node }, Object.create(Node.prototype) as unknown]
+	for (const value of acceptedValues) {
+		const result = v.validate(getNodeResultPipe, { status: 'success', value })
+		if (!result.valid) throw new Error(JSON.stringify(result.error.messages))
+		if (result.value.status !== 'success') throw new Error('Expected native Node success result')
+		expect(result.value.value).toBe(value)
 	}
 })

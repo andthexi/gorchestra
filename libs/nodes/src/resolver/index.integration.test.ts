@@ -1,8 +1,10 @@
 import { v } from 'valleyed'
 import { expect, it } from 'vitest'
 
-import { Node, NodeResolver, Source } from '@gorchestra/nodes'
-import type { NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from '@gorchestra/nodes'
+import { Node } from '../node/index.js'
+import { Source } from '../source/index.js'
+import type { NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from '../source/index.js'
+import { NodeResolver } from './index.js'
 
 it('selects an opaque version, acquires its Node, and reloads the exact pin', async () => {
 	let selections = 0

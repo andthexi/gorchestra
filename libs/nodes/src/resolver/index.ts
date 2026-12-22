@@ -1,24 +1,36 @@
 import { v } from 'valleyed'
 import type { PipeError } from 'valleyed'
 
+import type { ContractPipe, Node } from '../node/index.js'
 import { nodeReferencePipe, pinnedNodeReferencePipe } from '../protocol'
 import type { NodeReference, PinnedNodeReference } from '../protocol'
 import { getNodeResultPipe, getVersionResultPipe } from '../source/index.js'
-import type { EstablishedNode, Source } from '../source/index.js'
+import type { Source } from '../source/index.js'
+
+type AcquiredNode = Node<ContractPipe | undefined, ContractPipe, ContractPipe | undefined, ContractPipe | undefined>
 
 export type ResolutionError =
 	| { code: 'validation'; messages: { message: string; path?: string }[] }
 	| { code: 'not-found'; target: 'source' | 'package' | 'version' | 'node' }
 	| { code: 'acquisition'; message: string }
 
-export type LoadResult = { status: 'success'; node: EstablishedNode } | { status: 'failure'; error: ResolutionError }
+export type LoadResult =
+	| {
+			status: 'success'
+			node: Node<ContractPipe | undefined, ContractPipe, ContractPipe | undefined, ContractPipe | undefined>
+	  }
+	| { status: 'failure'; error: ResolutionError }
 export type ResolveResult =
-	| { status: 'success'; node: EstablishedNode; reference: PinnedNodeReference }
+	| {
+			status: 'success'
+			node: Node<ContractPipe | undefined, ContractPipe, ContractPipe | undefined, ContractPipe | undefined>
+			reference: PinnedNodeReference
+	  }
 	| { status: 'failure'; error: ResolutionError }
 
 export class NodeResolver {
 	private readonly sources: Readonly<Record<string, Source>>
-	private readonly nodes: Map<string, EstablishedNode> = new Map()
+	private readonly nodes: Map<string, AcquiredNode> = new Map()
 	private readonly inFlightNodes: Map<string, Promise<LoadResult>> = new Map()
 
 	constructor(config: { sources: Record<string, Source> }) {

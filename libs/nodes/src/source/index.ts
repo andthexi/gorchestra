@@ -8,15 +8,15 @@ export type PackageMetadata = { id: string; description: string; defaultVersion:
 export type PackageVersionMetadata = { version: string; description: string }
 export type NodeMetadata = { name: string; description: string }
 
-export type SourceResult<Value, Target extends 'package' | 'version' | 'node' = 'package' | 'version' | 'node'> =
-	{ status: 'success'; value: Value } | { status: 'not-found'; target: Target } | { status: 'failure'; error: string }
-
-export type EstablishedNode = NodeType<
+type SourceNode = NodeType<
 	Pipe<unknown, unknown> | undefined,
 	Pipe<unknown, unknown>,
 	Pipe<unknown, unknown> | undefined,
 	Pipe<unknown, unknown> | undefined
 >
+
+export type SourceResult<Value, Target extends 'package' | 'version' | 'node' = 'package' | 'version' | 'node'> =
+	{ status: 'success'; value: Value } | { status: 'not-found'; target: Target } | { status: 'failure'; error: string }
 
 export abstract class Source {
 	abstract listPackages(): Promise<SourceResult<PackageMetadata[], never>>
@@ -31,7 +31,17 @@ export abstract class Source {
 		packageId: string,
 		version: string,
 		nodeName: string,
-	): Promise<SourceResult<EstablishedNode, 'package' | 'version' | 'node'>>
+	): Promise<
+		SourceResult<
+			NodeType<
+				Pipe<unknown, unknown> | undefined,
+				Pipe<unknown, unknown>,
+				Pipe<unknown, unknown> | undefined,
+				Pipe<unknown, unknown> | undefined
+			>,
+			'package' | 'version' | 'node'
+		>
+	>
 }
 
 const packageMetadataPipe = strictObjectPipe({
@@ -47,19 +57,17 @@ const nodeMetadataPipe = strictObjectPipe({
 	name: nonblankStringPipe,
 	description: v.string(),
 })
-const establishedNodePipe = v
-	.instanceOf<EstablishedNode>(Node as unknown as Parameters<typeof v.instanceOf<EstablishedNode>>[0])
-	.pipe(v.custom<EstablishedNode>(isEstablishedNode, 'Must be an established Node'))
-const nodeSuccessPipe = strictObjectPipe({ status: v.eq('success'), value: establishedNodePipe })
+const nodePipe = v.instanceOf<SourceNode>(Node as unknown as abstract new (...args: unknown[]) => SourceNode)
+const nodeSuccessPipe = strictObjectPipe({ status: v.eq('success'), value: nodePipe })
 
 const sourceFailurePipe = strictObjectPipe({ status: v.eq('failure'), error: v.string() })
-const packageNotFoundPipe = strictObjectPipe({ status: v.eq('not-found'), target: v.eq('package') })
-const versionNotFoundPipe = strictObjectPipe({ status: v.eq('not-found'), target: v.eq('version') })
-const nodeNotFoundPipe = strictObjectPipe({ status: v.eq('not-found'), target: v.eq('node') })
-const packageMetadataSuccessPipe = strictObjectPipe({
-	status: v.eq('success'),
-	value: packageMetadataPipe,
+const notFoundPackagePipe = strictObjectPipe({ status: v.eq('not-found'), target: v.in(['package']) })
+const notFoundPackageVersionPipe = strictObjectPipe({ status: v.eq('not-found'), target: v.in(['package', 'version']) })
+const notFoundPackageVersionNodePipe = strictObjectPipe({
+	status: v.eq('not-found'),
+	target: v.in(['package', 'version', 'node']),
 })
+const packageMetadataSuccessPipe = strictObjectPipe({ status: v.eq('success'), value: packageMetadataPipe })
 const packageVersionMetadataSuccessPipe = strictObjectPipe({
 	status: v.eq('success'),
 	value: packageVersionMetadataPipe,
@@ -72,51 +80,34 @@ const packageVersionMetadataListSuccessPipe = strictObjectPipe({
 	status: v.eq('success'),
 	value: v.array(packageVersionMetadataPipe),
 })
-const nodeMetadataListSuccessPipe = strictObjectPipe({
-	status: v.eq('success'),
-	value: v.array(nodeMetadataPipe),
+const nodeMetadataListSuccessPipe = strictObjectPipe({ status: v.eq('success'), value: v.array(nodeMetadataPipe) })
+
+export const listPackagesResultPipe = v.discriminate((result) => result.status, {
+	success: packageMetadataListSuccessPipe,
+	failure: sourceFailurePipe,
 })
-
-export const listPackagesResultPipe = v.or([packageMetadataListSuccessPipe, sourceFailurePipe])
-export const getPackageResultPipe = v.or([packageMetadataSuccessPipe, packageNotFoundPipe, sourceFailurePipe])
-export const listVersionsResultPipe = v.or([
-	packageVersionMetadataListSuccessPipe,
-	packageNotFoundPipe,
-	sourceFailurePipe,
-])
-export const getVersionResultPipe = v.or([
-	packageVersionMetadataSuccessPipe,
-	packageNotFoundPipe,
-	versionNotFoundPipe,
-	sourceFailurePipe,
-])
-export const listNodesResultPipe = v.or([
-	nodeMetadataListSuccessPipe,
-	packageNotFoundPipe,
-	versionNotFoundPipe,
-	sourceFailurePipe,
-])
-export const getNodeResultPipe = v.or([
-	nodeSuccessPipe,
-	packageNotFoundPipe,
-	versionNotFoundPipe,
-	nodeNotFoundPipe,
-	sourceFailurePipe,
-])
-
-function isEstablishedNode(value: unknown): value is EstablishedNode {
-	if (!(value instanceof Node)) return false
-
-	for (const key of ['prepare', 'run', 'process', 'runDefinition', 'compiledOutput']) {
-		const descriptor = Object.getOwnPropertyDescriptor(value, key)
-		if (!descriptor || !('value' in descriptor) || typeof descriptor.value !== 'function') return false
-	}
-
-	for (const key of ['compiledInput', 'compiledError', 'compiledContinuation']) {
-		const descriptor = Object.getOwnPropertyDescriptor(value, key)
-		if (!descriptor || !('value' in descriptor)) return false
-		if (descriptor.value !== undefined && typeof descriptor.value !== 'function') return false
-	}
-
-	return true
-}
+export const getPackageResultPipe = v.discriminate((result) => result.status, {
+	success: packageMetadataSuccessPipe,
+	'not-found': notFoundPackagePipe,
+	failure: sourceFailurePipe,
+})
+export const listVersionsResultPipe = v.discriminate((result) => result.status, {
+	success: packageVersionMetadataListSuccessPipe,
+	'not-found': notFoundPackagePipe,
+	failure: sourceFailurePipe,
+})
+export const getVersionResultPipe = v.discriminate((result) => result.status, {
+	success: packageVersionMetadataSuccessPipe,
+	'not-found': notFoundPackageVersionPipe,
+	failure: sourceFailurePipe,
+})
+export const listNodesResultPipe = v.discriminate((result) => result.status, {
+	success: nodeMetadataListSuccessPipe,
+	'not-found': notFoundPackageVersionPipe,
+	failure: sourceFailurePipe,
+})
+export const getNodeResultPipe = v.discriminate((result) => result.status, {
+	success: nodeSuccessPipe,
+	'not-found': notFoundPackageVersionNodePipe,
+	failure: sourceFailurePipe,
+})

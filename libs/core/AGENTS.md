@@ -33,6 +33,8 @@
 
 ## Verification
 
+- Inherit the root declaration-only emit policy and keep this package's `outDir` and `tsBuildInfoFile` under its own `node_modules/.cache`. Include the imported `src/storage/migrations/initial-foundation.expected.json` alongside all existing source, runtime-test source and `vitest.config.ts`. Core remains in full root typechecking and output qualification; no generated outputs may be imported, staged or committed. This compiler contract does not change Core runtime behavior or its separately scoped runtime verification obligations.
+
 - Follow test-first vertical behavior slices at lifecycle/Portfolio boundaries, with smaller direct runtime tests for pure helpers. Use real Equipped InMemoryAdapter and deterministic Core-owned Secret protection. No module-import mocks, fake Repo, persistent-backend qualification matrix or production failure-injection options.
 - Use ordinary TypeScript compilation of production/runtime-test source. No dedicated type tests, negative-compile fixtures, `expectTypeOf`, or `tsd`. This is the root's explicitly selected scoped test policy, not a waiver of precise public types or runtime validation.
 - Keep `src/**/*.ts` and `vitest.config.ts` in the package's single `tsconfig.json`, extending the root `tsconfig.json` with package-root `rootDir`; ordinary typechecking and typed ESLint both use this project.

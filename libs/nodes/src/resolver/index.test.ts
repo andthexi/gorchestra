@@ -1,14 +1,10 @@
 import { v } from 'valleyed'
 import { expect, it, vi } from 'vitest'
 
-import { Node, NodeResolver, Source } from '@gorchestra/nodes'
-import type {
-	EstablishedNode,
-	NodeMetadata,
-	PackageMetadata,
-	PackageVersionMetadata,
-	SourceResult,
-} from '@gorchestra/nodes'
+import { Node } from '../node/index.js'
+import { Source } from '../source/index.js'
+import type { NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from '../source/index.js'
+import { NodeResolver } from './index.js'
 
 function deferred<Value>() {
 	let resolve!: (value: Value) => void
@@ -57,13 +53,13 @@ function sourceWith(select: Source['getVersion'], acquire: Source['getNode']): S
 	return new CallbackSource(select, acquire)
 }
 
-function nodeWith(value: string): EstablishedNode {
+function nodeWith(value: string) {
 	return Node.from({ output: v.string(), run: () => ({ status: 'success', value }) })
 }
 
 it('shares one overlapping exact Node acquisition and caches it for resolve and load', async () => {
 	const node = nodeWith('entry')
-	const gate = deferred<SourceResult<EstablishedNode, 'package' | 'version' | 'node'>>()
+	const gate = deferred<SourceResult<ReturnType<typeof nodeWith>, 'package' | 'version' | 'node'>>()
 	const selections: [string, string | undefined][] = []
 	const acquire = vi.fn((_packageId: string, _version: string, _nodeName: string) => gate.promise)
 	const resolver = new NodeResolver({
@@ -160,10 +156,10 @@ it('selects a moving version while preserving an earlier exact pin', async () =>
 
 it('isolates cache entries by source, package, exact version, and Node name', async () => {
 	const acquisitions: [string, string, string, string][] = []
-	const nodes = new Map<string, EstablishedNode>()
+	const nodes = new Map<string, ReturnType<typeof nodeWith>>()
 	const gates = new Map<
 		string,
-		ReturnType<typeof deferred<SourceResult<EstablishedNode, 'package' | 'version' | 'node'>>>
+		ReturnType<typeof deferred<SourceResult<ReturnType<typeof nodeWith>, 'package' | 'version' | 'node'>>>
 	>()
 	const makeSource = (sourceId: string): Source =>
 		sourceWith(
@@ -180,7 +176,7 @@ it('isolates cache entries by source, package, exact version, and Node name', as
 					node = nodeWith(key)
 					nodes.set(key, node)
 				}
-				const gate = deferred<SourceResult<EstablishedNode, 'package' | 'version' | 'node'>>()
+				const gate = deferred<SourceResult<ReturnType<typeof nodeWith>, 'package' | 'version' | 'node'>>()
 				gates.set(key, gate)
 				return gate.promise
 			},
@@ -501,7 +497,7 @@ it('projects native scalar validation messages and paths without rejected values
 	}
 })
 
-it('rejects an unconstructed Node acquisition, retries the exact key, and caches the valid Node', async () => {
+it('rejects natively invalid Node acquisitions, clears inflight state, retries, and caches the valid Node', async () => {
 	let nodeEffects = 0
 	const node = Node.from({
 		input: v.string().pipe((value) => {
@@ -517,11 +513,13 @@ it('rejects an unconstructed Node acquisition, retries the exact key, and caches
 			return { status: 'success', value: 'unused' }
 		},
 	})
-	const unconstructed = Object.create(Node.prototype) as EstablishedNode
+	const malformed: unknown = {}
 	let attempts = 0
+	const gate = deferred<SourceResult<ReturnType<typeof nodeWith>, 'package' | 'version' | 'node'>>()
 	const acquire = vi.fn(() => {
 		attempts += 1
-		return Promise.resolve({ status: 'success' as const, value: attempts === 1 ? unconstructed : node })
+		if (attempts === 1) return gate.promise
+		return Promise.resolve({ status: 'success' as const, value: node })
 	})
 	const resolver = new NodeResolver({
 		sources: {
@@ -533,7 +531,16 @@ it('rejects an unconstructed Node acquisition, retries the exact key, and caches
 	})
 	const reference = { source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' }
 
-	expect(await resolver.load(reference)).toEqual({
+	const firstRequest = resolver.load(reference)
+	const overlappingRequest = resolver.load(reference)
+	for (let turn = 0; turn < 3; turn += 1) await Promise.resolve()
+	expect(acquire).toHaveBeenCalledExactlyOnceWith('pkg', 'v1', 'entry')
+	gate.resolve({ status: 'success', value: malformed as ReturnType<typeof nodeWith> })
+	expect(await firstRequest).toEqual({
+		status: 'failure',
+		error: { code: 'acquisition', message: 'Invalid Node acquisition' },
+	})
+	expect(await overlappingRequest).toEqual({
 		status: 'failure',
 		error: { code: 'acquisition', message: 'Invalid Node acquisition' },
 	})
