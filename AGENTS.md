@@ -22,12 +22,14 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 - After meaningful changes, update the closest owning AGENTS.md and any affected parent or child indexes.
 - Keep AGENTS.md files concise, current, operational, and focused on stable contracts rather than diary entries.
 - Keep maintained documentation self-contained: include necessary context, rationale and evidence in its owning document, and cite durable sources rather than temporary planning notes or local archives.
+- A material change to an accepted architectural decision or an unresolved consequential choice discovered during implementation blocks affected work and requires the operator's decision. Present the problem, alternatives, recommendation, consequences and proposed record before accepting or implementing that choice. An execution handoff authorizes ordinary in-plan implementation choices and their records within scope; recording a previously approved decision does not reopen it.
 
 ## Work Guidance
 
 ### Domain map
 
 - **Core** is reusable Portfolio-level orchestration, implemented in `libs/core` and documented in `docs/core`.
+- **Schema** is the generic validation-only framework in `libs/schema`; `libs/schema-language` owns separate shared Gorchestra Types and Rules. Both are documented in `docs/schema`.
 - **Nodes** is the reusable package boundary for authored executable Nodes and explicit Source/Package acquisition, bootstrapped in `libs/nodes` and documented in `docs/nodes`; its package README records implementation status.
 - **Consumers** are application layers that consume Core and provide user experience, authentication, authorization, and deployment-specific runtime concerns.
 - No Consumer application or root process entrypoint is currently implemented.
@@ -78,6 +80,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 ## Child DOX Index
 
 - `docs/AGENTS.md` — documentation contracts, context docs, ADR rules, and documentation child index.
+- `docs/schema/AGENTS.md` — generic Schema framework and separate common-language owners; start at [context](docs/schema/CONTEXT.md). Package tests: `pnpm --filter @gorchestra/schema test` and `pnpm --filter @gorchestra/schema-language test`.
 - `docs/RULES.md` — canonical project-wide source-module and testing conventions.
 - `libs/AGENTS.md` — workspace package contracts and package child index.
 - `docs/nodes/AGENTS.md` — accepted Nodes language and architectural decisions at `libs/nodes`; start at [context](docs/nodes/CONTEXT.md) and relevant [ADRs](docs/nodes/adr/).

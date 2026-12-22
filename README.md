@@ -1,6 +1,6 @@
 # Gorchestra
 
-Gorchestra is a goal-oriented delivery orchestration project. This repository contains the reusable Core orchestration package and the reusable Nodes package; no application entrypoint or Consumer app is implemented.
+Gorchestra is a goal-oriented delivery orchestration project. This repository contains reusable Core, Schema, and Nodes packages; no application entrypoint or Consumer app is implemented.
 
 ## Workspace layout
 
@@ -9,7 +9,9 @@ This repo is a private pnpm workspace. The root `package.json` owns shared TypeS
 Current workspace packages:
 
 - `libs/core` (`@gorchestra/core`) — the Portfolio-level implementation package, exported directly from TypeScript source. It provides native storage opening, explicit setup/migration, shared cleanup, attributed Project/Secret/Asset operations, Core-owned Secret protection, derived Secret usages, Memory hierarchy and immutable Revision operations, plus encrypted Portfolio export and atomic import. See [package status](libs/core/README.md) and [domain context](docs/core/CONTEXT.md).
-- `libs/nodes` (`@gorchestra/nodes`) — private ESM package for Package-exported executable Nodes and explicit Source acquisition. The public `Node` authoring contract and `NodeResolver` selection/pinning are implemented; production Source adapters and Engine machinery are excluded. See [package usage](libs/nodes/README.md), [domain context](docs/nodes/CONTEXT.md) and [architectural decisions](docs/nodes/adr/).
+- `libs/schema` (`@gorchestra/schema`) — generic validation-only schema framework with no built-in Gorchestra Type or Rule catalog. See [package usage](libs/schema/README.md) and [Schema context](docs/schema/CONTEXT.md).
+- `libs/schema-language` (`@gorchestra/schema-language`) — shared concrete Gorchestra Types and Rules built on the generic framework. See [package usage](libs/schema-language/README.md) and [Schema context](docs/schema/CONTEXT.md).
+- `libs/nodes` (`@gorchestra/nodes`) — private ESM package for Package-exported executable Nodes and explicit Source acquisition. Four Node value contracts use reusable Schemas; Valleyed remains for protocol validation. Production Source adapters and Engine machinery are excluded. See [package usage](libs/nodes/README.md), [domain context](docs/nodes/CONTEXT.md) and [architectural decisions](docs/nodes/adr/).
 
 ## Core documentation
 

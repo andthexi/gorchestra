@@ -1,3 +1,3 @@
 # Strict protocol envelopes
 
-Protocol objects reject unknown fields before normal field validation can strip them. This prevents silent identity or protocol changes while preserving each authored payload Pipe's own acceptance and transformation rules.
+Protocol objects reject unknown fields before normal field validation can strip them. This prevents silent identity or protocol changes while preserving the retained Valleyed protocol validators; the four Node value contracts use separate validation-only Schemas.

@@ -1,11 +1,13 @@
 export { Node } from './node'
 export type {
-	ContractPipe,
+	ContractSchema,
 	NodeOutcome,
 	Pause,
 	PreparedNodeInput,
 	ExecutionContext,
 	FailureDetails,
+	NodeValidationFailure,
+	ValidationError,
 	ExecutionFailure,
 	ChildRequest,
 	ChildResult,

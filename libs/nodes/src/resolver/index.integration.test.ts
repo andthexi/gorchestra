@@ -1,4 +1,4 @@
-import { v } from 'valleyed'
+import { s } from '@gorchestra/schema-language'
 import { expect, it } from 'vitest'
 
 import { Node, NodeResolver, Source } from '@gorchestra/nodes'
@@ -9,8 +9,8 @@ it('resolves a Package Node, runs and processes it, then reloads its pinned iden
 	let loads = 0
 	let executions = 0
 	const greeting = Node.from({
-		input: v.string().pipe((value) => value.trim()),
-		output: v.string().pipe((value) => value.toUpperCase()),
+		input: s.string(),
+		output: s.string(),
 		run: (context) => {
 			executions += 1
 			return { status: 'success', value: `hello ${context.getInput()}` }
@@ -50,7 +50,7 @@ it('resolves a Package Node, runs and processes it, then reloads its pinned iden
 	expect(loads).toBe(1)
 	expect(executions).toBe(0)
 
-	const prepared = resolved.node.prepare({ getInput: () => '  world  ' })
+	const prepared = resolved.node.prepare({ getInput: () => 'world' })
 	expect(prepared).toEqual({ status: 'success', input: 'world' })
 	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
 
@@ -63,7 +63,7 @@ it('resolves a Package Node, runs and processes it, then reloads its pinned iden
 	expect(executions).toBe(1)
 
 	const processed = resolved.node.process({ getOutput: () => raw })
-	expect(processed).toEqual({ status: 'success', value: 'HELLO WORLD' })
+	expect(processed).toEqual({ status: 'success', value: 'hello world' })
 	expect(resolved.node.process({ getOutput: () => raw })).toEqual(processed)
 	expect(executions).toBe(1)
 
@@ -78,7 +78,7 @@ it('acquires a valid Package without running Nodes and retains its cached Node',
 	let nodeEffects = 0
 	let loadEffects = 0
 	const node = Node.from({
-		output: v.string(),
+		output: s.string(),
 		run: () => {
 			nodeEffects += 1
 			return { status: 'success', value: 'unused' }

@@ -1,4 +1,4 @@
-import { v } from 'valleyed'
+import { s } from '@gorchestra/schema-language'
 import { expect, it, vi } from 'vitest'
 
 import { Node, NodeResolver, Source } from '@gorchestra/nodes'
@@ -36,8 +36,8 @@ function sourceWith(resolve: Source['resolve'], load: Source['load']): Source {
 }
 
 it('shares overlapping exact loads across exports and keeps own-key and cached-node behavior', async () => {
-	const first = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'first' }) })
-	const second = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'second' }) })
+	const first = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'first' }) })
+	const second = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'second' }) })
 	const exports = { first, second }
 	const gate = deferred<SourceLoadResult>()
 	let releaseSource: Promise<SourceLoadResult> | undefined
@@ -87,9 +87,9 @@ it('shares overlapping exact loads across exports and keeps own-key and cached-n
 })
 
 it('keeps source, package, and version identities isolated during overlap', async () => {
-	const catalogNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'catalog' }) })
-	const mirrorNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'mirror' }) })
-	const otherPackageNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'other' }) })
+	const catalogNode = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'catalog' }) })
+	const mirrorNode = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'mirror' }) })
+	const otherPackageNode = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'other' }) })
 	const [catalogGate, mirrorGate, packageGate] = [
 		deferred<SourceLoadResult>(),
 		deferred<SourceLoadResult>(),
@@ -141,8 +141,8 @@ it('keeps source, package, and version identities isolated during overlap', asyn
 })
 
 it('resolves changing versions on every call and exact-loads the earlier pinned version', async () => {
-	const expectedNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'expected' }) })
-	const wrongNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'wrong' }) })
+	const expectedNode = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'expected' }) })
+	const wrongNode = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'wrong' }) })
 	const versions = ['v1', 'v2']
 	let versionIndex = 0
 	const loads: string[] = []
@@ -180,7 +180,7 @@ it('resolves changing versions on every call and exact-loads the earlier pinned 
 it('uses the selected Source class receiver', async () => {
 	class CatalogSource extends Source {
 		private readonly version = 'v1'
-		private readonly node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'catalog' }) })
+		private readonly node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'catalog' }) })
 		resolve(): SourceResolveResult {
 			return { status: 'success', version: this.version }
 		}
@@ -204,7 +204,7 @@ it('uses the selected Source class receiver', async () => {
 })
 
 it('accepts synchronous and asynchronous Source implementations', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'entry' }) })
+	const node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'entry' }) })
 	class MixedSource extends Source {
 		resolve() {
 			return Promise.resolve({ status: 'success' as const, version: 'v1' })
@@ -224,7 +224,7 @@ it('accepts synchronous and asynchronous Source implementations', async () => {
 })
 
 it('projects actual scalar Pipe messages and paths without exposing rejected values', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'unused' }) })
+	const node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'unused' }) })
 	const resolver = new NodeResolver({
 		sources: {
 			catalog: sourceWith(
@@ -256,7 +256,7 @@ it('projects actual scalar Pipe messages and paths without exposing rejected val
 })
 
 it('releases rejected loads for retry and reads back successful retry through resolve and load', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'retried' }) })
+	const node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'retried' }) })
 	const rejected = deferred<SourceLoadResult>()
 	const retry = deferred<SourceLoadResult>()
 	let call = 0
@@ -283,7 +283,7 @@ it('releases rejected loads for retry and reads back successful retry through re
 })
 
 it('releases not-found loads so a later exact acquisition can retry successfully', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'found' }) })
+	const node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'found' }) })
 	const missing = deferred<SourceLoadResult>()
 	const retry = deferred<SourceLoadResult>()
 	let call = 0
@@ -310,8 +310,8 @@ it('releases not-found loads so a later exact acquisition can retry successfully
 })
 
 it('keeps same-source Package loads isolated by selected version during overlap', async () => {
-	const v1Node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'v1' }) })
-	const v2Node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'v2' }) })
+	const v1Node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'v1' }) })
+	const v2Node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'v2' }) })
 	const v1Gate = deferred<SourceLoadResult>()
 	const v2Gate = deferred<SourceLoadResult>()
 	const load = vi.fn((_packageId: string, version: string) => (version === 'v1' ? v1Gate.promise : v2Gate.promise))
@@ -347,7 +347,7 @@ it('keeps same-source Package loads isolated by selected version during overlap'
 it('uses a stable reference while Source selection awaits', async () => {
 	const selection = deferred<SourceResolveResult>()
 	const packageResult = deferred<SourceLoadResult>()
-	const selectedNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'selected' }) })
+	const selectedNode = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'selected' }) })
 	const selectionCalls: [string, string | undefined][] = []
 	const loadCalls: [string, string][] = []
 	const originalSource = sourceWith(
@@ -378,7 +378,7 @@ it('uses a stable reference while Source selection awaits', async () => {
 })
 
 it('forwards default and exact selectors unchanged to Source selection', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'entry' }) })
+	const node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'entry' }) })
 	const selections: [string, string | undefined][] = []
 	const resolver = new NodeResolver({
 		sources: {
@@ -409,7 +409,7 @@ it('forwards default and exact selectors unchanged to Source selection', async (
 })
 
 it('projects missing acquisition targets and safe Source failures', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'unused' }) })
+	const node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'unused' }) })
 	const resolver = new NodeResolver({
 		sources: {
 			catalog: sourceWith(
@@ -581,7 +581,7 @@ it('contains unexpected Source exceptions without exposing thrown details', asyn
 })
 
 it('projects malformed Source and Package protocol results to safe acquisition failures', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'unused' }) })
+	const node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'unused' }) })
 	const resolver = new NodeResolver({
 		sources: {
 			malformedSelection: sourceWith(
@@ -606,7 +606,7 @@ it('projects malformed Source and Package protocol results to safe acquisition f
 })
 
 it('does not cache Source or protocol failures and retries later successful results', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'entry' }) })
+	const node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'entry' }) })
 	let selectionAttempts = 0
 	let loadAttempts = 0
 	const resolver = new NodeResolver({
@@ -647,7 +647,7 @@ it('does not cache Source or protocol failures and retries later successful resu
 it('rejects mismatched or partly invalid Packages without invoking Node phases', async () => {
 	let phaseCalls = 0
 	const node = Node.from({
-		output: v.string(),
+		output: s.string(),
 		run: () => {
 			phaseCalls += 1
 			return { status: 'success', value: 'unused' }
@@ -701,7 +701,7 @@ it('rejects mismatched or partly invalid Packages without invoking Node phases',
 })
 
 it('keeps a valid Package cached after a selected export is missing', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'entry' }) })
+	const node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'entry' }) })
 	const load = vi.fn((_packageId: string, version: string) => ({
 		status: 'success' as const,
 		package: { version, nodes: { entry: node } },
@@ -725,7 +725,7 @@ it('keeps a valid Package cached after a selected export is missing', async () =
 })
 
 it('rejects extra fields at shared Source and Package protocol envelopes', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'unused' }) })
+	const node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'unused' }) })
 	const invalidSelectionResolver = new NodeResolver({
 		sources: {
 			catalog: sourceWith(
@@ -791,7 +791,7 @@ it('rejects extra fields at shared Source and Package protocol envelopes', async
 	}
 	expect(Object.keys(invalidPinnedReference.error.messages[0] ?? {}).sort()).toEqual(['message', 'path'])
 
-	const inheritedOnlyNode = Node.from({ output: v.undefined(), run: () => ({ status: 'success', value: undefined }) })
+	const inheritedOnlyNode = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'unused' }) })
 	const inheritedResolver = new NodeResolver({
 		sources: {
 			catalog: sourceWith(

@@ -1,15 +1,15 @@
-import { v, PipeError, type Pipe } from 'valleyed'
+import { v, PipeError } from 'valleyed'
 
-import type { Node as NodeType } from '../node'
+import type { ContractSchema, Node as NodeType } from '../node'
 import { Node } from '../node/index.js'
 import { strictObjectPipe, nonblankStringPipe, nodeReferencePipe, pinnedNodeReferencePipe } from '../protocol'
 import type { NodeReference, PinnedNodeReference } from '../protocol'
 
 export type EstablishedNode = NodeType<
-	Pipe<unknown, unknown> | undefined,
-	Pipe<unknown, unknown>,
-	Pipe<unknown, unknown> | undefined,
-	Pipe<unknown, unknown> | undefined
+	ContractSchema | undefined,
+	ContractSchema,
+	ContractSchema | undefined,
+	ContractSchema | undefined
 >
 export type SourceLoadResult =
 	{ status: 'success'; package: Package } | { status: 'not-found' } | { status: 'failure'; error: string }

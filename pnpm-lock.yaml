@@ -230,9 +230,27 @@ importers:
 
   libs/nodes:
     dependencies:
+      '@gorchestra/schema':
+        specifier: workspace:*
+        version: link:../schema
+      '@gorchestra/schema-language':
+        specifier: workspace:*
+        version: link:../schema-language
       valleyed:
         specifier: 4.5.25
         version: 4.5.25
+
+  libs/schema:
+    dependencies:
+      valleyed:
+        specifier: 4.5.25
+        version: 4.5.25
+
+  libs/schema-language:
+    dependencies:
+      '@gorchestra/schema':
+        specifier: workspace:*
+        version: link:../schema
 
 packages:
 

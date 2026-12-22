@@ -15,5 +15,10 @@
 		"noUnusedParameters": false
 	},
 	"files": [],
-	"references": [{ "path": "./libs/core" }, { "path": "./libs/nodes" }]
+	"references": [
+		{ "path": "./libs/core" },
+		{ "path": "./libs/nodes" },
+		{ "path": "./libs/schema" },
+		{ "path": "./libs/schema-language" }
+	]
 }

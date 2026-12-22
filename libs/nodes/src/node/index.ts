@@ -1,4 +1,5 @@
-import { PipeError, v, type Pipe, type PipeCompiledFn, type PipeInput, type PipeOutput } from 'valleyed'
+import type { Infer, Schema } from '@gorchestra/schema'
+import { v } from 'valleyed'
 
 import {
 	childRequestsPipe,
@@ -10,18 +11,21 @@ import {
 
 export type { ChildRequest } from '../protocol'
 
-export type ContractPipe = Pipe<unknown, unknown>
-type EmptyPipe = Pipe<never, never>
-type ValidatedPipe<PipeType extends ContractPipe> =
-	JSONCompatible<PipeInput<PipeType>> extends true
-		? JSONCompatible<PipeOutput<PipeType>> extends true
-			? PipeType
-			: never
-		: never
+export type ContractSchema = Schema<unknown, unknown>
+type ValidatedSchema<SchemaType extends ContractSchema> =
+	JSONCompatible<Infer<SchemaType>> extends true ? SchemaType : never
 
-export type FailureDetails =
-	| { code: 'validation'; boundary: 'input' | 'output' | 'error' | 'continuation'; message: 'Node validation failed' }
-	| { code: 'execution'; message: string }
+type SchemaGate<Key extends string, SchemaType extends ContractSchema | undefined> = SchemaType extends ContractSchema
+	? { [Field in Key]: ValidatedSchema<SchemaType> }
+	: { [Field in Key]?: never }
+
+export type ValidationError = { path: (string | number)[]; messages: string[] }
+export type NodeValidationFailure = {
+	code: 'validation'
+	boundary: 'input' | 'output' | 'error' | 'continuation'
+	errors: ValidationError[]
+}
+export type FailureDetails = NodeValidationFailure | { code: 'execution'; message: string }
 
 export type Success<Value> = { status: 'success'; value: Value }
 export type DomainError<Value> = { status: 'error'; error: Value }
@@ -39,49 +43,40 @@ export type ChildResult =
 	| { status: 'pending' }
 
 export type NodeOutcome<
-	OutputPipe extends ContractPipe,
-	ErrorPipe extends ContractPipe | undefined,
-	ContinuationPipe extends ContractPipe | undefined,
+	Output extends ContractSchema,
+	Error extends ContractSchema | undefined,
+	Continuation extends ContractSchema | undefined,
 > =
-	| Success<PipeInput<OutputPipe>>
-	| (ErrorPipe extends ContractPipe ? DomainError<PipeInput<ErrorPipe>> : never)
+	| Success<Infer<Output>>
+	| (Error extends ContractSchema ? DomainError<Infer<Error>> : never)
 	| ExecutionFailure
-	| (ContinuationPipe extends ContractPipe ? Pause<PipeInput<ContinuationPipe>> : never)
+	| (Continuation extends ContractSchema ? Pause<Infer<Continuation>> : never)
 export type RawNodeOutcome<
-	OutputPipe extends ContractPipe,
-	ErrorPipe extends ContractPipe | undefined,
-	ContinuationPipe extends ContractPipe | undefined,
-> = NodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>
+	Output extends ContractSchema,
+	Error extends ContractSchema | undefined,
+	Continuation extends ContractSchema | undefined,
+> = NodeOutcome<Output, Error, Continuation>
 export type ProcessedNodeOutcome<
-	OutputPipe extends ContractPipe,
-	ErrorPipe extends ContractPipe | undefined,
-	ContinuationPipe extends ContractPipe | undefined,
-> =
-	| Success<PipeOutput<OutputPipe>>
-	| (ErrorPipe extends ContractPipe ? DomainError<PipeOutput<ErrorPipe>> : never)
-	| ExecutionFailure
-	| (ContinuationPipe extends ContractPipe ? Pause<PipeOutput<ContinuationPipe>> : never)
-type ContractGate<Key extends string, PipeType extends ContractPipe | undefined> = PipeType extends ContractPipe
-	? { [Field in Key]: ValidatedPipe<PipeType> }
-	: { [Field in Key]?: never }
-export type PreparedNodeInput<InputPipe extends ContractPipe | undefined> = InputPipe extends ContractPipe
-	? { status: 'success'; input: PipeOutput<InputPipe> } | { status: 'failure'; error: FailureDetails }
+	Output extends ContractSchema,
+	Error extends ContractSchema | undefined,
+	Continuation extends ContractSchema | undefined,
+> = NodeOutcome<Output, Error, Continuation>
+export type PreparedNodeInput<Input extends ContractSchema | undefined> = Input extends ContractSchema
+	? { status: 'success'; input: Infer<Input> } | { status: 'failure'; error: FailureDetails }
 	: { status: 'success' }
 type Definition<
-	OutputPipe extends ContractPipe | EmptyPipe,
-	InputPipe extends ContractPipe | undefined,
-	ErrorPipe extends ContractPipe | undefined,
-	ContinuationPipe extends ContractPipe | undefined,
+	Output extends ContractSchema,
+	Input extends ContractSchema | undefined,
+	Error extends ContractSchema | undefined,
+	Continuation extends ContractSchema | undefined,
 > = {
-	output: ValidatedPipe<OutputPipe>
-	run(
-		context: ExecutionContext<InputPipe extends ContractPipe ? PipeOutput<InputPipe> : undefined, ContinuationPipe>,
-	):
-		| RawNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>
-		| Promise<RawNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>>
-} & ContractGate<'input', InputPipe> &
-	ContractGate<'error', ErrorPipe> &
-	ContractGate<'continuation', ContinuationPipe>
+	output: ValidatedSchema<Output>
+	run: (
+		context: ExecutionContext<Input extends ContractSchema ? Infer<Input> : undefined, Continuation>,
+	) => RawNodeOutcome<Output, Error, Continuation> | Promise<RawNodeOutcome<Output, Error, Continuation>>
+} & SchemaGate<'input', Input> &
+	SchemaGate<'error', Error> &
+	SchemaGate<'continuation', Continuation>
 
 export interface PreparationContext {
 	getInput(): unknown
@@ -91,10 +86,10 @@ export interface ProcessingContext {
 	getOutput(): unknown
 }
 
-export interface ExecutionContext<Input, ContinuationPipe extends ContractPipe | undefined = undefined> {
+export interface ExecutionContext<Input, Continuation extends ContractSchema | undefined = undefined> {
 	getInput(): Input
-	getTurn(): ContinuationPipe extends ContractPipe
-		? { type: 'start' } | { type: 'resume'; continuation: PipeOutput<ContinuationPipe> }
+	getTurn(): Continuation extends ContractSchema
+		? { type: 'start' } | { type: 'resume'; continuation: Infer<Continuation> }
 		: { type: 'start' }
 	getChildResult(id: string): Promise<ChildResult>
 }
@@ -102,111 +97,72 @@ export interface ExecutionContext<Input, ContinuationPipe extends ContractPipe |
 const nodeConstructionToken = Symbol('Node construction')
 
 export class Node<
-	InputPipe extends ContractPipe | undefined,
-	OutputPipe extends ContractPipe,
-	ErrorPipe extends ContractPipe | undefined = undefined,
-	ContinuationPipe extends ContractPipe | undefined = undefined,
+	Input extends ContractSchema | undefined,
+	Output extends ContractSchema,
+	Error extends ContractSchema | undefined = undefined,
+	Continuation extends ContractSchema | undefined = undefined,
 > {
-	private readonly compiledOutput: PipeCompiledFn<OutputPipe>
-	private readonly compiledError: PipeCompiledFn<ErrorPipe & ContractPipe> | undefined
-	private readonly compiledContinuation: PipeCompiledFn<ContinuationPipe & ContractPipe> | undefined
-	private readonly compiledInput: PipeCompiledFn<InputPipe & ContractPipe> | undefined
-	private readonly runDefinition: Definition<OutputPipe, InputPipe, ErrorPipe, ContinuationPipe>['run']
+	private readonly outputSchema: Output
+	private readonly errorSchema: Error | undefined
+	private readonly continuationSchema: Continuation | undefined
+	private readonly inputSchema: Input | undefined
+	private readonly runDefinition: (
+		context: ExecutionContext<Input extends ContractSchema ? Infer<Input> : undefined, Continuation>,
+	) => RawNodeOutcome<Output, Error, Continuation> | Promise<RawNodeOutcome<Output, Error, Continuation>>
 
 	private constructor(
 		token: typeof nodeConstructionToken,
-		definition: Definition<OutputPipe, InputPipe, ErrorPipe, ContinuationPipe>,
+		definition: Definition<Output, Input, Error, Continuation>,
 	) {
 		if (token !== nodeConstructionToken) throw new TypeError('Invalid Node construction')
-		const constructorDefinition = definition as unknown as {
-			output: OutputPipe
-			error?: ErrorPipe
-			continuation?: ContinuationPipe
-			input?: InputPipe
-			run: Definition<OutputPipe, InputPipe, ErrorPipe, ContinuationPipe>['run']
-		}
-		this.runDefinition = constructorDefinition.run
-		this.compiledOutput = v.compile(constructorDefinition.output)
-		this.compiledError =
-			constructorDefinition.error === undefined ? undefined : v.compile(constructorDefinition.error)
-		this.compiledContinuation =
-			constructorDefinition.continuation === undefined ? undefined : v.compile(constructorDefinition.continuation)
-		this.compiledInput =
-			constructorDefinition.input === undefined ? undefined : v.compile(constructorDefinition.input)
+		this.runDefinition = definition.run
+		this.outputSchema = definition.output
+		this.errorSchema = definition.error
+		this.continuationSchema = definition.continuation
+		this.inputSchema = definition.input
 	}
 
 	static from<
-		OutputPipe extends Pipe<unknown, unknown> | Pipe<never, never>,
-		InputPipe extends Pipe<unknown, unknown> | undefined = undefined,
-		ErrorPipe extends Pipe<unknown, unknown> | undefined = undefined,
-		ContinuationPipe extends Pipe<unknown, unknown> | undefined = undefined,
+		Output extends ContractSchema,
+		Input extends ContractSchema | undefined = undefined,
+		Error extends ContractSchema | undefined = undefined,
+		Continuation extends ContractSchema | undefined = undefined,
 	>(
 		definition: {
-			output: JSONCompatible<PipeInput<OutputPipe>> extends true
-				? JSONCompatible<PipeOutput<OutputPipe>> extends true
-					? OutputPipe
-					: never
-				: never
-			run(
-				context: ExecutionContext<
-					InputPipe extends Pipe<unknown, unknown> ? PipeOutput<InputPipe> : undefined,
-					ContinuationPipe
-				>,
-			):
-				| RawNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>
-				| Promise<RawNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>>
-		} & (InputPipe extends Pipe<unknown, unknown>
-			? {
-					input: JSONCompatible<PipeInput<InputPipe>> extends true
-						? JSONCompatible<PipeOutput<InputPipe>> extends true
-							? InputPipe
-							: never
-						: never
-				}
+			output: JSONCompatible<Infer<Output>> extends true ? Output : never
+			run: (
+				context: ExecutionContext<Input extends ContractSchema ? Infer<Input> : undefined, Continuation>,
+			) => RawNodeOutcome<Output, Error, Continuation> | Promise<RawNodeOutcome<Output, Error, Continuation>>
+		} & (Input extends ContractSchema
+			? { input: JSONCompatible<Infer<Input>> extends true ? Input : never }
 			: { input?: never }) &
-			(ErrorPipe extends Pipe<unknown, unknown>
-				? {
-						error: JSONCompatible<PipeInput<ErrorPipe>> extends true
-							? JSONCompatible<PipeOutput<ErrorPipe>> extends true
-								? ErrorPipe
-								: never
-							: never
-					}
+			(Error extends ContractSchema
+				? { error: JSONCompatible<Infer<Error>> extends true ? Error : never }
 				: { error?: never }) &
-			(ContinuationPipe extends Pipe<unknown, unknown>
-				? {
-						continuation: JSONCompatible<PipeInput<ContinuationPipe>> extends true
-							? JSONCompatible<PipeOutput<ContinuationPipe>> extends true
-								? ContinuationPipe
-								: never
-							: never
-					}
+			(Continuation extends ContractSchema
+				? { continuation: JSONCompatible<Infer<Continuation>> extends true ? Continuation : never }
 				: { continuation?: never }),
-	): Node<InputPipe, OutputPipe, ErrorPipe, ContinuationPipe> {
-		return new Node<InputPipe, OutputPipe, ErrorPipe, ContinuationPipe>(nodeConstructionToken, definition)
+	): Node<Input, Output, Error, Continuation> {
+		return new Node<Input, Output, Error, Continuation>(nodeConstructionToken, definition)
 	}
 
-	prepare = (context: PreparationContext): PreparedNodeInput<InputPipe> => {
-		if (!this.compiledInput) return { status: 'success' } as PreparedNodeInput<InputPipe>
+	prepare = (context: PreparationContext): PreparedNodeInput<Input> => {
+		if (!this.inputSchema) return { status: 'success' } as PreparedNodeInput<Input>
 		try {
-			const parsed = this.compiledInput(context.getInput())
-			if (parsed instanceof PipeError)
-				return {
-					status: 'failure',
-					error: { code: 'validation', boundary: 'input', message: 'Node validation failed' },
-				} as PreparedNodeInput<InputPipe>
-			return { status: 'success', input: parsed } as PreparedNodeInput<InputPipe>
+			const parsed = this.inputSchema.validate(context.getInput())
+			if (!parsed.valid) return validationFailure('input', parsed.errors) as PreparedNodeInput<Input>
+			return { status: 'success', input: parsed.value } as PreparedNodeInput<Input>
 		} catch {
 			return {
 				status: 'failure',
 				error: { code: 'execution', message: 'Node preparation failed' },
-			} as PreparedNodeInput<InputPipe>
+			} as PreparedNodeInput<Input>
 		}
 	}
 
 	run = async (
-		context: ExecutionContext<InputPipe extends ContractPipe ? PipeOutput<InputPipe> : undefined, ContinuationPipe>,
-	): Promise<RawNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>> => {
+		context: ExecutionContext<Input extends ContractSchema ? Infer<Input> : undefined, Continuation>,
+	): Promise<RawNodeOutcome<Output, Error, Continuation>> => {
 		try {
 			const runDefinition = this.runDefinition
 			const authored = await runDefinition(context)
@@ -225,14 +181,9 @@ export class Node<
 		}
 	}
 
-	process = (context: ProcessingContext): ProcessedNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe> => {
+	process = (context: ProcessingContext): ProcessedNodeOutcome<Output, Error, Continuation> => {
 		try {
-			return processOutcome(
-				context.getOutput(),
-				this.compiledOutput,
-				this.compiledError,
-				this.compiledContinuation,
-			)
+			return processOutcome(context.getOutput(), this.outputSchema, this.errorSchema, this.continuationSchema)
 		} catch {
 			return { status: 'failure', error: { code: 'execution', message: 'Node processing failed' } }
 		}
@@ -255,7 +206,12 @@ const pauseOutcomePipe = strictObjectPipe({
 const validationFailureDetailsPipe = strictObjectPipe({
 	code: v.eq('validation'),
 	boundary: v.in(['input', 'output', 'error', 'continuation']),
-	message: v.eq('Node validation failed'),
+	errors: v.array(
+		strictObjectPipe({
+			path: v.array(v.or([v.string(), v.number()])),
+			messages: v.array(v.string()),
+		}),
+	),
 })
 const executionFailureDetailsPipe = strictObjectPipe({ code: v.eq('execution'), message: v.string() })
 
@@ -263,38 +219,36 @@ function unsupportedOutcome(): ExecutionFailure {
 	return { status: 'failure', error: { code: 'execution', message: 'Node returned an unsupported outcome' } }
 }
 
-function validationFailure(boundary: 'input' | 'output' | 'error' | 'continuation'): ExecutionFailure {
-	return { status: 'failure', error: { code: 'validation', boundary, message: 'Node validation failed' } }
+function validationFailure(boundary: NodeValidationFailure['boundary'], errors: ValidationError[]): ExecutionFailure {
+	return { status: 'failure', error: { code: 'validation', boundary, errors } }
 }
 
 function processOutcome<
-	OutputPipe extends ContractPipe,
-	ErrorPipe extends ContractPipe | undefined,
-	ContinuationPipe extends ContractPipe | undefined,
+	Output extends ContractSchema,
+	Error extends ContractSchema | undefined,
+	Continuation extends ContractSchema | undefined,
 >(
 	raw: unknown,
-	compiledOutput: PipeCompiledFn<OutputPipe>,
-	compiledError: PipeCompiledFn<ErrorPipe & ContractPipe> | undefined,
-	compiledContinuation: PipeCompiledFn<ContinuationPipe & ContractPipe> | undefined,
-): ProcessedNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe> {
+	outputSchema: Output,
+	errorSchema: Error | undefined,
+	continuationSchema: Continuation | undefined,
+): ProcessedNodeOutcome<Output, Error, Continuation> {
 	if (typeof raw !== 'object' || raw === null || !('status' in raw)) return unsupportedOutcome()
 	const outcome = raw as Record<string, unknown>
 	switch (outcome.status) {
 		case 'success': {
 			if (!v.validate(successOutcomePipe, raw).valid || !('value' in outcome)) return unsupportedOutcome()
-			const parsed = compiledOutput(outcome.value)
-			return parsed instanceof PipeError ? validationFailure('output') : { status: 'success', value: parsed }
+			const result = outputSchema.validate(outcome.value)
+			return result.valid
+				? { status: 'success', value: result.value as Infer<Output> }
+				: validationFailure('output', result.errors)
 		}
 		case 'error':
-			return processDomainError(raw, outcome, compiledError) as ProcessedNodeOutcome<
-				OutputPipe,
-				ErrorPipe,
-				ContinuationPipe
-			>
+			return processDomainError(raw, outcome, errorSchema) as ProcessedNodeOutcome<Output, Error, Continuation>
 		case 'failure':
 			return processFailure(raw, outcome)
 		case 'pause':
-			return processPause(raw, outcome, compiledContinuation)
+			return processPause(raw, outcome, continuationSchema)
 
 		default:
 			return unsupportedOutcome()
@@ -302,18 +256,18 @@ function processOutcome<
 }
 
 function processPause<
-	OutputPipe extends ContractPipe,
-	ErrorPipe extends ContractPipe | undefined,
-	ContinuationPipe extends ContractPipe | undefined,
+	Output extends ContractSchema,
+	Error extends ContractSchema | undefined,
+	Continuation extends ContractSchema | undefined,
 >(
 	raw: object,
 	outcome: Record<string, unknown>,
-	compiledContinuation: PipeCompiledFn<ContinuationPipe & ContractPipe> | undefined,
-): ProcessedNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe> {
-	if (!compiledContinuation || !v.validate(pauseOutcomePipe, raw).valid) return unsupportedOutcome()
+	continuationSchema: Continuation | undefined,
+): ProcessedNodeOutcome<Output, Error, Continuation> {
+	if (!continuationSchema || !v.validate(pauseOutcomePipe, raw).valid) return unsupportedOutcome()
 	if (!('continuation' in outcome) || !('pause' in outcome)) return unsupportedOutcome()
-	const parsed = compiledContinuation(outcome.continuation)
-	if (parsed instanceof PipeError) return validationFailure('continuation')
+	const result = continuationSchema.validate(outcome.continuation)
+	if (!result.valid) return validationFailure('continuation', result.errors)
 	if (typeof outcome.pause !== 'object' || outcome.pause === null) return unsupportedOutcome()
 	const validatedPause = v.validate(pauseVariantPipe, outcome.pause)
 	if (!validatedPause.valid) return unsupportedOutcome()
@@ -321,33 +275,33 @@ function processPause<
 		case 'wait':
 			return {
 				status: 'pause',
-				continuation: parsed,
+				continuation: result.value as Infer<NonNullable<Continuation>>,
 				pause: { type: 'wait', duration: validatedPause.value.duration },
-			} as ProcessedNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>
+			} as ProcessedNodeOutcome<Output, Error, Continuation>
 		case 'call': {
 			const children = v.validate(childRequestsPipe, validatedPause.value.children)
 			if (!children.valid) return unsupportedOutcome()
 			return {
 				status: 'pause',
-				continuation: parsed,
+				continuation: result.value as Infer<NonNullable<Continuation>>,
 				pause: { type: 'call', children: children.value },
-			} as ProcessedNodeOutcome<OutputPipe, ErrorPipe, ContinuationPipe>
+			} as ProcessedNodeOutcome<Output, Error, Continuation>
 		}
 		default:
 			return unsupportedOutcome()
 	}
 }
 
-function processDomainError<ErrorPipe extends ContractPipe | undefined>(
+function processDomainError<Error extends ContractSchema | undefined>(
 	raw: object,
 	outcome: Record<string, unknown>,
-	compiledError: PipeCompiledFn<ErrorPipe & ContractPipe> | undefined,
-): DomainError<PipeOutput<ErrorPipe & ContractPipe>> | ExecutionFailure {
-	if (!compiledError || !v.validate(domainErrorOutcomePipe, raw).valid || !('error' in outcome))
+	errorSchema: Error | undefined,
+): DomainError<Error extends ContractSchema ? Infer<Error> : never> | ExecutionFailure {
+	if (!errorSchema || !v.validate(domainErrorOutcomePipe, raw).valid || !('error' in outcome))
 		return unsupportedOutcome()
-	const parsed = compiledError(outcome.error)
-	if (parsed instanceof PipeError) return validationFailure('error')
-	return { status: 'error', error: parsed }
+	const result = errorSchema.validate(outcome.error)
+	if (!result.valid) return validationFailure('error', result.errors)
+	return { status: 'error', error: result.value as Error extends ContractSchema ? Infer<Error> : never }
 }
 
 function processFailure(raw: object, outcome: Record<string, unknown>): ExecutionFailure {

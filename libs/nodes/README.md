@@ -4,42 +4,36 @@ Private ESM package for reusable, Package-exported Nodes and explicit Source acq
 
 ## Status
 
-The package exports `Node.from` (a factory for Node instances with a private constructor), the abstract `Source` base class, and `NodeResolver`. Source authors extend `Source` and implement `resolve` and `load`; the resolver loads Packages by exact version and returns pinned provenance for selected Nodes. Node authors supply typed definitions with actual Valleyed Pipes; `Node.from` compiles them directly, allowing native compile errors to propagate. The SDK validates runtime values at declared execution boundaries.
+The package exports `Node.from` (a factory for Node instances with a private constructor), the abstract `Source` base class, and `NodeResolver`. Source authors extend `Source` and implement `resolve` and `load`; the resolver loads Packages by exact version and returns pinned provenance for selected Nodes. Node input, output, domain error, and continuation values use reusable Schemas from `@gorchestra/schema`, commonly composed with `@gorchestra/schema-language`. These Schemas validate without transforming values; the raw and processed payload types match, and validation failures retain grouped path/message details. Valleyed remains for protocol, child-request, and outcome-envelope validation; production Source adapters and Engine machinery are excluded.
 
 The [domain context](../../docs/nodes/CONTEXT.md) and [ADRs](../../docs/nodes/adr/) record the accepted language and decisions. AST, Bindings, composite implementations, discovery metadata, production Source adapters and Engine machinery are not provided by this package.
 
 ## Usage
 
-Create a Node from actual Valleyed Pipes. `Node.from` accepts only `success`, `error`, `failure`, and the unified `pause` outcome when a continuation Pipe is declared. A pause carries its continuation once and nests either a positive finite wait duration or a nonempty keyed child-request batch under `pause.type`. `run` preserves the authored raw outcome; `process` validates it and applies the continuation Pipe transformation.
+Create a Node from Schemas. `Node.from` accepts only `success`, `error`, `failure`, and the unified `pause` outcome when a continuation Schema is declared. A pause carries its continuation once and nests either a positive finite wait duration or a nonempty keyed child-request batch under `pause.type`. `run` preserves the authored raw outcome; `process` validates declared payloads without transforming them.
 
 ```ts
 import { Node, NodeResolver, Source } from '@gorchestra/nodes'
-import type { ExecutionContext, RawNodeOutcome } from '@gorchestra/nodes'
-import { v } from 'valleyed'
+import { s } from '@gorchestra/schema-language'
+import type { ExecutionContext } from '@gorchestra/nodes'
 
 const addPrefix = Node.from({
-	input: v.string(),
-	output: v.string().pipe((value) => value.toUpperCase()),
+	input: s.string(),
+	output: s.string(),
 	run: ({ getInput }) => ({ status: 'success', value: `hello ${getInput()}` }),
 })
 
-const continuation = v.string().pipe(Number)
+const continuation = s.string()
 const yielding = Node.from({
-	output: v.undefined(),
+	output: s.object({ value: s.string() }),
 	continuation,
-	run: (context: ExecutionContext<undefined, typeof continuation>) =>
-		context.getTurn().type === 'start'
-			? { status: 'pause', continuation: '5', pause: { type: 'wait', duration: 1 } }
-			: { status: 'success', value: undefined },
+	run: (context: ExecutionContext<undefined, typeof continuation>) => {
+		const turn = context.getTurn()
+		return turn.type === 'start'
+			? { status: 'pause', continuation: 'resume', pause: { type: 'wait', duration: 1 } }
+			: { status: 'success', value: { value: turn.continuation } }
+	},
 })
-
-const rawYield: RawNodeOutcome<ReturnType<typeof v.undefined>, undefined, typeof continuation> = {
-	status: 'pause',
-	continuation: '5',
-	pause: { type: 'wait', duration: 1 },
-}
-
-void rawYield
 
 class LocalSource extends Source {
 	resolve() {
@@ -71,7 +65,7 @@ const result = selected.node.process({ getOutput: () => raw })
 ## Workspace conventions
 
 - The package root is the sole public import surface; expose only implemented behavior and types used by public consumers or other modules.
-- Valleyed is declared as `latest`; shared workspace overrides own the resolved version. No Ajv dependency or schema-export prerequisite belongs to the Nodes design.
+- Valleyed and the Schema packages are declared through workspace dependencies; shared workspace overrides own resolved external versions. Valleyed remains for protocol and envelope validation. No Ajv dependency or schema-export prerequisite belongs to the Nodes design.
 - TypeScript includes source, module tests and the authored `vitest.config.ts` in one project. Project-reference checking uses `noEmit`; TypeScript's JavaScript declaration outputs under `libs/nodes/` are generated artifacts and must not be retained as package source.
 - Multi-file functionality modules keep their implementation and behavior-focused tests together: `src/node/`, `src/resolver/` (including resolver integration tests), and `src/protocol/`. `src/index.ts` remains the public package facade.
 - Vitest runs module runtime tests, disables dotenv loading and follows the Core package's pool convention. Follow [project rules](../../docs/RULES.md) for authored type checking and runtime test policy; do not add dummy tests, skipped acceptance checks or `passWithNoTests` to hide a test gap.
