@@ -1,4 +1,5 @@
 import { v } from 'valleyed'
+import type { Pipe } from 'valleyed'
 
 import type { Arguments } from '../argument/index.js'
 import {
@@ -12,6 +13,8 @@ import {
 	isRecord,
 	validMetadataFields,
 } from '../argument/shared.js'
+import { Codec } from '../codec/index.js'
+import type { LanguageEncoding } from '../codec/index.js'
 import type { Compiler } from '../rule/index.js'
 import { runtimeRule } from '../rule/shared.js'
 import type { Schema } from '../schema/index.js'
@@ -22,11 +25,30 @@ import type { ArgumentDescription, Metadata, RuleDescription } from '../shared.j
 import { Type } from '../type/index.js'
 import { runtimeTypeArguments, runtimeTypeRules, takeCompiledArguments } from '../type/shared.js'
 
+const languageEncodingPipe = v.object({ codec: v.string(), value: v.string() })
 const ruleDescriptionPipe = v.object({ type: v.string(), arguments: v.optional(v.array(v.any<unknown>())) })
+const portableValuePipe: Pipe<unknown, unknown> = v.lazy(() =>
+	v.or([
+		v.undefined(),
+		v.null(),
+		v.boolean(),
+		v.number(),
+		v.string(),
+		v.array(portableValuePipe),
+		v.record(v.string(), portableValuePipe),
+		v.object({
+			type: v.string(),
+			arguments: v.optional(v.array(portableValuePipe)),
+			rules: v.optional(v.array(ruleDescriptionPipe)),
+			label: v.optional(v.string()),
+			description: v.optional(v.string()),
+		}),
+	]),
+)
 const schemaDescriptionPipe = v.fromJson(
 	v.object({
 		type: v.string(),
-		arguments: v.optional(v.array(v.any<unknown>())),
+		arguments: v.optional(v.array(portableValuePipe)),
 		rules: v.optional(v.array(ruleDescriptionPipe)),
 		label: v.optional(v.string()),
 		description: v.optional(v.string()),
@@ -53,10 +75,8 @@ function validateArgumentValueForRestore(
 			return
 		case 'record':
 			check(value, isRecord, 'Argument must be a record')
-			for (const item of Object.values(value as Record<string, unknown>)) {
-				if (descriptor.argument.type === 'optional' && item === undefined) continue
+			for (const item of Object.values(value as Record<string, unknown>))
 				validateArgumentValueForRestore(item, descriptor.argument, visitSchema)
-			}
 			return
 		case 'string':
 		case 'number':
@@ -77,16 +97,9 @@ function validatePositionalArguments(
 	const args = check<readonly unknown[]>(supplied, Array.isArray, `${label} arguments must be a list`)
 	check(descriptors, validDescriptorList, `Invalid ${label} descriptors`)
 	check(args, (input) => Array.isArray(input) && input.length <= descriptors.length, `Too many ${label} arguments`)
-	let length = args.length
-	while (
-		length > 0 &&
-		args[length - 1] === undefined &&
-		checkedDescriptor(descriptors[length - 1]).type === 'optional'
-	)
-		length -= 1
 	for (let index = 0; index < descriptors.length; index += 1) {
 		const descriptor = checkedDescriptor(descriptors[index])
-		if (index < length) visit(args[index], descriptor)
+		if (index < args.length) visit(args[index], descriptor)
 		else
 			check(
 				descriptor,
@@ -101,19 +114,56 @@ export type RegisteredType = {
 	describe(): RuleDescription & { rules?: Record<string, RuleDescription> }
 }
 
-export class Language<const Types extends Record<string, RegisteredType>> {
+export class Language<const Types extends Record<string, RegisteredType>, const Codecs extends Record<string, Codec>> {
 	readonly #types: Types
-	protected constructor(types: Types) {
+	readonly #codecs: Codecs
+	protected constructor(types: Types, codecs: Codecs) {
 		check(
 			types,
 			(input) => isRecord(input) && Object.values(input).every((type) => type instanceof Type),
 			'Invalid Language Type map',
 		)
+		check(
+			codecs,
+			(input) => isRecord(input) && Object.values(input).every((codec) => codec instanceof Codec),
+			'Invalid Language Codec map',
+		)
 		this.#types = types
+		this.#codecs = codecs
 	}
 
-	static from<const Types extends Record<string, RegisteredType>>(types: Types): Language<Types> {
-		return new Language(types)
+	static from<
+		const Types extends Record<string, RegisteredType>,
+		const Codecs extends Record<string, Codec>,
+	>(definition: { types: Types; codecs: Codecs }): Language<Types, Codecs> {
+		return new Language(definition.types, definition.codecs)
+	}
+
+	encode(value: unknown, codec: keyof Codecs & string): LanguageEncoding<keyof Codecs & string> {
+		check(codec, (key) => typeof key === 'string' && Object.hasOwn(this.#codecs, key), 'Unknown Codec')
+		const registered = check<Codec>(this.#codecs[codec], (input) => input instanceof Codec, 'Unknown Codec')
+		return { codec, value: registered.encode(value) }
+	}
+
+	decode(encoding: unknown): unknown {
+		check(
+			encoding,
+			(input) =>
+				isRecord(input) &&
+				Object.hasOwn(input, 'codec') &&
+				Object.hasOwn(input, 'value') &&
+				hasOnlyKeys(input, ['codec', 'value']) &&
+				v.validate(languageEncodingPipe, input).valid,
+			'Invalid Language encoding',
+		)
+		const envelope = encoding as LanguageEncoding
+		check(envelope.codec, (key) => typeof key === 'string' && Object.hasOwn(this.#codecs, key), 'Unknown Codec')
+		const registered = check<Codec>(
+			this.#codecs[envelope.codec],
+			(input) => input instanceof Codec,
+			'Unknown Codec',
+		)
+		return registered.decode(envelope.value)
 	}
 
 	compile(): { [Key in keyof Types]: Types[Key]['compile'] } {
@@ -237,9 +287,10 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 				return (value as readonly unknown[]).map((item) => this.#decodeArgument(item, descriptor.argument))
 			case 'record':
 				return Object.fromEntries(
-					Object.entries(value as Record<string, unknown>)
-						.filter(([, item]) => !(descriptor.argument.type === 'optional' && item === undefined))
-						.map(([key, item]) => [key, this.#decodeArgument(item, descriptor.argument)]),
+					Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+						key,
+						this.#decodeArgument(item, descriptor.argument),
+					]),
 				)
 			case 'string':
 			case 'number':

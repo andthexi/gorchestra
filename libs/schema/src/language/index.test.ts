@@ -53,7 +53,7 @@ const textType = Type.from<TextAuthoring, TextRules>({
 	compile: (): Validator<string> => (value) => (typeof value === 'string' ? valid(value) : invalid('Expected text')),
 })
 
-const language = Language.from({ text: textType })
+const language = Language.from({ types: { text: textType }, codecs: {} })
 const types = language.compile()
 
 it('validates through a nested generic Language and round-trips its public description', () => {
@@ -90,7 +90,7 @@ it('validates through a nested generic Language and round-trips its public descr
 					: { valid: false, errors: atPath(result.errors, 'value') }
 			},
 	})
-	const nestedLanguage = Language.from({ text: textType, list: listType, box: boxType })
+	const nestedLanguage = Language.from({ types: { text: textType, list: listType, box: boxType }, codecs: {} })
 	const nestedTypes = nestedLanguage.compile()
 	const schema = nestedTypes.box(nestedTypes.list(nestedTypes.text().min(2, 'Text is too short')))
 	const submitted = { value: ['Ada', ''] }
@@ -119,11 +119,14 @@ it('returns the submitted value identity after successful validation', () => {
 it('propagates an authored thrown value unchanged', () => {
 	const thrown = new Error('authored failure')
 	const throwingLanguage = Language.from({
-		throwing: Type.from({
-			compile: (): Validator<unknown> => () => {
-				throw thrown
-			},
-		}),
+		types: {
+			throwing: Type.from({
+				compile: (): Validator<unknown> => () => {
+					throw thrown
+				},
+			}),
+		},
+		codecs: {},
 	})
 	const schema = throwingLanguage.compile().throwing()
 	let caught: unknown
@@ -159,6 +162,7 @@ it('describes argument descriptors and normalizes only authored configuration', 
 		Argument.optional(Argument.list(Argument.string())),
 		Argument.record(Argument.number()),
 		Argument.list(Argument.string()),
+		Argument.list(Argument.optional(Argument.string())),
 	]
 
 	expect(descriptors.map((argument) => argument.describe())).toEqual([
@@ -170,10 +174,8 @@ it('describes argument descriptors and normalizes only authored configuration', 
 		{ type: 'optional', argument: { type: 'list', argument: { type: 'string' } } },
 		{ type: 'record', argument: { type: 'number' } },
 		{ type: 'list', argument: { type: 'string' } },
+		{ type: 'list', argument: { type: 'optional', argument: { type: 'string' } } },
 	])
-	expect(() => invoke(Argument.list.bind(Argument), Argument, [Argument.optional(Argument.string())])).toThrow(
-		PipeError,
-	)
 	expect(() => Argument.number({ label: 4 } as never)).toThrow(PipeError)
 	expect(() =>
 		Rule.from({
@@ -202,7 +204,7 @@ it('describes argument descriptors and normalizes only authored configuration', 
 			return (_value: unknown) => valid(undefined)
 		},
 	})
-	const configuredLanguage = Language.from({ configured: configurationType })
+	const configuredLanguage = Language.from({ types: { configured: configurationType }, codecs: {} })
 	const originalRecord = { keep: -0, omit: undefined }
 	const configured = configuredLanguage.compile().configured(originalRecord, 'enabled', false)
 
@@ -233,7 +235,9 @@ it('describes argument descriptors and normalizes only authored configuration', 
 			return (_value: unknown) => valid(undefined)
 		},
 	})
-	Language.from({ identityConfig: identityConfigType }).compile().identityConfig(unchangedRecord)
+	Language.from({ types: { identityConfig: identityConfigType }, codecs: {} })
+		.compile()
+		.identityConfig(unchangedRecord)
 	expect(forwardedRecord).toBe(unchangedRecord)
 
 	let trailingOptional: string | undefined = 'not called'
@@ -244,14 +248,14 @@ it('describes argument descriptors and normalizes only authored configuration', 
 			return (_value: unknown) => valid(undefined)
 		},
 	})
-	const trailingOptionalLanguage = Language.from({ trailingOptional: trailingOptionalType })
+	const trailingOptionalLanguage = Language.from({ types: { trailingOptional: trailingOptionalType }, codecs: {} })
 	const normalized = trailingOptionalLanguage.compile().trailingOptional(4)
 
 	expect(trailingOptional).toBeUndefined()
 	expect(normalized.describe()).toEqual({ type: 'trailingOptional', arguments: [4] })
 
 	const optionalRuleSchema = types.text().min(2, undefined)
-	expect(optionalRuleSchema.describe()).toEqual({ type: 'text', rules: [{ type: 'min', arguments: [2] }] })
+	expect(optionalRuleSchema.describe()).toEqual({ type: 'text', rules: [{ type: 'min', arguments: [2, undefined] }] })
 	expect(optionalRuleSchema.validate('')).toEqual({ valid: false, errors: [{ path: [], messages: ['Too short'] }] })
 	const invalidRuleSchema = types.text()
 	expect(() => invoke(invalidRuleSchema.min, invalidRuleSchema, ['not a number'])).toThrow(PipeError)
@@ -264,7 +268,7 @@ it('describes argument descriptors and normalizes only authored configuration', 
 			return (_value: unknown) => valid(undefined)
 		},
 	})
-	const nestedConfigurationLanguage = Language.from({ nested: nestedConfigurationType })
+	const nestedConfigurationLanguage = Language.from({ types: { nested: nestedConfigurationType }, codecs: {} })
 	const nestedConfigurationSource = [{ zero: -0, omit: undefined }]
 	const nestedConfiguration = nestedConfigurationLanguage.compile().nested(nestedConfigurationSource)
 	expect(observedNested?.[0]?.zero).toBe(0)
@@ -276,7 +280,9 @@ it('describes argument descriptors and normalizes only authored configuration', 
 		arguments: [Argument.list(Argument.string()), Argument.record(Argument.number())],
 		compile: (_items: readonly string[], _fields: Record<string, number>) => (_value: unknown) => valid(undefined),
 	})
-	const emptyContainerSchema = Language.from({ empty: emptyContainerType }).compile().empty([], {})
+	const emptyContainerSchema = Language.from({ types: { empty: emptyContainerType }, codecs: {} })
+		.compile()
+		.empty([], {})
 	expect(emptyContainerSchema.describe()).toEqual({ type: 'empty', arguments: [[], {}] })
 
 	type EmptyRules = { check: typeof noArgumentRule }
@@ -288,7 +294,7 @@ it('describes argument descriptors and normalizes only authored configuration', 
 			((value) =>
 				typeof value === 'string' ? valid(value) : invalid('Expected text')) satisfies Validator<string>,
 	})
-	const noArgumentLanguage = Language.from({ noArgument: noArgumentType })
+	const noArgumentLanguage = Language.from({ types: { noArgument: noArgumentType }, codecs: {} })
 	const noArgumentSchema = noArgumentLanguage.compile().noArgument().check()
 	expect(noArgumentType.describe()).toEqual({ rules: { check: {} } })
 	expect(noArgumentSchema.describe()).toEqual({ type: 'noArgument', rules: [{ type: 'check' }] })
@@ -346,7 +352,11 @@ it('orders Type and Rule checks and groups root messages without loss', () => {
 				return typeof value === 'string' ? valid(value) : invalid('not text')
 			}) satisfies Validator<string>,
 	})
-	const ordered = Language.from({ ordered: orderedType }).compile().ordered().first().second()
+	const ordered = Language.from({ types: { ordered: orderedType }, codecs: {} })
+		.compile()
+		.ordered()
+		.first()
+		.second()
 	const validation = ordered.validate('x')
 	expect(validation).toEqual({ valid: false, errors: [{ path: [], messages: ['same', 'same'] }] })
 	expect(order).toEqual(['type', 'first', 'second'])
@@ -364,7 +374,10 @@ it('orders Type and Rule checks and groups root messages without loss', () => {
 			((value) =>
 				typeof value === 'string' ? valid(value) : invalid('Expected text')) satisfies Validator<string>,
 	})
-	const rootSchema = Language.from({ root: rootType }).compile().root().rootRule()
+	const rootSchema = Language.from({ types: { root: rootType }, codecs: {} })
+		.compile()
+		.root()
+		.rootRule()
 	expect(rootSchema.validate('x')).toEqual({ valid: false, errors: [{ path: [], messages: ['root rule'] }] })
 	const groupedRoot = rootSchema.rootRule().rootRule()
 	expect(groupedRoot.validate('x')).toEqual({
@@ -390,7 +403,7 @@ it('orders Type and Rule checks and groups root messages without loss', () => {
 				}
 			}) satisfies Validator<unknown>,
 	})
-	const collectedLanguage = Language.from({ collected: collectedType })
+	const collectedLanguage = Language.from({ types: { collected: collectedType }, codecs: {} })
 	const collected = collectedLanguage.compile().collected(types.text().min(2, 'same').min(2, 'same'))
 	const repeatedCollection = collected.validate('')
 	const uncollectedAlternative = Type.from({
@@ -401,7 +414,7 @@ it('orders Type and Rule checks and groups root messages without loss', () => {
 				return valid(value)
 			}) satisfies Validator<unknown>,
 	})
-	const uncollected = Language.from({ uncollected: uncollectedAlternative })
+	const uncollected = Language.from({ types: { uncollected: uncollectedAlternative }, codecs: {} })
 		.compile()
 		.uncollected(types.text().min(2, 'ignored'))
 	expect(uncollected.validate('')).toEqual({ valid: true, value: '' })
@@ -468,7 +481,10 @@ it('validates mixed record/list/box composition with typed paths and optional-re
 				}
 			}) satisfies Validator<{ value: unknown }>,
 	})
-	const mixedLanguage = Language.from({ text: textType, record: recordType, list: listType, box: boxType })
+	const mixedLanguage = Language.from({
+		types: { text: textType, record: recordType, list: listType, box: boxType },
+		codecs: {},
+	})
 	const mixed = mixedLanguage.compile()
 	const row = mixed.record({
 		'0': mixed.text().min(2, 'short').min(3, 'short').min(3, 'dotted'),
@@ -548,7 +564,7 @@ it('checks exact tuple lengths and reports failing children at numeric indexes',
 				return errors.length === 0 ? valid(value) : { valid: false, errors: mergeErrors(errors) }
 			}) satisfies Validator<readonly unknown[]>,
 	})
-	const tupleLanguage = Language.from({ text: textType, tuple: tupleType })
+	const tupleLanguage = Language.from({ types: { text: textType, tuple: tupleType }, codecs: {} })
 	const compiled = tupleLanguage.compile()
 
 	for (const length of [0, 1, 2, 3, 5, 12, 37]) {
@@ -593,11 +609,14 @@ it('rejects malformed descriptors, configuration, and strict mismatched ASTs wit
 			((value) =>
 				typeof value === 'string' ? valid(value) : invalid('Expected text')) satisfies Validator<string>,
 	})
-	const strictLanguage = Language.from({ configured: configuredType, strict: strictType })
+	const strictLanguage = Language.from({ types: { configured: configuredType, strict: strictType }, codecs: {} })
 	const strictSchema = strictLanguage.compile().strict().exact(3)
 	expect(strictLanguage.restore(strictSchema.describe()).describe()).toEqual(strictSchema.describe())
 	const foreignLanguage = Language.from({
-		foreign: Type.from({ compile: () => (() => valid('')) satisfies Validator<string> }),
+		types: {
+			foreign: Type.from({ compile: () => (() => valid('')) satisfies Validator<string> }),
+		},
+		codecs: {},
 	})
 	const invalidDescriptions: unknown[] = [
 		null,
@@ -641,11 +660,14 @@ it('rejects malformed descriptors, configuration, and strict mismatched ASTs wit
 		},
 	})
 	const countedPrimitiveType = Type.from({ compile: () => (() => valid('')) satisfies Validator<string> })
-	const preflightLanguage = Language.from({ counted: countedType, text: countedPrimitiveType })
+	const preflightLanguage = Language.from({ types: { counted: countedType, text: countedPrimitiveType }, codecs: {} })
 	const validParent = preflightLanguage.compile().counted(preflightLanguage.compile().text())
 	expect(authoredCompileCalls).toBe(1)
 	authoredCompileCalls = 0
-	const nestedPreflightLanguage = Language.from({ counted: countedType, text: countedPrimitiveType })
+	const nestedPreflightLanguage = Language.from({
+		types: { counted: countedType, text: countedPrimitiveType },
+		codecs: {},
+	})
 	const invalidNestedDescription = {
 		type: 'counted',
 		arguments: [{ type: 'counted', arguments: [{ type: 'text', typo: true }] }],
@@ -669,10 +691,13 @@ it('rejects malformed descriptors, configuration, and strict mismatched ASTs wit
 	expect(authoredCompileCalls).toBe(0)
 	expect(validParent).toBeInstanceOf(Schema)
 	const invalidFactoryLanguage = Language.from({
-		invalidFactory: Type.from({
-			arguments: [Argument.number()],
-			compile: (_number: number) => ({}) as never,
-		}),
+		types: {
+			invalidFactory: Type.from({
+				arguments: [Argument.number()],
+				compile: (_number: number) => ({}) as never,
+			}),
+		},
+		codecs: {},
 	})
 	expect(() => invoke(invalidFactoryLanguage.compile().invalidFactory, undefined, [1])).toThrow(PipeError)
 })
@@ -687,7 +712,10 @@ it('preserves an authored exception by identity from Type, Rule, and nested chec
 	})
 	let caught: unknown
 	try {
-		Language.from({ throwing: throwingType }).compile().throwing().validate(null)
+		Language.from({ types: { throwing: throwingType }, codecs: {} })
+			.compile()
+			.throwing()
+			.validate(null)
 	} catch (error) {
 		caught = error
 	}
@@ -705,7 +733,10 @@ it('preserves an authored exception by identity from Type, Rule, and nested chec
 		rules: { throwingRule },
 		compile: () => (() => valid('')) satisfies Validator<string>,
 	})
-	const ruleSchema = Language.from({ text: throwingRuleType }).compile().text().throwingRule()
+	const ruleSchema = Language.from({ types: { text: throwingRuleType }, codecs: {} })
+		.compile()
+		.text()
+		.throwingRule()
 	caught = undefined
 	try {
 		ruleSchema.validate('value')
@@ -719,7 +750,7 @@ it('preserves an authored exception by identity from Type, Rule, and nested chec
 		compile: (child: Schema<unknown>) =>
 			((value) => child.validate(value) as ValidationResult<string>) satisfies Validator<string>,
 	})
-	const checkSchema = Language.from({ checked: throwingNested })
+	const checkSchema = Language.from({ types: { checked: throwingNested }, codecs: {} })
 		.compile()
 		.checked(
 			Schema.from<unknown>(() => {
@@ -745,12 +776,16 @@ it('validates submitted values without coercion, defaults, stripping, or mutatio
 				? valid(value)
 				: invalid('Expected numeric count'),
 	})
-	const schema = Language.from({ strictValue: strictValueType }).compile().strictValue()
+	const schema = Language.from({ types: { strictValue: strictValueType }, codecs: {} })
+		.compile()
+		.strictValue()
 	const noTransformType = Type.from({
 		arguments: [Argument.number()],
 		compile: (_number: number) => (() => invalid('no defaults')) satisfies Validator<unknown>,
 	})
-	const noTransform = Language.from({ noTransform: noTransformType }).compile().noTransform(123)
+	const noTransform = Language.from({ types: { noTransform: noTransformType }, codecs: {} })
+		.compile()
+		.noTransform(123)
 	const submitted = { count: 7, extra: 'retained' }
 	const result = schema.validate(submitted)
 
@@ -778,7 +813,9 @@ it('validates submitted values without coercion, defaults, stripping, or mutatio
 		rules: { invalid: invalidRuleReturn },
 		compile: () => (() => valid('')) satisfies Validator<string>,
 	})
-	const invalidRuleReturnSchema = Language.from({ invalidRule: invalidRuleType }).compile().invalidRule()
+	const invalidRuleReturnSchema = Language.from({ types: { invalidRule: invalidRuleType }, codecs: {} })
+		.compile()
+		.invalidRule()
 	expect(() => invoke(Reflect.get(invalidRuleReturnSchema, 'invalid'), invalidRuleReturnSchema, [])).toThrow(
 		PipeError,
 	)
@@ -840,7 +877,10 @@ it('retains ordinary consumer typing and generic compiler runtime behavior', () 
 			return (() => valid(label)) satisfies Validator<string>
 		},
 	})
-	const language = Language.from({ text: textType, box: genericBox, tuple: tupleType, configured: configuredType })
+	const language = Language.from({
+		types: { text: textType, box: genericBox, tuple: tupleType, configured: configuredType },
+		codecs: {},
+	})
 	const compiled = language.compile()
 	const boxed = compiled.box(compiled.text())
 	const tuple = compiled

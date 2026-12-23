@@ -9,7 +9,7 @@
 
 ## Local contracts
 
-- Keep framework and common-language ownership distinct. The generic framework has no built-in Gorchestra Type or Rule catalog.
+- `libs/schema-language` is the separate shared Gorchestra Type/Rule catalog; its `Language` also owns the explicitly keyed `json` and `devalue` codecs used by its consumers. The framework itself bundles neither codecs nor serializers.
 - Keep context to stable terms and relationships, not API signatures, implementation specifications, task status or verification reports.
 - Do not duplicate detailed contracts already owned by source or package READMEs.
 

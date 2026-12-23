@@ -1,6 +1,7 @@
 export type Metadata = { label?: string; description?: string }
 export type AppliedRuleDescription = { type: string; arguments?: PortableValue[] }
 export type PortableValue =
+	| undefined
 	| null
 	| boolean
 	| number

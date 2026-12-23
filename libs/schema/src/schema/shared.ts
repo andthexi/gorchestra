@@ -33,8 +33,7 @@ function encodeArgument(value: unknown, descriptor: ArgumentDescription): Portab
 	check(descriptor, validArgumentDescription, 'Invalid Argument descriptor')
 	switch (descriptor.type) {
 		case 'optional':
-			check(value, (input) => input !== undefined, 'Undefined cannot be serialized inside an argument')
-			return encodeArgument(value, descriptor.argument)
+			return value === undefined ? undefined : encodeArgument(value, descriptor.argument)
 		case 'schema':
 			return (value as Schema<unknown, unknown>).describe()
 		case 'string':
@@ -46,9 +45,10 @@ function encodeArgument(value: unknown, descriptor: ArgumentDescription): Portab
 			return Array.from(value as readonly unknown[], (item) => encodeArgument(item, descriptor.argument))
 		case 'record':
 			return Object.fromEntries(
-				Object.entries(value as Record<string, unknown>)
-					.filter(([, item]) => !(descriptor.argument.type === 'optional' && item === undefined))
-					.map(([key, item]) => [key, encodeArgument(item, descriptor.argument)]),
+				Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+					key,
+					encodeArgument(item, descriptor.argument),
+				]),
 			)
 		default:
 			throw new Error('Invalid Argument descriptor')

@@ -96,10 +96,7 @@ export function validArgumentDescription(value: unknown): boolean {
 		case 'record':
 			return validArgumentDescription(actual.argument)
 		case 'list':
-			return (
-				validArgumentDescription(actual.argument) &&
-				(actual.argument as ArgumentDescription).type !== 'optional'
-			)
+			return validArgumentDescription(actual.argument)
 		default:
 			throw new Error('Invalid Argument descriptor')
 	}
@@ -148,12 +145,8 @@ function normalizeArgumentValue(value: unknown, descriptor: ArgumentDescription)
 				(item) => normalizeArgumentValue(item, descriptor.argument),
 			)
 		case 'record':
-			return normalizeContainerValues(
-				value,
-				Object.entries(value as Record<string, unknown>).filter(
-					([, item]) => !(descriptor.argument.type === 'optional' && item === undefined),
-				),
-				(item) => normalizeArgumentValue(item, descriptor.argument),
+			return normalizeContainerValues(value, Object.entries(value as Record<string, unknown>), (item) =>
+				normalizeArgumentValue(item, descriptor.argument),
 			)
 		case 'string':
 		case 'boolean':
@@ -197,12 +190,6 @@ export function normalizedArguments(supplied: readonly unknown[], descriptors: A
 		`Too many ${label} arguments`,
 	)
 	const args = [...inputArguments]
-	while (
-		args.length > 0 &&
-		args[args.length - 1] === undefined &&
-		checkedDescriptor(descriptors[args.length - 1]).type === 'optional'
-	)
-		args.pop()
 	for (let index = 0; index < descriptors.length; index += 1) {
 		const descriptor = checkedDescriptor(descriptors[index])
 		if (index >= args.length) {

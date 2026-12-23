@@ -45,7 +45,7 @@ const numberType = Type.from({
 })
 
 it('preserves direct, Language and nested list values through Rule chaining', () => {
-	const s = Language.from({ list: listType, number: numberType }).compile()
+	const s = Language.from({ types: { list: listType, number: numberType }, codecs: {} }).compile()
 	const numbers = s.list(s.number()).min(2)
 	const direct = listType.compile(s.number()).min(2)
 	const nested = s.list(numbers).min(1)
@@ -77,7 +77,7 @@ it('keeps former internal operation names available as Rule methods', () => {
 		rules: { bind: rule, applyRule: rule },
 		compile: () => (value: unknown) => ({ valid: true, value: value as string }),
 	})
-	const s = Language.from({ text: type }).compile()
+	const s = Language.from({ types: { text: type }, codecs: {} }).compile()
 	expect(s.text().bind().describe()).toEqual({ type: 'text', rules: [{ type: 'bind' }] })
 	expect(s.text().applyRule().describe()).toEqual({ type: 'text', rules: [{ type: 'applyRule' }] })
 })

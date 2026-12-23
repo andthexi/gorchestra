@@ -1,5 +1,7 @@
 import { Language } from '@gorchestra/schema'
+import type { Codec } from '@gorchestra/schema'
 
+import { jsonCodec, devalueCodec } from '../codecs/index.js'
 import { minimumLength } from '../rules/minimum-length.js'
 import { boxType } from '../types/box.js'
 import { listType } from '../types/list.js'
@@ -8,13 +10,23 @@ import { objectType } from '../types/object.js'
 import { stringType } from '../types/string.js'
 import { tupleType } from '../types/tuple.js'
 
-export const language = Language.from({
-	string: stringType,
-	number: numberType,
-	list: listType,
-	box: boxType,
-	tuple: tupleType,
-	object: objectType,
+export function createLanguage<const Codecs extends Record<string, Codec>>(codecs: Codecs) {
+	return Language.from({
+		types: {
+			string: stringType,
+			number: numberType,
+			list: listType,
+			box: boxType,
+			tuple: tupleType,
+			object: objectType,
+		},
+		codecs,
+	})
+}
+
+export const language = createLanguage({
+	json: jsonCodec,
+	devalue: devalueCodec,
 })
 
 export const s = language.compile()

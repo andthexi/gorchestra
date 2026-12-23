@@ -8,6 +8,8 @@ This context distinguishes the generic validation-only schema framework from Gor
 
 **Common language**: The separately owned set of shared Gorchestra Types and Rules composed using the Schema framework. Package-local or consumer-specific definitions remain possible.
 
+- **Codec**: An author-provided synchronous encoder/decoder registered under an explicit Language key. Codecs represent values at an owning storage or transport boundary; they do not validate or normalize Schema values.
+
 **Argument**: A descriptor of one ordered definition parameter, including parameters that contain child Schemas.
 
 **Rule**: A reusable constraint compiled with its declared arguments into a Schema used to check a value.
@@ -21,6 +23,7 @@ This context distinguishes the generic validation-only schema framework from Gor
 ## Relationships
 
 - **Common language → Schema framework**: Shared Gorchestra Types and Rules are authored with the generic framework; they do not change its ownership or add a catalog to it.
+- **Common language → Codec**: The shared catalog registers explicitly keyed serializers for consumers to select at owned value boundaries; the framework defines keyed routing but provides no serializer implementation.
 - **Nodes → common language**: Node authors may compose the shared factories into input, output, error, and continuation value contracts. Protocol, acquisition, child-request and outcome-envelope validation remains separately owned by Nodes.
 - **Language → Type → Schema**: A Language registers Types and exposes factories for authoring Schemas; registration supplies Type identity, while each Type's Rule map supplies its Rule identities.
 - **Schema → Type → Rules**: Complete Type validation precedes applied Rules. A Type failure skips those Rules; otherwise every applied Rule contributes its returned failures in order. Exceptions remain distinct from returned validation failures.
