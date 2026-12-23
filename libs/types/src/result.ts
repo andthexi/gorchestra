@@ -1,43 +1,33 @@
 export type Result<Value, Error> = { ok: true; value: Value } | { ok: false; error: Error }
 
-if (import.meta.vitest) {
-	const { expect, it } = import.meta.vitest
+type _Assert<Check extends true> = Check
+type _Equal<Left, Right> =
+	(<Value>() => Value extends Left ? 1 : 2) extends <Value>() => Value extends Right ? 1 : 2
+		? (<Value>() => Value extends Right ? 1 : 2) extends <Value>() => Value extends Left ? 1 : 2
+			? true
+			: false
+		: false
 
-	it('uses the exact success and failure shapes and supports discriminant narrowing', () => {
-		const success: Result<{ count: number }, 'missing'> = { ok: true, value: { count: 3 } }
-		const failure: Result<{ count: number }, 'missing'> = { ok: false, error: 'missing' }
+type _Success = Extract<Result<{ count: number }, 'missing'>, { ok: true }>
+type _Failure = Extract<Result<{ count: number }, 'missing'>, { ok: false }>
 
-		const describe = (result: Result<{ count: number }, 'missing'>): string => {
-			switch (result.ok) {
-				case true:
-					return `count:${result.value.count}`
-				case false:
-					return `error:${result.error}`
-				default:
-					throw new Error('unreachable')
-			}
-		}
-
-		const undefinedSuccess: Result<undefined, never> = { ok: true, value: undefined }
-		const voidSuccess: Result<void, never> = { ok: true, value: undefined }
-		const describeSuccess = (result: Result<undefined | void, never>): string => {
-			switch (result.ok) {
-				case true: {
-					const value: undefined | void = result.value
-					return `success:${String(value)}`
-				}
-				case false:
-					throw new Error('unexpected failure')
-				default:
-					throw new Error('unreachable')
-			}
-		}
-
-		expect(success).toEqual({ ok: true, value: { count: 3 } })
-		expect(failure).toEqual({ ok: false, error: 'missing' })
-		expect(describe(success)).toBe('count:3')
-		expect(describe(failure)).toBe('error:missing')
-		expect(describeSuccess(undefinedSuccess)).toBe('success:undefined')
-		expect(describeSuccess(voidSuccess)).toBe('success:undefined')
-	})
-}
+type _Checks = [
+	_Assert<
+		_Equal<
+			Result<{ count: number }, 'missing'>,
+			{ ok: true; value: { count: number } } | { ok: false; error: 'missing' }
+		>
+	>,
+	_Assert<_Equal<_Success, { ok: true; value: { count: number } }>>,
+	_Assert<_Equal<_Failure, { ok: false; error: 'missing' }>>,
+	_Assert<_Equal<Result<undefined, never>, { ok: true; value: undefined } | { ok: false; error: never }>>,
+	_Assert<_Equal<Result<void, never>, { ok: true; value: void } | { ok: false; error: never }>>,
+	_Assert<
+		_Equal<
+			Result<'ready' | 'paused', 'missing' | 'denied'>,
+			{ ok: true; value: 'ready' | 'paused' } | { ok: false; error: 'missing' | 'denied' }
+		>
+	>,
+	_Assert<_Equal<Result<{ count: number }, 'missing'>['ok'], true | false>>,
+	_Assert<_Equal<_Success['value'], { count: number }>>,
+]

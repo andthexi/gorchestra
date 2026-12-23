@@ -3,10 +3,11 @@
 	"extends": "../../tsconfig.json",
 	"compilerOptions": {
 		"composite": true,
+		"types": [],
 		"rootDir": ".",
 		"noEmitOnError": true,
 		"outDir": "./node_modules/.cache/tsc",
 		"tsBuildInfoFile": "./node_modules/.cache/tsbuildinfo/types.tsbuildinfo"
 	},
-	"include": ["src/**/*.ts", "vitest.config.ts"]
+	"include": ["src/**/*.ts"]
 }
