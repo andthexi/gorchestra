@@ -228,11 +228,28 @@ importers:
         specifier: 4.5.25
         version: 4.5.25
 
+  libs/engine:
+    dependencies:
+      '@gorchestra/nodes':
+        specifier: workspace:*
+        version: link:../nodes
+    devDependencies:
+      '@gorchestra/core':
+        specifier: workspace:*
+        version: link:../core
+      valleyed:
+        specifier: 4.5.25
+        version: 4.5.25
+
   libs/nodes:
     dependencies:
       valleyed:
         specifier: 4.5.25
         version: 4.5.25
+    devDependencies:
+      '@gorchestra/core':
+        specifier: workspace:*
+        version: link:../core
 
 packages:
 

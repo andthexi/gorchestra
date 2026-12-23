@@ -8,11 +8,13 @@ export type {
 	FailureDetails,
 	ExecutionFailure,
 	ChildRequest,
-	ChildResult,
-	ProcessedNodeOutcome,
+	ChildOutcome,
+	ChildOutcomeError,
+	SettledNodeOutcome,
+	TerminalNodeOutcome,
 	RawNodeOutcome,
 	PreparationContext,
-	ProcessingContext,
+	SettlementContext,
 } from './node'
 export type {
 	EstablishedNode,

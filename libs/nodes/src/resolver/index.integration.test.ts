@@ -54,17 +54,17 @@ it('resolves a Package Node, runs and processes it, then reloads its pinned iden
 	expect(prepared).toEqual({ status: 'success', input: 'world' })
 	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
 
-	const raw = await resolved.node.run({
+	const raw = await resolved.node.execute({
 		getInput: () => prepared.input,
 		getTurn: () => ({ type: 'start' }),
-		getChildResult: () => Promise.resolve({ status: 'none' }),
+		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 	})
 	expect(raw).toEqual({ status: 'success', value: 'hello world' })
 	expect(executions).toBe(1)
 
-	const processed = resolved.node.process({ getOutput: () => raw })
+	const processed = resolved.node.settle({ getOutput: () => raw })
 	expect(processed).toEqual({ status: 'success', value: 'HELLO WORLD' })
-	expect(resolved.node.process({ getOutput: () => raw })).toEqual(processed)
+	expect(resolved.node.settle({ getOutput: () => raw })).toEqual(processed)
 	expect(executions).toBe(1)
 
 	const loaded = await resolver.load(resolved.reference)

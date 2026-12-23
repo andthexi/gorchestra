@@ -195,10 +195,10 @@ it('uses the selected Source class receiver', async () => {
 	expect(selected).toMatchObject({ status: 'success', reference: { version: 'v1' } })
 	if (selected.status !== 'success') throw new Error('Expected class Source selection')
 	expect(
-		await selected.node.run({
+		await selected.node.execute({
 			getInput: () => undefined,
 			getTurn: () => ({ type: 'start' }),
-			getChildResult: () => Promise.resolve({ status: 'none' }),
+			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 		}),
 	).toEqual({ status: 'success', value: 'catalog' })
 })

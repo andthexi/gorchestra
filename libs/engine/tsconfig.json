@@ -1,0 +1,12 @@
+{
+	"$schema": "https://json.schemastore.org/tsconfig",
+	"extends": "../../tsconfig.json",
+	"references": [{ "path": "../core" }, { "path": "../nodes" }],
+	"compilerOptions": {
+		"composite": true,
+		"rootDir": ".",
+		"outDir": "./node_modules/.cache/tsc",
+		"tsBuildInfoFile": "./node_modules/.cache/tsbuildinfo/engine.tsbuildinfo"
+	},
+	"include": ["src/**/*.ts", "vitest.config.ts"]
+}

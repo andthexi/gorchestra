@@ -10,7 +10,7 @@ The [domain context](../../docs/nodes/CONTEXT.md) and [ADRs](../../docs/nodes/ad
 
 ## Usage
 
-Create a Node from actual Valleyed Pipes. `Node.from` accepts only `success`, `error`, `failure`, and the unified `pause` outcome when a continuation Pipe is declared. A pause carries its continuation once and nests either a positive finite wait duration or a nonempty keyed child-request batch under `pause.type`. `run` preserves the authored raw outcome; `process` validates it and applies the continuation Pipe transformation.
+Create a Node from actual Valleyed Pipes. `Node.from` accepts `success`, `error`, `failure`, and the unified `pause` outcome when a continuation Pipe is declared. A pause carries its continuation once and nests untimed `wait`, `schedule` with positive finite duration in milliseconds, or a nonempty keyed `call` batch under `pause.type`. `execute` invokes the authored `run` callback; `settle` processes output/error/continuation through their owning Pipes. `getChildOutcome` returns a Result containing pending or committed terminal child outcomes, or a scoped operational error.
 
 ```ts
 import { Node, NodeResolver, Source } from '@gorchestra/nodes'
@@ -29,14 +29,14 @@ const yielding = Node.from({
 	continuation,
 	run: (context: ExecutionContext<undefined, typeof continuation>) =>
 		context.getTurn().type === 'start'
-			? { status: 'pause', continuation: '5', pause: { type: 'wait', duration: 1 } }
+			? { status: 'pause', continuation: '5', pause: { type: 'schedule', duration: 1_000 } }
 			: { status: 'success', value: undefined },
 })
 
 const rawYield: RawNodeOutcome<ReturnType<typeof v.undefined>, undefined, typeof continuation> = {
 	status: 'pause',
 	continuation: '5',
-	pause: { type: 'wait', duration: 1 },
+	pause: { type: 'schedule', duration: 1_000 },
 }
 
 void rawYield
@@ -58,12 +58,12 @@ if (selected.status === 'failure') throw new Error(selected.error.code)
 const prepared = selected.node.prepare({ getInput: () => 'there' })
 if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Input preparation failed')
 
-const raw = await selected.node.run({
+const raw = await selected.node.execute({
 	getInput: () => prepared.input,
 	getTurn: () => ({ type: 'start' }),
-	getChildResult: async () => ({ status: 'none' }),
+	getChildOutcome: async () => ({ ok: true, value: { status: 'pending' } }),
 })
-const result = selected.node.process({ getOutput: () => raw })
+const result = selected.node.settle({ getOutput: () => raw })
 ```
 
 `selected.reference` records the Source, Package, Node and selected version. Pass that pinned reference to `resolver.load` to request the exact Package version without reselecting it. Keep each source registry, resolver reference, Source result, and Package export map stable after handing it to the resolver; the resolver validates but does not defensively copy these values. A Source adapter is host-supplied; this package does not provide production loaders or installation of external Packages.
@@ -72,7 +72,7 @@ const result = selected.node.process({ getOutput: () => raw })
 
 - The package root is the sole public import surface; expose only implemented behavior and types used by public consumers or other modules.
 - Valleyed is declared as `latest`; shared workspace overrides own the resolved version. No Ajv dependency or schema-export prerequisite belongs to the Nodes design.
-- TypeScript includes source, module tests and the authored `vitest.config.ts` in one project. Project-reference checking uses `noEmit`; TypeScript's JavaScript declaration outputs under `libs/nodes/` are generated artifacts and must not be retained as package source.
+- TypeScript includes source, module tests and the authored `vitest.config.ts` in one project. Project-reference builds write generated outputs into package-local ignored caches; outputs are not package source.
 - Multi-file functionality modules keep their implementation and behavior-focused tests together: `src/node/`, `src/resolver/` (including resolver integration tests), and `src/protocol/`. `src/index.ts` remains the public package facade.
 - Vitest runs module runtime tests, disables dotenv loading and follows the Core package's pool convention. Follow [project rules](../../docs/RULES.md) for authored type checking and runtime test policy; do not add dummy tests, skipped acceptance checks or `passWithNoTests` to hide a test gap.
 
