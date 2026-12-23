@@ -1,3 +1,5 @@
+import type { Assert as _Assert, Equal as _Equal } from './type-assertions.js'
+
 export type DeepReadonly<Value> = Value extends (...arguments_: never[]) => unknown
 	? Value
 	: Value extends Date
@@ -11,14 +13,6 @@ export type DeepReadonly<Value> = Value extends (...arguments_: never[]) => unkn
 					: Value extends object
 						? { readonly [Key in keyof Value]: DeepReadonly<Value[Key]> }
 						: Value
-
-type _Assert<Check extends true> = Check
-type _Equal<Left, Right> =
-	(<Value>() => Value extends Left ? 1 : 2) extends <Value>() => Value extends Right ? 1 : 2
-		? (<Value>() => Value extends Right ? 1 : 2) extends <Value>() => Value extends Left ? 1 : 2
-			? true
-			: false
-		: false
 
 interface _RecursivePayload {
 	name: string

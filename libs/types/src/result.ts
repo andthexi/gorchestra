@@ -1,12 +1,6 @@
-export type Result<Value, Error> = { ok: true; value: Value } | { ok: false; error: Error }
+import type { Assert as _Assert, Equal as _Equal } from './type-assertions.js'
 
-type _Assert<Check extends true> = Check
-type _Equal<Left, Right> =
-	(<Value>() => Value extends Left ? 1 : 2) extends <Value>() => Value extends Right ? 1 : 2
-		? (<Value>() => Value extends Right ? 1 : 2) extends <Value>() => Value extends Left ? 1 : 2
-			? true
-			: false
-		: false
+export type Result<Value, Error> = { ok: true; value: Value } | { ok: false; error: Error }
 
 type _Success = Extract<Result<{ count: number }, 'missing'>, { ok: true }>
 type _Failure = Extract<Result<{ count: number }, 'missing'>, { ok: false }>
