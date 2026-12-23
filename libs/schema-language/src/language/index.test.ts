@@ -1,9 +1,9 @@
-import { Schema, type Infer } from '@gorchestra/schema'
+import { Schema } from '@gorchestra/schema'
+import type { Infer, SchemaWithRules } from '@gorchestra/schema'
 import { expect, expectTypeOf, it } from 'vitest'
 
-import { language } from './language.js'
-
-const s = language.compile()
+import type { minimumLength } from '../rules/minimum-length.js'
+import { language, s } from './index.js'
 
 const profile = s.object({
 	name: s.string().min(2, 'Name is too short'),
@@ -32,13 +32,24 @@ it('uses the inferred factories returned by language.compile with precise common
 
 	const listSchema = s.list(s.string())
 	const objectSchema = s.object({ name: s.string(), age: s.number() })
+	const minimumNumberList: SchemaWithRules<Schema<number[]>, { min: typeof minimumLength }> = s
+		.list(s.number())
+		.min(2)
+	const nestedMinimumNumberList = s.object({ values: minimumNumberList })
 	expectTypeOf<Infer<typeof listSchema>>().toEqualTypeOf<string[]>()
 	expectTypeOf<Infer<typeof listSchema>>().not.toEqualTypeOf<readonly string[]>()
+	expectTypeOf<Infer<typeof minimumNumberList>>().toEqualTypeOf<number[]>()
+	expectTypeOf<Infer<typeof minimumNumberList>>().not.toEqualTypeOf<readonly number[]>()
 	expectTypeOf<Parameters<typeof s.list>>().toEqualTypeOf<[element: Schema<unknown, Record<never, never>>]>()
 	expectTypeOf<Infer<typeof objectSchema>>().toEqualTypeOf<{ name: string; age: number }>()
 	expectTypeOf<Infer<typeof objectSchema>>().not.toEqualTypeOf<{ readonly name: string; readonly age: number }>()
 	expect(listSchema).toBeInstanceOf(Schema)
 	expect(objectSchema).toBeInstanceOf(Schema)
+	expect(minimumNumberList).toBeInstanceOf(Schema)
+	expect(nestedMinimumNumberList.validate({ values: [1] })).toEqual({
+		valid: false,
+		errors: [{ path: ['values'], messages: ['Too short'] }],
+	})
 })
 
 it('validates nested object, list, tuple, and box values without mutating submitted data', () => {
@@ -73,7 +84,7 @@ it('validates nested object, list, tuple, and box values without mutating submit
 it('round-trips common language definitions, metadata, and repeated min applications through exact JSON restore', () => {
 	const schema = s
 		.object({
-			name: s.string().metadata({ label: 'Person name' }).min(2, 'Short').min(4, 'Too short'),
+			name: s.string().min(2, 'Short').min(4, 'Too short').metadata({ label: 'Person name' }),
 			tags: s.list(s.string()).min(1),
 			pair: s.tuple([s.string(), s.number()]).min(2),
 		})
@@ -126,11 +137,12 @@ it('round-trips common language definitions, metadata, and repeated min applicat
 })
 
 it('composes a public Schema from @gorchestra/schema with language factories', () => {
-	const packageSchema = new Schema<{ readonly code: string }>(({ value }) =>
-		value !== null && typeof value === 'object' && 'code' in value && typeof value.code === 'string'
-			? true
-			: 'Must have a code',
-	)
+	const packageSchema = Schema.from<{ readonly code: string }>((value) => {
+		const candidate = value as { readonly code?: unknown } | null
+		return candidate !== null && typeof candidate === 'object' && typeof candidate.code === 'string'
+			? { valid: true, value: candidate as { readonly code: string } }
+			: { valid: false, errors: [{ path: [], messages: ['Must have a code'] }] }
+	})
 	const wrapped = s.box(packageSchema)
 	const value = { value: { code: 'shared' } }
 

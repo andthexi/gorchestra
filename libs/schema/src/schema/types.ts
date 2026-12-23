@@ -1,28 +1,14 @@
-import type { InferArguments } from '../argument/index.js'
 import type { Rule } from '../rule/index.js'
-import type { ValidationError, ValidationResult } from '../shared.js'
 import type { Schema } from './index.js'
 
-export type SchemaCheck = (context: ValidationContext) => ValidationResult
-export type ValidationContext = {
-	readonly value: unknown
-	collectErrors(errors: readonly ValidationError[], segment?: string | number): void
-}
-export type CompatibleRules<Value, Rules> = {
-	[Key in keyof Rules]: Rules[Key] extends Rule<infer Accepted, infer Args>
-		? [Value] extends [Accepted]
-			? Rule<Accepted, Args>
-			: never
+export type GeneratedRuleMethods<Instance extends Schema<unknown, unknown>, Rules> = {
+	[Key in keyof Rules]: Rules[Key] extends Rule<infer Compiler>
+		? (...args: Parameters<Compiler>) => SchemaWithRules<Instance, Rules>
 		: never
 }
-export type GeneratedRuleMethods<Value, Rules> = {
-	[Key in keyof Rules]: Rules[Key] extends Rule<infer _Accepted, infer Args>
-		? (...args: InferArguments<Args>) => AuthoredSchema<Value, Rules>
-		: never
-}
-export type AuthoredSchema<Value, Rules> = Schema<Value, Rules> & GeneratedRuleMethods<Value, Rules>
-export type SchemaCreator<Rules> = <Value>(check: SchemaCheck) => AuthoredSchema<Value, Rules>
-export type SchemaFactory = (...args: never[]) => unknown
+export type SchemaWithRules<Instance extends Schema<unknown, unknown>, Rules> = Instance &
+	GeneratedRuleMethods<Instance, Rules>
+export type AuthoredSchema<Value, Rules> = SchemaWithRules<Schema<Value, Rules>, Rules>
 export type Infer<Instance> = Instance extends Schema<infer Value, unknown> ? ExpandValue<Value> : never
 export type ExpandValue<Value, Seen = never> = Value extends
 	string | number | bigint | boolean | symbol | null | undefined

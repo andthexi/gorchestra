@@ -1,4 +1,4 @@
-import { language } from '@gorchestra/schema-language'
+import { s } from '@gorchestra/schema-language'
 import { v } from 'valleyed'
 import { expect, it } from 'vitest'
 
@@ -10,9 +10,7 @@ import {
 	listNodesResultPipe,
 	listPackagesResultPipe,
 	listVersionsResultPipe,
-} from './index.js'
-
-const s = language.compile()
+} from './shared.js'
 
 function isValid<PipeType extends Parameters<typeof v.validate>[0]>(pipe: PipeType, value: unknown): boolean {
 	return v.validate(pipe, value).valid

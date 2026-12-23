@@ -1,12 +1,10 @@
-import { language } from '@gorchestra/schema-language'
+import { s } from '@gorchestra/schema-language'
 import { expect, it } from 'vitest'
 
 import { Node } from '../node/index.js'
 import { Source } from '../source/index.js'
 import type { NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from '../source/index.js'
 import { NodeResolver } from './index.js'
-
-const s = language.compile()
 
 it('selects an opaque version, acquires its Node, and reloads the exact pin', async () => {
 	let selections = 0

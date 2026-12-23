@@ -1,7 +1,7 @@
 import { v } from 'valleyed'
 import { expect, it } from 'vitest'
 
-import { strictObjectPipe } from './index'
+import { nodeReferencePipe, pinnedNodeReferencePipe, strictObjectPipe } from './shared.js'
 
 const strictPipe = strictObjectPipe({
 	count: v.string().pipe((value) => value.length),
@@ -106,4 +106,23 @@ it('preserves branch acceptance of an explicitly undefined value when it is not 
 	const pipe = strictObjectPipe({ value: v.custom<unknown>(() => true) })
 
 	expect(v.validate(pipe, { value: undefined })).toEqual({ valid: true, value: { value: undefined } })
+})
+
+it('validates exact Node references and pinned references', () => {
+	expect(
+		v.validate(nodeReferencePipe, { source: ' catalog ', package: 'pkg', node: 'entry', selector: ' stable ' })
+			.valid,
+	).toBe(true)
+	expect(
+		v.validate(pinnedNodeReferencePipe, { source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' }).valid,
+	).toBe(true)
+	expect(
+		v.validate(pinnedNodeReferencePipe, {
+			source: 'catalog',
+			package: 'pkg',
+			node: 'entry',
+			version: 'v1',
+			selector: 'stable',
+		}).valid,
+	).toBe(false)
 })

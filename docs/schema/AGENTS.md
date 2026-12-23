@@ -5,6 +5,7 @@
 - `docs/schema/` documents the generic validation framework and separate Gorchestra common-language package.
 - `CONTEXT.md` owns their domain boundary and relationship; source and package READMEs own implementation details and status.
 - Nodes value-contract decisions live in the individual [Nodes ADRs](../nodes/adr/).
+- `adr/` owns qualifying Schema decisions; [unified validator compilation](adr/2026-12-23-0729-unified-validator-compilation.md) records the accepted Schema-returning compilation and explicit generic authoring-signature tradeoff.
 
 ## Local contracts
 

@@ -1,10 +1,32 @@
 import { Node, NodeResolver } from '@gorchestra/nodes'
-import { language } from '@gorchestra/schema-language'
+import { s } from '@gorchestra/schema-language'
 import { expect, it } from 'vitest'
 
 import { InMemorySource } from './index.js'
 
-const contractSchema = language.compile().string()
+const contractSchema = s.string()
+const preciseStringNode = Node.from({ output: contractSchema, run: () => ({ status: 'success', value: '' }) })
+const preciseNumberNode = Node.from({
+	output: s.number(),
+	run: () => ({ status: 'success', value: 1 }),
+})
+
+it('acquires differently typed Nodes from a heterogeneous catalog without changing their identity', async () => {
+	const source = new InMemorySource({
+		mixed: {
+			versions: {
+				v1: { nodes: { text: { node: preciseStringNode }, number: { node: preciseNumberNode } } },
+			},
+		},
+	})
+	const text = await source.getNode('mixed', 'v1', 'text')
+	const number = await source.getNode('mixed', 'v1', 'number')
+	expect(text.status).toBe('success')
+	expect(number.status).toBe('success')
+	if (text.status !== 'success' || number.status !== 'success') throw new Error('Expected acquired Nodes')
+	expect(text.value).toBe(preciseStringNode)
+	expect(number.value).toBe(preciseNumberNode)
+})
 
 it('selects and acquires public catalog Nodes at an opaque pin without authored execution', async () => {
 	let effects = 0

@@ -28,7 +28,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 
 ### Domain map
 
-- **Core** is reusable Portfolio-level orchestration, implemented in `libs/core` and documented in `docs/core`.
+- **Core** is the deprecated Portfolio-level orchestration package in `libs/core`, documented in `docs/core`; neither subtree is authorized for changes in this effort.
 - **Schema** is the generic validation-only framework in `libs/schema`; `libs/schema-language` owns separate shared Gorchestra Types and Rules. Both are documented in `docs/schema`.
 - **Nodes** is the reusable package boundary for authored executable Nodes and explicit Source/Package acquisition, bootstrapped in `libs/nodes` and documented in `docs/nodes`; its package README records implementation status.
 - **Consumers** are application layers that consume Core and provide user experience, authentication, authorization, and deployment-specific runtime concerns.
@@ -42,6 +42,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 ### Global modeling preferences
 
 - Do not export a variable, function, type, or class from a file until another module or public package surface needs it; keep declarations file-local by default.
+- Apply the module-boundary and export rules retroactively across all non-Core libraries, not only newly edited modules. `libs/core` is deprecated and excluded from this cleanup; leave `libs/core` and `docs/core` unchanged until explicitly authorized.
 - Follow the canonical source-module and testing rules in [project rules](docs/RULES.md). Keep root guidance concise; child AGENTS files own package-specific application details.
 - Keep operation flow inline at its owning entry point. A file-local production helper referenced only once by that same module is presumed unnecessary and should be inlined; retain a helper only when it is reused or its interface hides substantial complexity. Apply the same rule to one-use test-registration wrappers, while retaining reusable test fixtures that improve setup readability.
 - Core lifecycle data shapes use `field: RuntimeRecord` for runtime lifecycle timestamps, direct domain-named `AuditStamp` fields for consumer-authorized operations, and domain-specific embedded records when a lifecycle moment has additional fields.
@@ -82,7 +83,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 ## Child DOX Index
 
 - `docs/AGENTS.md` — documentation contracts, context docs, ADR rules, and documentation child index.
-- `docs/schema/AGENTS.md` — generic Schema framework and separate common-language owners; start at [context](docs/schema/CONTEXT.md). Package tests: `pnpm --filter @gorchestra/schema test` and `pnpm --filter @gorchestra/schema-language test`.
+- `docs/schema/AGENTS.md` — generic Schema framework, separate common-language owners, and qualifying ADRs; start at [context](docs/schema/CONTEXT.md). Package tests: `pnpm --filter @gorchestra/schema test` and `pnpm --filter @gorchestra/schema-language test`.
 - `docs/RULES.md` — canonical project-wide source-module and testing conventions.
 - `libs/AGENTS.md` — workspace package contracts and package child index.
 - `docs/nodes/AGENTS.md` — accepted Nodes language and architectural decisions at `libs/nodes`; start at [context](docs/nodes/CONTEXT.md) and relevant [ADRs](docs/nodes/adr/).

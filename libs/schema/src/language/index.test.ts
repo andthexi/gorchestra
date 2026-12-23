@@ -4,77 +4,101 @@ import { expect, expectTypeOf, it } from 'vitest'
 import { Argument } from '../argument/index.js'
 import { Rule } from '../rule/index.js'
 import { Schema } from '../schema/index.js'
-import type { Infer } from '../schema/types.js'
-import type { ValidationError } from '../shared.js'
+import type { Infer, SchemaWithRules } from '../schema/types.js'
+import type { ValidationError, ValidationResult } from '../shared.js'
 import { Type } from '../type/index.js'
 import { Language } from './index.js'
 
-function validateChild<Value>(schema: Schema<Value>, value: unknown): ReturnType<Schema<Value>['validate']> {
-	return Reflect.apply(Reflect.get(schema, 'validate'), schema, [value])
+function invoke(value: unknown, receiver: unknown, args: unknown[]): void {
+	Reflect.apply(value as (...arguments_: unknown[]) => unknown, receiver, args)
 }
 
-const minimumLength = new Rule({
+function valid<Value>(value: Value): ValidationResult<Value> {
+	return { valid: true, value }
+}
+
+function invalid(...messages: string[]): ValidationResult<never> {
+	return { valid: false, errors: [{ path: [], messages }] }
+}
+
+function atPath(errors: readonly ValidationError[], ...prefix: (string | number)[]): ValidationError[] {
+	return errors.map((error) => ({ path: [...prefix, ...error.path], messages: [...error.messages] }))
+}
+
+function mergeErrors(...groups: readonly ValidationError[][]): ValidationError[] {
+	const merged = new Map<string, ValidationError>()
+	for (const error of groups.flat()) {
+		const key = JSON.stringify(error.path)
+		const current = merged.get(key)
+		if (current === undefined) merged.set(key, { path: [...error.path], messages: [...error.messages] })
+		else current.messages.push(...error.messages)
+	}
+	return [...merged.values()]
+}
+
+const minimumLength = Rule.from({
 	arguments: [Argument.number(), Argument.optional(Argument.string())],
-	validate: (value: string, [minimum, message]) => (value.length >= (minimum ?? 0) ? true : (message ?? 'Too short')),
+	compile: (minimum: number, message?: string) =>
+		Schema.from<unknown>((value) => {
+			const size = typeof value === 'string' || Array.isArray(value) ? value.length : -1
+			return size >= (minimum ?? 0) ? valid(value) : invalid(message ?? 'Too short')
+		}),
 })
 
-const textType = Type.primitive({
+type TextRules = { min: typeof minimumLength }
+type TextAuthoring = () => SchemaWithRules<Schema<string, TextRules>, TextRules>
+const textType = Type.from<TextAuthoring, TextRules>({
 	rules: { min: minimumLength },
-	validate: (value: string) => (typeof value === 'string' ? true : 'Expected text'),
+	compile: () =>
+		Schema.from<string>((value) => (typeof value === 'string' ? valid(value) : invalid('Expected text'))),
 })
 
-const listType = Type.composite({
-	arguments: [Argument.schema()],
-	validate: (value: readonly unknown[]) => (Array.isArray(value) ? true : 'Expected a list'),
-	factory:
-		(create) =>
-		<Value>(element: Schema<Value>) =>
-			create<readonly Value[]>((context) => {
-				const value = context.value
-				const collect = (errors: Parameters<typeof context.collectErrors>[0], segment: number) =>
-					context.collectErrors(errors, segment)
-				for (const [index, item] of (value as readonly unknown[]).entries()) {
-					const validation = validateChild(element, item)
-					if (!validation.valid) collect(validation.errors, index)
-				}
-				return true
-			}),
-})
-
-const boxType = Type.composite({
-	arguments: [Argument.schema()],
-	validate: (value: { value: unknown }) =>
-		value !== null && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, 'value')
-			? true
-			: 'Expected a box',
-	factory:
-		(create) =>
-		<Value>(child: Schema<Value>) =>
-			create<{ value: Value }>((context) => {
-				const value = context.value
-				const collect = (errors: Parameters<typeof context.collectErrors>[0], segment: string) =>
-					context.collectErrors(errors, segment)
-				const result = validateChild(child, (value as { value: unknown }).value)
-				if (!result.valid) collect(result.errors, 'value')
-				return true
-			}),
-})
-
-const language = new Language({ text: textType, list: listType, box: boxType })
+const language = Language.from({ text: textType })
 const types = language.compile()
 
-type NestedValue = Infer<ReturnType<typeof types.box>>
-
 it('validates through a nested generic Language and round-trips its public description', () => {
-	const schema = types.box(types.list(types.text().min(2, 'Text is too short')))
-	const submitted: NestedValue = { value: ['Ada', ''] }
+	const listType = Type.from({
+		arguments: [Argument.schema()],
+		compile: <Value>(element: Schema<Value>) =>
+			Schema.from<readonly Value[]>((value) => {
+				if (!Array.isArray(value)) return invalid('Expected a list')
+				const errors = value.flatMap((item, index) => {
+					const result = element.validate(item)
+					return result.valid ? [] : atPath(result.errors, index)
+				})
+				return errors.length === 0
+					? valid(value as readonly Value[])
+					: { valid: false, errors: mergeErrors(errors) }
+			}),
+	})
+	const boxType = Type.from({
+		arguments: [Argument.schema()],
+		compile: <Value>(child: Schema<Value>) =>
+			Schema.from<{ value: Value }>((value) => {
+				if (
+					value === null ||
+					typeof value !== 'object' ||
+					Array.isArray(value) ||
+					!Object.hasOwn(value, 'value')
+				)
+					return invalid('Expected a box')
+				const result = child.validate((value as { value: unknown }).value)
+				return result.valid
+					? valid(value as { value: Value })
+					: { valid: false, errors: atPath(result.errors, 'value') }
+			}),
+	})
+	const nestedLanguage = Language.from({ text: textType, list: listType, box: boxType })
+	const nestedTypes = nestedLanguage.compile()
+	const schema = nestedTypes.box(nestedTypes.list(nestedTypes.text().min(2, 'Text is too short')))
+	const submitted = { value: ['Ada', ''] }
 	const result = schema.validate(submitted)
 
 	expect(result).toEqual({ valid: false, errors: [{ path: ['value', 1], messages: ['Text is too short'] }] })
 	expectTypeOf<Infer<typeof schema>>().toEqualTypeOf<{ value: readonly string[] }>()
 
 	const description = schema.describe()
-	const restored = language.restore(JSON.parse(JSON.stringify(description)) as unknown)
+	const restored = nestedLanguage.restore(JSON.parse(JSON.stringify(description)) as unknown)
 
 	expect(restored).toBeInstanceOf(Schema)
 	expect(restored.describe()).toEqual(description)
@@ -82,8 +106,8 @@ it('validates through a nested generic Language and round-trips its public descr
 })
 
 it('returns the submitted value identity after successful validation', () => {
-	const schema = types.box(types.list(types.text()))
-	const submitted = { value: ['Ada'] }
+	const schema = types.text()
+	const submitted = 'Ada'
 	const result = schema.validate(submitted)
 
 	expect(result).toEqual({ valid: true, value: submitted })
@@ -92,11 +116,12 @@ it('returns the submitted value identity after successful validation', () => {
 
 it('propagates an authored thrown value unchanged', () => {
 	const thrown = new Error('authored failure')
-	const throwingLanguage = new Language({
-		throwing: Type.primitive<unknown>({
-			validate: () => {
-				throw thrown
-			},
+	const throwingLanguage = Language.from({
+		throwing: Type.from({
+			compile: () =>
+				Schema.from<unknown>(() => {
+					throw thrown
+				}),
 		}),
 	})
 	const schema = throwingLanguage.compile().throwing()
@@ -123,7 +148,7 @@ it('returns native Valleyed PipeError for a description that does not match the 
 	expect(caught).toBeInstanceOf(PipeError)
 })
 
-it('describes all argument descriptors and normalizes only authored configuration', () => {
+it('describes argument descriptors and normalizes only authored configuration', () => {
 	const descriptors = [
 		Argument.string({ label: 'Text' }),
 		Argument.number(),
@@ -145,39 +170,38 @@ it('describes all argument descriptors and normalizes only authored configuratio
 		{ type: 'record', argument: { type: 'number' } },
 		{ type: 'list', argument: { type: 'string' } },
 	])
-	expect(() => {
-		Reflect.apply(Argument.list.bind(Argument), Argument, [Argument.optional(Argument.string())])
-	}).toThrow(PipeError)
+	expect(() => invoke(Argument.list.bind(Argument), Argument, [Argument.optional(Argument.string())])).toThrow(
+		PipeError,
+	)
 	expect(() => Argument.number({ label: 4 } as never)).toThrow(PipeError)
-	expect(() => {
-		new Rule({
+	expect(() =>
+		Rule.from({
 			arguments: [Argument.optional(Argument.string()), Argument.number()],
-			validate: (_value: unknown) => true,
-		})
-	}).toThrow(PipeError)
-	expect(() => {
-		Type.primitive({
+			compile: () => Schema.from<unknown>(() => valid(undefined)),
+		}),
+	).toThrow(PipeError)
+	expect(() =>
+		Type.from({
 			arguments: [Argument.optional(Argument.string()), Argument.number()],
-			validate: (_value: unknown) => true,
-		})
-	}).toThrow(PipeError)
+			compile: () => Schema.from<unknown>(() => valid(undefined)),
+		}),
+	).toThrow(PipeError)
 
 	let observedRecord: Record<string, number | undefined> | undefined
 	let observedEnabled: boolean | undefined
-	const configurationType = Type.composite({
+	const configurationType = Type.from({
 		arguments: [
 			Argument.record(Argument.optional(Argument.number())),
 			Argument.optional(Argument.string()),
 			Argument.optional(Argument.boolean()),
 		],
-		validate: (_value: unknown) => true,
-		factory: (create) => (record: Record<string, number | undefined>, _message?: string, enabled?: boolean) => {
+		compile: (record: Record<string, number | undefined>, _message?: string, enabled?: boolean) => {
 			observedRecord = record
 			observedEnabled = enabled
-			return create<unknown>(() => true)
+			return Schema.from<unknown>(() => valid(undefined))
 		},
 	})
-	const configuredLanguage = new Language({ configured: configurationType })
+	const configuredLanguage = Language.from({ configured: configurationType })
 	const originalRecord = { keep: -0, omit: undefined }
 	const configured = configuredLanguage.compile().configured(originalRecord, 'enabled', false)
 
@@ -189,39 +213,38 @@ it('describes all argument descriptors and normalizes only authored configuratio
 	expect(configuredLanguage.restore(JSON.parse(JSON.stringify(configured.describe()))).describe()).toEqual(
 		configured.describe(),
 	)
-	expect(() => {
-		Reflect.apply(configuredLanguage.compile().configured, undefined, [{ bad: 'not a number' }])
-	}).toThrow(PipeError)
-	expect(() => {
-		Reflect.apply(configuredLanguage.compile().configured, undefined, [{ keep: 1, omit: 'wrong' }])
-	}).toThrow(PipeError)
-	expect(() => {
-		Reflect.apply(configuredLanguage.compile().configured, undefined, [{ ok: 1 }, 'first', false, 'extra'])
-	}).toThrow(PipeError)
+	expect(() => invoke(configuredLanguage.compile().configured, undefined, [{ bad: 'not a number' }])).toThrow(
+		PipeError,
+	)
+	expect(() => invoke(configuredLanguage.compile().configured, undefined, [{ keep: 1, omit: 'wrong' }])).toThrow(
+		PipeError,
+	)
+	expect(() =>
+		invoke(configuredLanguage.compile().configured, undefined, [{ ok: 1 }, 'first', false, 'extra']),
+	).toThrow(PipeError)
+
 	const unchangedRecord = { count: 3 }
 	let forwardedRecord: Record<string, number> | undefined
-	const identityConfigType = Type.composite({
+	const identityConfigType = Type.from({
 		arguments: [Argument.record(Argument.number())],
-		validate: (_value: unknown) => true,
-		factory: (create) => (record: Record<string, number>) => {
+		compile: (record: Record<string, number>) => {
 			forwardedRecord = record
-			return create<unknown>(() => true)
+			return Schema.from<unknown>(() => valid(undefined))
 		},
 	})
-	new Language({ identityConfig: identityConfigType }).compile().identityConfig(unchangedRecord)
+	Language.from({ identityConfig: identityConfigType }).compile().identityConfig(unchangedRecord)
 	expect(forwardedRecord).toBe(unchangedRecord)
 
 	let trailingOptional: string | undefined = 'not called'
-	const trailingOptionalType = Type.composite({
+	const trailingOptionalType = Type.from({
 		arguments: [Argument.number(), Argument.optional(Argument.string())],
-		validate: (_value: unknown) => true,
-		factory: (create) => (_required: number, optional?: string) => {
+		compile: (_required: number, optional?: string) => {
 			trailingOptional = optional
-			return create<unknown>(() => true)
+			return Schema.from<unknown>(() => valid(undefined))
 		},
 	})
-	const trailingOptionalLanguage = new Language({ trailingOptional: trailingOptionalType })
-	const normalized = trailingOptionalLanguage.compile().trailingOptional(4, undefined)
+	const trailingOptionalLanguage = Language.from({ trailingOptional: trailingOptionalType })
+	const normalized = trailingOptionalLanguage.compile().trailingOptional(4)
 
 	expect(trailingOptional).toBeUndefined()
 	expect(normalized.describe()).toEqual({ type: 'trailingOptional', arguments: [4] })
@@ -230,20 +253,17 @@ it('describes all argument descriptors and normalizes only authored configuratio
 	expect(optionalRuleSchema.describe()).toEqual({ type: 'text', rules: [{ type: 'min', arguments: [2] }] })
 	expect(optionalRuleSchema.validate('')).toEqual({ valid: false, errors: [{ path: [], messages: ['Too short'] }] })
 	const invalidRuleSchema = types.text()
-	expect(() => {
-		Reflect.apply(invalidRuleSchema.min, invalidRuleSchema, ['not a number'])
-	}).toThrow(PipeError)
+	expect(() => invoke(invalidRuleSchema.min, invalidRuleSchema, ['not a number'])).toThrow(PipeError)
 
 	let observedNested: readonly Record<string, number | undefined>[] | undefined
-	const nestedConfigurationType = Type.composite({
+	const nestedConfigurationType = Type.from({
 		arguments: [Argument.list(Argument.record(Argument.optional(Argument.number())))],
-		validate: (_value: unknown) => true,
-		factory: (create) => (items: readonly Record<string, number | undefined>[]) => {
+		compile: (items: readonly Record<string, number | undefined>[]) => {
 			observedNested = items
-			return create<unknown>(() => true)
+			return Schema.from<unknown>(() => valid(undefined))
 		},
 	})
-	const nestedConfigurationLanguage = new Language({ nested: nestedConfigurationType })
+	const nestedConfigurationLanguage = Language.from({ nested: nestedConfigurationType })
 	const nestedConfigurationSource = [{ zero: -0, omit: undefined }]
 	const nestedConfiguration = nestedConfigurationLanguage.compile().nested(nestedConfigurationSource)
 	expect(observedNested?.[0]?.zero).toBe(0)
@@ -251,20 +271,23 @@ it('describes all argument descriptors and normalizes only authored configuratio
 	expect(nestedConfigurationSource).toEqual([{ zero: -0, omit: undefined }])
 	expect(nestedConfiguration.describe()).toEqual({ type: 'nested', arguments: [[{ zero: 0 }]] })
 
-	const emptyContainerType = Type.composite({
+	const emptyContainerType = Type.from({
 		arguments: [Argument.list(Argument.string()), Argument.record(Argument.number())],
-		validate: (_value: unknown) => true,
-		factory: (create) => (_items: readonly string[], _fields: Record<string, number>) =>
-			create<unknown>(() => true),
+		compile: (_items: readonly string[], _fields: Record<string, number>) =>
+			Schema.from<unknown>(() => valid(undefined)),
 	})
-	const emptyContainerSchema = new Language({ empty: emptyContainerType }).compile().empty([], {})
+	const emptyContainerSchema = Language.from({ empty: emptyContainerType }).compile().empty([], {})
 	expect(emptyContainerSchema.describe()).toEqual({ type: 'empty', arguments: [[], {}] })
 
-	const noArgumentType = Type.primitive({
-		rules: { check: new Rule({ validate: (_value: string) => true }) },
-		validate: (value: string) => (typeof value === 'string' ? true : 'Expected text'),
+	type EmptyRules = { check: typeof noArgumentRule }
+	type NoArgumentAuthoring = () => SchemaWithRules<Schema<string, EmptyRules>, EmptyRules>
+	const noArgumentRule = Rule.from({ compile: () => Schema.from<string>(() => valid('')) })
+	const noArgumentType = Type.from<NoArgumentAuthoring, EmptyRules>({
+		rules: { check: noArgumentRule },
+		compile: () =>
+			Schema.from<string>((value) => (typeof value === 'string' ? valid(value) : invalid('Expected text'))),
 	})
-	const noArgumentLanguage = new Language({ noArgument: noArgumentType })
+	const noArgumentLanguage = Language.from({ noArgument: noArgumentType })
 	const noArgumentSchema = noArgumentLanguage.compile().noArgument().check()
 	expect(noArgumentType.describe()).toEqual({ rules: { check: {} } })
 	expect(noArgumentSchema.describe()).toEqual({ type: 'noArgument', rules: [{ type: 'check' }] })
@@ -298,178 +321,154 @@ it('describes all argument descriptors and normalizes only authored configuratio
 	)
 })
 
-it('orders type, composite, and Rule checks and groups root messages without loss', () => {
+it('orders Type and Rule checks and groups root messages without loss', () => {
 	const order: string[] = []
-	const first = new Rule({
-		validate: (_value: string) => {
-			order.push('first')
-			return 'same'
-		},
-	})
-	const second = new Rule({
-		validate: (_value: string) => {
-			order.push('second')
-			return 'same'
-		},
-	})
-	const orderedType = Type.composite({
-		rules: { first, second },
-		validate: (value: string) => {
-			order.push('type')
-			return typeof value === 'string' ? true : 'not text'
-		},
-		factory: (create) => () =>
-			create<string>((_context) => {
-				order.push('composite')
-				return true
+	const first = Rule.from({
+		compile: () =>
+			Schema.from<string>(() => {
+				order.push('first')
+				return invalid('same')
 			}),
 	})
-	const ordered = new Language({ ordered: orderedType }).compile().ordered().first().second()
-	const validation = ordered.validate('x')
-	expect(validation).toEqual({
-		valid: false,
-		errors: [{ path: [], messages: ['same', 'same'] }],
+	const second = Rule.from({
+		compile: () =>
+			Schema.from<string>(() => {
+				order.push('second')
+				return invalid('same')
+			}),
 	})
-	expect(order).toEqual(['type', 'composite', 'first', 'second'])
+	type OrderedRules = { first: typeof first; second: typeof second }
+	type OrderedAuthoring = () => SchemaWithRules<Schema<string, OrderedRules>, OrderedRules>
+	const orderedType = Type.from<OrderedAuthoring, OrderedRules>({
+		rules: { first, second },
+		compile: () =>
+			Schema.from<string>((value) => {
+				order.push('type')
+				return typeof value === 'string' ? valid(value) : invalid('not text')
+			}),
+	})
+	const ordered = Language.from({ ordered: orderedType }).compile().ordered().first().second()
+	const validation = ordered.validate('x')
+	expect(validation).toEqual({ valid: false, errors: [{ path: [], messages: ['same', 'same'] }] })
+	expect(order).toEqual(['type', 'first', 'second'])
 
 	order.length = 0
 	expect(ordered.validate(42)).toEqual({ valid: false, errors: [{ path: [], messages: ['not text'] }] })
 	expect(order).toEqual(['type'])
 
-	const rootRule = new Rule({ validate: (_value: string) => 'root rule' })
-	const rootType = Type.primitive({
+	const rootRule = Rule.from({ compile: () => Schema.from<string>(() => invalid('root rule')) })
+	type RootRules = { rootRule: typeof rootRule }
+	type RootAuthoring = () => SchemaWithRules<Schema<string, RootRules>, RootRules>
+	const rootType = Type.from<RootAuthoring, RootRules>({
 		rules: { rootRule },
-		validate: (value: string) => (typeof value === 'string' ? true : 'Expected text'),
+		compile: () =>
+			Schema.from<string>((value) => (typeof value === 'string' ? valid(value) : invalid('Expected text'))),
 	})
-	const rootSchema = new Language({ root: rootType }).compile().root().rootRule()
+	const rootSchema = Language.from({ root: rootType }).compile().root().rootRule()
 	expect(rootSchema.validate('x')).toEqual({ valid: false, errors: [{ path: [], messages: ['root rule'] }] })
 	const groupedRoot = rootSchema.rootRule().rootRule()
 	expect(groupedRoot.validate('x')).toEqual({
 		valid: false,
 		errors: [{ path: [], messages: ['root rule', 'root rule', 'root rule'] }],
 	})
-	const collectedSchema = Type.composite({
+
+	const collectedType = Type.from({
 		arguments: [Argument.schema()],
-		validate: (_value: unknown) => true,
-		factory: (create) => (child: Schema<unknown>) =>
-			create<unknown>((context) => {
-				const initial: ValidationError[] = [
-					{ path: ['child'], messages: ['first', 'first'] },
-					{ path: ['child', 0], messages: ['second'] },
-				]
-				const snapshot = structuredClone(initial)
-				context.collectErrors(initial, 'outer')
-				context.collectErrors(initial, 'outer')
-				expect(initial).toEqual(snapshot)
-				const selected = child.validate(context.value)
-				if (selected.valid) return true
-				context.collectErrors(selected.errors, 0)
-				context.collectErrors(selected.errors, '0')
-				context.collectErrors([{ path: [], messages: ['same'] }], '0')
-				return true
+		compile: (child: Schema<unknown>) =>
+			Schema.from<unknown>((value) => {
+				const selected = child.validate(value)
+				if (selected.valid) return valid(value)
+				return {
+					valid: false,
+					errors: mergeErrors(
+						atPath(selected.errors, 'outer', 'child'),
+						atPath(selected.errors, 'outer', 'child'),
+						atPath(selected.errors, 0),
+						atPath(selected.errors, '0'),
+						[{ path: ['0'], messages: ['same'] }],
+					),
+				}
 			}),
 	})
-	const collected = new Language({ collected: collectedSchema })
-		.compile()
-		.collected(types.text().min(2, 'same').min(2, 'same'))
+	const collectedLanguage = Language.from({ collected: collectedType })
+	const collected = collectedLanguage.compile().collected(types.text().min(2, 'same').min(2, 'same'))
 	const repeatedCollection = collected.validate('')
-	let collectedContextKeys: string[] = []
-	const uncollectedAlternative = Type.composite({
+	const uncollectedAlternative = Type.from({
 		arguments: [Argument.schema()],
-		validate: (_value: unknown) => true,
-		factory: (create) => (child: Schema<unknown>) =>
-			create<unknown>((context) => {
-				const failure = child.validate(context.value)
-				if (!failure.valid) void failure.errors
-				return true
+		compile: (child: Schema<unknown>) =>
+			Schema.from<unknown>((value) => {
+				child.validate(value)
+				return valid(value)
 			}),
 	})
-	const uncollected = new Language({ uncollected: uncollectedAlternative })
+	const uncollected = Language.from({ uncollected: uncollectedAlternative })
 		.compile()
 		.uncollected(types.text().min(2, 'ignored'))
 	expect(uncollected.validate('')).toEqual({ valid: true, value: '' })
-	const contextShapeType = Type.composite({
-		validate: (_value: unknown) => true,
-		factory: (create) => () =>
-			create<unknown>((context) => {
-				collectedContextKeys = Object.keys(context).sort()
-				const supplied: ValidationError[] = [{ path: ['inner'], messages: ['nested'] }]
-				const before = structuredClone(supplied)
-				context.collectErrors(supplied, 'outer')
-				context.collectErrors(supplied, 'outer')
-				expect(supplied).toEqual(before)
-				return true
-			}),
-	})
-	const contextShape = new Language({ contextShape: contextShapeType }).compile().contextShape()
-	expect(contextShape.validate('value')).toEqual({
-		valid: false,
-		errors: [{ path: ['outer', 'inner'], messages: ['nested', 'nested'] }],
-	})
-	expect(collectedContextKeys).toEqual(['collectErrors', 'value'])
 	expect(repeatedCollection).toEqual({
 		valid: false,
 		errors: [
-			{ path: ['outer', 'child'], messages: ['first', 'first', 'first', 'first'] },
-			{ path: ['outer', 'child', 0], messages: ['second', 'second'] },
+			{ path: ['outer', 'child'], messages: ['same', 'same', 'same', 'same'] },
 			{ path: [0], messages: ['same', 'same'] },
 			{ path: ['0'], messages: ['same', 'same', 'same'] },
 		],
 	})
-	expect(collected.validate('')).toEqual({
-		valid: false,
-		errors: [
-			{ path: ['outer', 'child'], messages: ['first', 'first', 'first', 'first'] },
-			{ path: ['outer', 'child', 0], messages: ['second', 'second'] },
-			{ path: [0], messages: ['same', 'same'] },
-			{ path: ['0'], messages: ['same', 'same', 'same'] },
-		],
-	})
+	expect(collected.validate('')).toEqual(repeatedCollection)
 })
 
 it('validates mixed record/list/box composition with typed paths and optional-record omission', () => {
-	const recordType = Type.composite({
+	const recordType = Type.from({
 		arguments: [Argument.record(Argument.optional(Argument.schema()))],
-		validate: (value: unknown) =>
-			value !== null && typeof value === 'object' && !Array.isArray(value) ? true : 'Expected a record',
-		factory: (create) => (fields: Record<string, Schema<unknown> | undefined>) =>
-			create<Record<string, unknown>>((context) => {
-				const value = context.value as Record<string, unknown>
+		compile: (fields: Record<string, Schema<unknown> | undefined>) =>
+			Schema.from<Record<string, unknown>>((value) => {
+				if (value === null || typeof value !== 'object' || Array.isArray(value))
+					return invalid('Expected a record')
+				const errors: ValidationError[] = []
 				for (const [key, field] of Object.entries(fields)) {
 					if (field === undefined) continue
-					const result = validateChild(field, value[key])
-					if (!result.valid) context.collectErrors(result.errors, key)
+					const result = field.validate((value as Record<string, unknown>)[key])
+					if (!result.valid) errors.push(...atPath(result.errors, key))
 				}
-				return true
+				return errors.length === 0
+					? valid(value as Record<string, unknown>)
+					: { valid: false, errors: mergeErrors(errors) }
 			}),
 	})
-	const listType = Type.composite({
+	const listType = Type.from({
 		arguments: [Argument.schema()],
-		validate: (value: unknown) => (Array.isArray(value) ? true : 'Expected a list'),
-		factory: (create) => (child: Schema<unknown>) =>
-			create<readonly unknown[]>((context) => {
-				for (const [index, item] of (context.value as readonly unknown[]).entries()) {
-					const result = validateChild(child, item)
-					if (!result.valid) context.collectErrors(result.errors, index)
+		compile: (child: Schema<unknown>) =>
+			Schema.from<readonly unknown[]>((value) => {
+				if (!Array.isArray(value)) return invalid('Expected a list')
+				const errors = value.flatMap((item, index) => {
+					const result = child.validate(item)
+					return result.valid ? [] : atPath(result.errors, index)
+				})
+				return errors.length === 0 ? valid(value) : { valid: false, errors: mergeErrors(errors) }
+			}),
+	})
+	const boxType = Type.from({
+		arguments: [Argument.schema()],
+		compile: (child: Schema<unknown>) =>
+			Schema.from<{ value: unknown }>((value) => {
+				if (
+					value === null ||
+					typeof value !== 'object' ||
+					Array.isArray(value) ||
+					!Object.hasOwn(value, 'value')
+				)
+					return invalid('Expected a box')
+				const result = child.validate((value as { value: unknown }).value)
+				if (result.valid) return valid(value as { value: unknown })
+				return {
+					valid: false,
+					errors: mergeErrors(
+						atPath(result.errors, 'value'),
+						[{ path: [], messages: ['box rejected'] }].map((error) => ({ ...error, path: ['value'] })),
+					),
 				}
-				return true
 			}),
 	})
-	const boxType = Type.composite({
-		arguments: [Argument.schema()],
-		validate: (value: unknown) =>
-			value !== null && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, 'value')
-				? true
-				: 'Expected a box',
-		factory: (create) => (child: Schema<unknown>) =>
-			create<{ value: unknown }>((context) => {
-				const result = validateChild(child, (context.value as { value: unknown }).value)
-				if (!result.valid) context.collectErrors(result.errors, 'value')
-				if (!result.valid) context.collectErrors([{ path: [], messages: ['box rejected'] }], 'value')
-				return true
-			}),
-	})
-	const mixedLanguage = new Language({ text: textType, record: recordType, list: listType, box: boxType })
+	const mixedLanguage = Language.from({ text: textType, record: recordType, list: listType, box: boxType })
 	const mixed = mixedLanguage.compile()
 	const row = mixed.record({
 		'0': mixed.text().min(2, 'short').min(3, 'short').min(3, 'dotted'),
@@ -536,21 +535,20 @@ it('validates mixed record/list/box composition with typed paths and optional-re
 })
 
 it('checks exact tuple lengths and reports failing children at numeric indexes', () => {
-	const tupleType = Type.composite({
+	const tupleType = Type.from({
 		arguments: [Argument.list(Argument.schema())],
-		validate: (value: unknown) => (Array.isArray(value) ? true : 'Expected a tuple'),
-		factory: (create) => (children: readonly Schema<unknown>[]) =>
-			create<readonly unknown[]>((context) => {
-				const value = context.value as readonly unknown[]
-				if (value.length !== children.length) return `Expected exactly ${children.length} items`
-				for (const [index, child] of children.entries()) {
-					const result = validateChild(child, value[index])
-					if (!result.valid) context.collectErrors(result.errors, index)
-				}
-				return true
+		compile: (children: readonly Schema<unknown>[]) =>
+			Schema.from<readonly unknown[]>((value) => {
+				if (!Array.isArray(value)) return invalid('Expected a tuple')
+				if (value.length !== children.length) return invalid(`Expected exactly ${children.length} items`)
+				const errors = children.flatMap((child, index) => {
+					const result = child.validate(value[index])
+					return result.valid ? [] : atPath(result.errors, index)
+				})
+				return errors.length === 0 ? valid(value) : { valid: false, errors: mergeErrors(errors) }
 			}),
 	})
-	const tupleLanguage = new Language({ text: textType, tuple: tupleType })
+	const tupleLanguage = Language.from({ text: textType, tuple: tupleType })
 	const compiled = tupleLanguage.compile()
 
 	for (const length of [0, 1, 2, 3, 5, 12, 37]) {
@@ -568,9 +566,9 @@ it('checks exact tuple lengths and reports failing children at numeric indexes',
 				valid: false,
 				errors: [{ path: [], messages: [`Expected exactly ${length} items`] }],
 			})
-			const invalid: unknown[] = [...value]
-			invalid[length - 1] = 42
-			expect(tuple.validate(invalid)).toEqual({
+			const malformed: unknown[] = [...value]
+			malformed[length - 1] = 42
+			expect(tuple.validate(malformed)).toEqual({
 				valid: false,
 				errors: [{ path: [length - 1], messages: ['Expected text'] }],
 			})
@@ -579,19 +577,27 @@ it('checks exact tuple lengths and reports failing children at numeric indexes',
 })
 
 it('rejects malformed descriptors, configuration, and strict mismatched ASTs with PipeError', () => {
-	const configuredType = Type.composite({
+	const configuredType = Type.from({
 		arguments: [Argument.number()],
-		validate: (_value: unknown) => true,
-		factory: (create) => (_number: number) => create<unknown>(() => true),
+		compile: (_number: number) => Schema.from<unknown>(() => valid(undefined)),
 	})
-	const strictType = Type.primitive({
-		rules: { exact: new Rule({ arguments: [Argument.number()], validate: (_value: string) => true }) },
-		validate: (value: string) => (typeof value === 'string' ? true : 'Expected text'),
+	const minimumRule = Rule.from({
+		arguments: [Argument.number()],
+		compile: (_expected: number) => Schema.from<string>(() => valid('')),
 	})
-	const strictLanguage = new Language({ configured: configuredType, strict: strictType })
+	type StrictRules = { exact: typeof minimumRule }
+	type StrictAuthoring = () => SchemaWithRules<Schema<string, StrictRules>, StrictRules>
+	const strictType = Type.from<StrictAuthoring, StrictRules>({
+		rules: { exact: minimumRule },
+		compile: () =>
+			Schema.from<string>((value) => (typeof value === 'string' ? valid(value) : invalid('Expected text'))),
+	})
+	const strictLanguage = Language.from({ configured: configuredType, strict: strictType })
 	const strictSchema = strictLanguage.compile().strict().exact(3)
 	expect(strictLanguage.restore(strictSchema.describe()).describe()).toEqual(strictSchema.describe())
-	const foreignLanguage = new Language({ foreign: Type.primitive({ validate: (_value: string) => true }) })
+	const foreignLanguage = Language.from({
+		foreign: Type.from({ compile: () => Schema.from<string>(() => valid('')) }),
+	})
 	const invalidDescriptions: unknown[] = [
 		null,
 		{ type: 'missing' },
@@ -608,103 +614,97 @@ it('rejects malformed descriptors, configuration, and strict mismatched ASTs wit
 
 	for (const description of invalidDescriptions) expect(() => strictLanguage.restore(description)).toThrow(PipeError)
 	expect(() => strictLanguage.restore(foreignLanguage.compile().foreign().describe())).toThrow(PipeError)
-	expect(() => {
-		Reflect.apply(strictLanguage.compile().configured, undefined, [])
-	}).toThrow(PipeError)
-	expect(() => {
-		Reflect.apply(strictLanguage.compile().configured, undefined, ['wrong'])
-	}).toThrow(PipeError)
+	expect(() => invoke(strictLanguage.compile().configured, undefined, [])).toThrow(PipeError)
+	expect(() => invoke(strictLanguage.compile().configured, undefined, ['wrong'])).toThrow(PipeError)
 
 	const rejectedRuleKeys: string[] = []
-	for (const key of ['validate', 'describe', 'metadata', 'toString', 'constructor']) {
+	for (const key of ['compile', 'describe', 'metadata', 'toString', 'constructor']) {
 		try {
-			Type.primitive({ rules: { [key]: minimumLength }, validate: (_value: string) => true })
+			Type.from({ rules: { [key]: minimumLength }, compile: () => Schema.from<string>(() => valid('')) })
 		} catch (error) {
 			expect(error).toBeInstanceOf(PipeError)
 			rejectedRuleKeys.push(key)
 		}
 	}
-	expect(rejectedRuleKeys).toEqual(['validate', 'describe', 'metadata', 'toString', 'constructor'])
+	expect(rejectedRuleKeys).toEqual(['describe', 'metadata', 'toString', 'constructor'])
 
-	const malformedSchema = new Schema<unknown>(() => false as never)
-	expect(() => malformedSchema.validate('x')).toThrow(PipeError)
-	let authoredFactoryCalls = 0
-	const countedFactoryType = Type.composite({
+	let authoredCompileCalls = 0
+	const countedType = Type.from({
 		arguments: [Argument.schema()],
-		validate: (_value: unknown) => true,
-		factory: (create) => (child: Schema<unknown>) => {
-			authoredFactoryCalls += 1
-			return create<unknown>((context) => {
-				const result = child.validate(context.value)
-				if (!result.valid) context.collectErrors(result.errors)
-				return true
+		compile: (child: Schema<unknown>) => {
+			authoredCompileCalls += 1
+			return Schema.from<unknown>((value) => {
+				const result = child.validate(value)
+				return result.valid ? valid(value) : { valid: false, errors: result.errors }
 			})
 		},
 	})
-	const countedPrimitiveType = Type.primitive({ validate: (_value: string) => true })
-	const preflightLanguage = new Language({ counted: countedFactoryType, text: countedPrimitiveType })
+	const countedPrimitiveType = Type.from({ compile: () => Schema.from<string>(() => valid('')) })
+	const preflightLanguage = Language.from({ counted: countedType, text: countedPrimitiveType })
 	const validParent = preflightLanguage.compile().counted(preflightLanguage.compile().text())
-	expect(authoredFactoryCalls).toBe(1)
-	authoredFactoryCalls = 0
-	const nestedPreflightLanguage = new Language({ counted: countedFactoryType, text: countedPrimitiveType })
+	expect(authoredCompileCalls).toBe(1)
+	authoredCompileCalls = 0
+	const nestedPreflightLanguage = Language.from({ counted: countedType, text: countedPrimitiveType })
 	const invalidNestedDescription = {
 		type: 'counted',
 		arguments: [{ type: 'counted', arguments: [{ type: 'text', typo: true }] }],
 	}
 	expect(() => nestedPreflightLanguage.restore(invalidNestedDescription)).toThrow(PipeError)
-	expect(authoredFactoryCalls).toBe(0)
+	expect(authoredCompileCalls).toBe(0)
 	const validNestedDescription = {
 		type: 'counted',
 		arguments: [{ type: 'counted', arguments: [{ type: 'text' }] }],
 	}
 	const validNested = nestedPreflightLanguage.restore(validNestedDescription)
-	expect(authoredFactoryCalls).toBe(2)
+	expect(authoredCompileCalls).toBe(2)
 	expect(validNested).toBeInstanceOf(Schema)
-	authoredFactoryCalls = 0
+	authoredCompileCalls = 0
 	const nestedInvalidRule = {
 		type: 'counted',
 		arguments: [{ type: 'counted', arguments: [{ type: 'text' }] }],
 		rules: [{ type: 'min', arguments: [1] }],
 	}
 	expect(() => preflightLanguage.restore(nestedInvalidRule)).toThrow(PipeError)
-	expect(authoredFactoryCalls).toBe(0)
+	expect(authoredCompileCalls).toBe(0)
 	expect(validParent).toBeInstanceOf(Schema)
-	const invalidFactoryLanguage = new Language({
-		invalidFactory: Type.composite({
+	const invalidFactoryLanguage = Language.from({
+		invalidFactory: Type.from({
 			arguments: [Argument.number()],
-			validate: (_value: unknown) => true,
-			factory: (_create) => (() => ({})) as never,
+			compile: (_number: number) => ({}) as never,
 		}),
 	})
-	expect(() => Reflect.apply(invalidFactoryLanguage.compile().invalidFactory, undefined, [1])).toThrow(PipeError)
+	expect(() => invoke(invalidFactoryLanguage.compile().invalidFactory, undefined, [1])).toThrow(PipeError)
 })
 
-it('preserves an authored exception by identity from Type, Rule, and composite checks', () => {
+it('preserves an authored exception by identity from Type, Rule, and nested checks', () => {
 	const thrown = new Error('authored')
-	const throwingType = Type.primitive<unknown>({
-		validate: () => {
-			throw thrown
-		},
+	const throwingType = Type.from({
+		compile: () =>
+			Schema.from<unknown>(() => {
+				throw thrown
+			}),
 	})
 	let caught: unknown
 	try {
-		new Language({ throwing: throwingType }).compile().throwing().validate(null)
+		Language.from({ throwing: throwingType }).compile().throwing().validate(null)
 	} catch (error) {
 		caught = error
 	}
 	expect(caught).toBe(thrown)
 
-	const throwingRule = new Rule<string>({
-		validate: () => {
-			throw thrown
-		},
+	const throwingRule = Rule.from({
+		compile: () =>
+			Schema.from<string>(() => {
+				throw thrown
+			}),
 	})
-	const ruleSchema = new Language({
-		text: Type.primitive({ rules: { throwingRule }, validate: (_value: string) => true }),
+	type ThrowingRules = { throwingRule: typeof throwingRule }
+	type ThrowingAuthoring = () => SchemaWithRules<Schema<string, ThrowingRules>, ThrowingRules>
+	const throwingRuleType = Type.from<ThrowingAuthoring, ThrowingRules>({
+		rules: { throwingRule },
+		compile: () => Schema.from<string>(() => valid('')),
 	})
-		.compile()
-		.text()
-		.throwingRule()
+	const ruleSchema = Language.from({ text: throwingRuleType }).compile().text().throwingRule()
 	caught = undefined
 	try {
 		ruleSchema.validate('value')
@@ -713,14 +713,18 @@ it('preserves an authored exception by identity from Type, Rule, and composite c
 	}
 	expect(caught).toBe(thrown)
 
-	const throwingCheck = Type.composite({
-		validate: (_value: unknown) => true,
-		factory: (create) => () =>
-			create<string>(() => {
+	const throwingNested = Type.from({
+		arguments: [Argument.schema()],
+		compile: (child: Schema<unknown>) =>
+			Schema.from<string>((value) => child.validate(value) as ValidationResult<string>),
+	})
+	const checkSchema = Language.from({ checked: throwingNested })
+		.compile()
+		.checked(
+			Schema.from<unknown>(() => {
 				throw thrown
 			}),
-	})
-	const checkSchema = new Language({ checked: throwingCheck }).compile().checked()
+		)
 	caught = undefined
 	try {
 		checkSchema.validate('value')
@@ -731,22 +735,23 @@ it('preserves an authored exception by identity from Type, Rule, and composite c
 })
 
 it('validates submitted values without coercion, defaults, stripping, or mutation', () => {
-	const strictValueType = Type.primitive({
-		validate: (value: unknown) =>
-			value !== null &&
-			typeof value === 'object' &&
-			!Array.isArray(value) &&
-			typeof (value as { count?: unknown }).count === 'number'
-				? true
-				: 'Expected numeric count',
+	const strictValueType = Type.from({
+		compile: () =>
+			Schema.from<unknown>((value) =>
+				value !== null &&
+				typeof value === 'object' &&
+				!Array.isArray(value) &&
+				typeof (value as { count?: unknown }).count === 'number'
+					? valid(value)
+					: invalid('Expected numeric count'),
+			),
 	})
-	const schema = new Language({ strictValue: strictValueType }).compile().strictValue()
-	const noTransformType = Type.composite({
+	const schema = Language.from({ strictValue: strictValueType }).compile().strictValue()
+	const noTransformType = Type.from({
 		arguments: [Argument.number()],
-		validate: (_value: unknown) => true,
-		factory: (create) => (_number: number) => create<unknown>(() => 'no defaults'),
+		compile: (_number: number) => Schema.from<unknown>(() => invalid('no defaults')),
 	})
-	const noTransform = new Language({ noTransform: noTransformType }).compile().noTransform(123)
+	const noTransform = Language.from({ noTransform: noTransformType }).compile().noTransform(123)
 	const submitted = { count: 7, extra: 'retained' }
 	const result = schema.validate(submitted)
 
@@ -764,23 +769,153 @@ it('validates submitted values without coercion, defaults, stripping, or mutatio
 	const invalidMetadata = types.text()
 	expect(() => invalidMetadata.metadata({ label: 4 } as never)).toThrow(PipeError)
 	const invalidRule = types.text()
-	expect(() => {
-		Reflect.apply(invalidRule.min, invalidRule, ['3', 'too short'])
-	}).toThrow(PipeError)
-	const invalidRuleReturn = new Rule({ validate: (_value: string) => false as never })
-	const invalidRuleReturnSchema = new Language({
-		invalidRule: Type.primitive({ rules: { invalid: invalidRuleReturn }, validate: (_value: string) => true }),
+	expect(() => invoke(invalidRule.min, invalidRule, ['3', 'too short'])).toThrow(PipeError)
+
+	const invalidRuleReturn = Rule.from({
+		// @ts-expect-error malformed result is intentional for native runtime boundary coverage
+		compile: () => false,
 	})
-		.compile()
-		.invalidRule()
-		.invalid()
-	expect(() => invalidRuleReturnSchema.validate('x')).toThrow(PipeError)
-	const invalidTypeReturnSchema = new Language({
-		invalidType: Type.primitive({ validate: (_value: string) => 1 as never }),
+	const invalidRuleType = Type.from({
+		rules: { invalid: invalidRuleReturn },
+		compile: () => Schema.from<string>(() => valid('')),
 	})
-		.compile()
-		.invalidType()
-	expect(() => invalidTypeReturnSchema.validate('x')).toThrow(PipeError)
+	const invalidRuleReturnSchema = Language.from({ invalidRule: invalidRuleType }).compile().invalidRule()
+	expect(() => invoke(Reflect.get(invalidRuleReturnSchema, 'invalid'), invalidRuleReturnSchema, [])).toThrow(
+		PipeError,
+	)
+	expect(() => Type.from({ compile: () => 1 as never }).compile()).toThrow(PipeError)
 
 	expectTypeOf<Infer<ReturnType<typeof types.text>>>().toEqualTypeOf<string>()
+})
+
+it('retains ordinary consumer typing and generic compiler runtime behavior', () => {
+	const genericBox = Type.from({
+		arguments: [Argument.schema()],
+		compile: <Value>(child: Schema<Value>) =>
+			Schema.from<{ value: Value }>((value) => {
+				if (
+					value === null ||
+					typeof value !== 'object' ||
+					Array.isArray(value) ||
+					!Object.hasOwn(value, 'value')
+				)
+					return invalid('Expected a box')
+				const result = child.validate((value as { value: unknown }).value)
+				return result.valid
+					? valid(value as { value: Value })
+					: { valid: false, errors: atPath(result.errors, 'value') }
+			}),
+	})
+	type TupleRules = { min: typeof minimumLength }
+	type TupleAuthoring = <const Elements extends readonly Schema<unknown, unknown>[]>(
+		elements: Elements,
+	) => SchemaWithRules<
+		Schema<{ -readonly [Index in keyof Elements]: Infer<Elements[Index]> }, TupleRules>,
+		TupleRules
+	>
+	const tupleType = Type.from<TupleAuthoring, TupleRules>({
+		arguments: [Argument.list(Argument.schema())],
+		rules: { min: minimumLength },
+		compile: <const Elements extends readonly Schema<unknown, unknown>[]>(elements: Elements) => {
+			const validator = Schema.from<{ -readonly [Index in keyof Elements]: Infer<Elements[Index]> }>((value) => {
+				if (!Array.isArray(value)) return invalid('Expected a tuple')
+				if (value.length !== elements.length) return invalid(`Expected exactly ${elements.length} items`)
+				const errors = elements.flatMap((child, index) => {
+					const result = child.validate(value[index])
+					return result.valid ? [] : atPath(result.errors, index)
+				})
+				return errors.length === 0
+					? valid(value as { -readonly [Index in keyof Elements]: Infer<Elements[Index]> })
+					: { valid: false, errors: mergeErrors(errors) }
+			})
+			return validator
+		},
+	})
+	const observedConfiguration: [string, number | undefined][] = []
+	const configuredType = Type.from({
+		arguments: [Argument.string(), Argument.optional(Argument.number())],
+		compile: (label: string, count?: number) => {
+			observedConfiguration.push([label, count])
+			return Schema.from<string>(() => valid(label))
+		},
+	})
+	const language = Language.from({ text: textType, box: genericBox, tuple: tupleType, configured: configuredType })
+	const compiled = language.compile()
+	const boxed = compiled.box(compiled.text())
+	const tuple = compiled
+		.tuple([compiled.text(), compiled.box(compiled.text())] as const)
+		.metadata({ label: 'Tuple' })
+		.min(1)
+	const configured = compiled.configured('items', 4)
+	const widenedChildren: Schema<string>[] = [compiled.text(), compiled.text()]
+	const widenedTuple = compiled.tuple(widenedChildren)
+
+	expectTypeOf<Parameters<typeof minimumLength.compile>>().toEqualTypeOf<[number, (string | undefined)?]>()
+	expectTypeOf<typeof compiled.configured>().toEqualTypeOf<typeof configuredType.compile>()
+	expectTypeOf<Parameters<typeof compiled.configured>>().toEqualTypeOf<[string, (number | undefined)?]>()
+	expectTypeOf<Infer<typeof boxed>>().toEqualTypeOf<{ value: string }>()
+	expectTypeOf<Infer<typeof tuple>>().toEqualTypeOf<[string, { value: string }]>()
+	expectTypeOf<Infer<typeof widenedTuple>>().toEqualTypeOf<string[]>()
+	expectTypeOf<Infer<typeof configured>>().toEqualTypeOf<string>()
+	expectTypeOf<Infer<Schema<unknown>>>().toEqualTypeOf<unknown>()
+	expectTypeOf<Infer<Schema<never>>>().toEqualTypeOf<never>()
+	expect(widenedTuple).toBeInstanceOf(Schema)
+	expect(boxed).toBeInstanceOf(Schema)
+	expectTypeOf<Infer<Schema<(value: string) => Date>>>().toEqualTypeOf<(value: string) => Date>()
+	expect(observedConfiguration).toEqual([['items', 4]])
+	expect(configured.describe()).toEqual({ type: 'configured', arguments: ['items', 4] })
+	expect(tuple.describe()).toEqual({
+		type: 'tuple',
+		arguments: [[{ type: 'text' }, { type: 'box', arguments: [{ type: 'text' }] }]],
+		rules: [{ type: 'min', arguments: [1] }],
+		label: 'Tuple',
+	})
+	expect(tuple.validate(['text', { value: 'nested' }])).toMatchObject({ valid: true })
+	expect(tuple.validate(['only one'])).toEqual({
+		valid: false,
+		errors: [{ path: [], messages: ['Expected exactly 2 items'] }],
+	})
+
+	const numeric = Schema.from<number>((value) =>
+		typeof value === 'number' ? valid(value) : invalid('Expected number'),
+	)
+	const boolean = Schema.from<boolean>((value) =>
+		typeof value === 'boolean' ? valid(value) : invalid('Expected boolean'),
+	)
+	const tuple37Children = Array.from({ length: 37 }, (_, index) => {
+		switch (index % 4) {
+			case 0:
+				return compiled.text()
+			case 1:
+				return numeric
+			case 2:
+				return compiled.box(compiled.text())
+			default:
+				return compiled.tuple([boolean, compiled.text()] as const)
+		}
+	})
+	const tuple37Values = Array.from({ length: 37 }, (_, index) => {
+		switch (index % 4) {
+			case 0:
+				return 'text'
+			case 1:
+				return 1
+			case 2:
+				return { value: 'text' }
+			default:
+				return [true, 'text']
+		}
+	})
+	expect(compiled.tuple(tuple37Children).validate(tuple37Values)).toMatchObject({ valid: true })
+	expectTypeOf<
+		Infer<
+			Schema<{
+				readonly optional?: { readonly name: string; age: number }
+				readonly tuple: readonly [string, number?, ...boolean[]]
+			}>
+		>
+	>().toEqualTypeOf<{
+		readonly optional?: { readonly name: string; age: number }
+		readonly tuple: readonly [string, number?, ...boolean[]]
+	}>()
 })

@@ -4,4 +4,6 @@ InMemorySource is a caller-supplied catalog provider for the Nodes Source bounda
 
 Catalog entry objects use native Valleyed projection of declared `description`, `versions`, `nodes` and `node` fields; extra enumerable fields are ignored. Native property access/default behavior applies. The public Nodes instance validator also follows Valleyed's native `instanceOf` behavior; it is not a member-integrity check. Invalid catalogs throw Valleyed `PipeError` values.
 
+Catalog Node entries and `getNode` results use Nodes' shared erased `AnyNode` type, allowing heterogeneous precise `Node.from` values without changing runtime identity, validation, or acquisition behavior. This provider update does not make changes to Schema or schema-language implementations; the accepted shared-`s` migration remains pending.
+
 The package exports `InMemorySource` and its catalog input type. Its implementation and companion tests are named siblings under `libs/sources/inmemory/src/`, with `src/index.ts` as the separate public facade. See the [implemented package usage](../../../libs/sources/inmemory/README.md) and the shared [Nodes context](../../nodes/CONTEXT.md).

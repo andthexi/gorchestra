@@ -1,15 +1,8 @@
 import type { Infer, Schema } from '@gorchestra/schema'
 import { v } from 'valleyed'
 
-import {
-	childRequestsPipe,
-	strictObjectPipe,
-	type ChildRequest,
-	type JSONCompatible,
-	type JSONValue,
-} from '../protocol'
-
-export type { ChildRequest } from '../protocol/index.js'
+import type { ChildRequest, JSONCompatible, JSONValue } from '../protocol/index.js'
+import { childRequestsPipe, strictObjectPipe } from '../protocol/shared.js'
 
 export type ContractSchema = Schema<unknown, unknown>
 type ValidatedSchema<SchemaType extends ContractSchema> =
@@ -190,6 +183,13 @@ export class Node<
 	}
 }
 
+export type AnyNode = Node<
+	ContractSchema | undefined,
+	ContractSchema,
+	ContractSchema | undefined,
+	ContractSchema | undefined
+>
+
 const unknownValuePipe = v.any<unknown>()
 
 const successOutcomePipe = strictObjectPipe({ status: v.eq('success'), value: unknownValuePipe })
@@ -324,5 +324,3 @@ function isFailureDetails(value: unknown): value is FailureDetails {
 			return false
 	}
 }
-
-export type { JSONValue }

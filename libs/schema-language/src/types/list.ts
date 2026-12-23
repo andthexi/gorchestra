@@ -1,41 +1,39 @@
 import { Argument, Schema, Type } from '@gorchestra/schema'
-import type { AuthoredSchema, ValidationContext, ValidationResult } from '@gorchestra/schema'
+import type { SchemaWithRules, ValidationError } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 
-export const listType: Type<
-	unknown[],
-	[ReturnType<typeof Argument.schema>],
-	{ min: typeof minimumLength },
-	<Value>(element: Schema<Value>) => AuthoredSchema<Value[], { min: typeof minimumLength }>
-> = Type.composite({
+export type ListRules = { min: typeof minimumLength }
+export type ListAuthoring = <Value>(element: Schema<Value>) => SchemaWithRules<Schema<Value[]>, ListRules>
+
+export const listType: Type<ListAuthoring, ListRules> = Type.from<ListAuthoring, ListRules>({
 	label: 'List',
 	arguments: [Argument.schema({ label: 'Element schema' })],
 	rules: { min: minimumLength },
-	validate: (value: readonly unknown[]): ValidationResult => (Array.isArray(value) ? true : 'Must be an array'),
-	factory:
-		(create) =>
-		<Element>(element: Schema<Element>) => {
-			const listValidation = (context: ValidationContext): ValidationResult => {
-				for (const [index, item] of (context.value as readonly unknown[]).entries()) {
-					const result = Reflect.apply(element.validate, element, [item])
-					if (!result.valid) context.collectErrors(result.errors, index)
-				}
-				return true
-			}
-			return create<Element[]>(listValidation)
-		},
-})
+	compile: <Value>(element: Schema<Value>) =>
+		Schema.from<Value[]>((value) => {
+			if (!Array.isArray(value)) return { valid: false, errors: [{ path: [], messages: ['Must be an array'] }] }
 
-void minimumLength
+			const errors: ValidationError[] = []
+			for (const [index, item] of (value as readonly unknown[]).entries()) {
+				const result = Reflect.apply(element.validate, element, [item])
+				if (!result.valid)
+					errors.push(...result.errors.map((error) => ({ ...error, path: [index, ...error.path] })))
+			}
+			return errors.length === 0 ? { valid: true, value: value as Value[] } : { valid: false, errors }
+		}),
+})
 
 if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates each item and retains its indexed error path', () => {
-		const list = listType.compile('list')(
-			new Schema<string>(({ value }) => (typeof value === 'string' ? true : 'Must be text')),
+		const element = Schema.from<string>((value) =>
+			typeof value === 'string'
+				? { valid: true, value }
+				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
+		const list = listType.compile(element)
 		expect(list.validate(['ok', 2])).toEqual({
 			valid: false,
 			errors: [{ path: [1], messages: ['Must be text'] }],

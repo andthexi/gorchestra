@@ -1,42 +1,47 @@
-import { PipeError } from 'valleyed'
-
-import { Argument, checkedDescriptor, validDescriptorList } from '../argument/index.js'
 import type { Arguments, InferArguments } from '../argument/index.js'
-import { check, isRecord, validMetadataFields } from '../argument/shared.js'
-import type { Metadata, RuleDescription, ValidationResult } from '../shared.js'
-export type { RuleDescription } from '../shared.js'
+import { checkedDescriptor, validDescriptorList, check, isRecord, validMetadataFields } from '../argument/shared.js'
+import type { Schema } from '../schema/index.js'
+import type { Metadata, RuleDescription } from '../shared.js'
+import { registerRuleRuntime, runtimeRule } from './shared.js'
 
-export type RuleDefinition<Value, Args extends Arguments = []> = Metadata & {
+export type Compiler = (...args: never[]) => Schema<unknown>
+export type RuleDefinition<C extends Compiler> = Metadata & { arguments?: Arguments; compile: C }
+export type InferredRuleDefinition<Args extends Arguments, C extends Compiler> = Metadata & {
 	arguments?: Args
-	validate: (value: Value, args: InferArguments<Args>) => ValidationResult
+	compile: C & ((...args: InferArguments<Args>) => Schema<unknown>)
 }
+export class Rule<C extends Compiler> {
+	readonly compile: C
 
-export class Rule<Value, const Args extends Arguments = []> {
-	readonly arguments: Args
-	readonly validate: RuleDefinition<Value, Args>['validate']
-	readonly label: string | undefined
-	readonly description: string | undefined
-
-	constructor(definition: RuleDefinition<Value, Args>) {
+	protected constructor(definition: RuleDefinition<C>) {
 		check(definition, validRuleDefinition, 'Invalid Rule definition or argument ordering')
-		this.arguments = (definition.arguments === undefined ? [] : definition.arguments) as unknown as Args
-		this.validate = definition.validate
-		this.label = definition.label
-		this.description = definition.description
+		this.compile = definition.compile
+		const metadata = {
+			...(definition.label === undefined ? {} : { label: definition.label }),
+			...(definition.description === undefined ? {} : { description: definition.description }),
+		}
+		registerRuleRuntime(this, definition.arguments ?? [], metadata)
+	}
+
+	static from<const Args extends Arguments, C extends Compiler>(
+		definition: InferredRuleDefinition<Args, C>,
+	): Rule<C> {
+		return new Rule<C>(definition)
 	}
 
 	describe(): RuleDescription {
-		const arguments_ = this.arguments.map((argument) => checkedDescriptor(argument))
+		const runtime = runtimeRule(this)
+		const arguments_ = runtime.arguments.map((argument) => checkedDescriptor(argument))
 		return {
-			...(this.label === undefined ? {} : { label: this.label }),
-			...(this.description === undefined ? {} : { description: this.description }),
+			...(runtime.metadata.label === undefined ? {} : { label: runtime.metadata.label }),
+			...(runtime.metadata.description === undefined ? {} : { description: runtime.metadata.description }),
 			...(arguments_.length === 0 ? {} : { arguments: arguments_ }),
 		}
 	}
 }
 
 function validRuleDefinition(value: unknown): boolean {
-	if (!isRecord(value) || typeof value.validate !== 'function' || !validMetadataFields(value)) return false
+	if (!isRecord(value) || typeof value.compile !== 'function' || !validMetadataFields(value)) return false
 	const args = value.arguments === undefined ? [] : value.arguments
 	if (!validDescriptorList(args)) return false
 	let optional = false
@@ -46,35 +51,4 @@ function validRuleDefinition(value: unknown): boolean {
 		else if (optional) return false
 	}
 	return true
-}
-
-if (import.meta.vitest) {
-	const { expect, expectTypeOf, it } = import.meta.vitest
-
-	it('preserves argument types, validation behavior, and descriptions', () => {
-		const minimumLength = new Rule({
-			label: 'Minimum length',
-			arguments: [Argument.number(), Argument.optional(Argument.string())],
-			validate: (value: string, [minimum, message]) =>
-				value.length >= minimum ? true : (message ?? 'Too short'),
-		})
-
-		expectTypeOf<Parameters<typeof minimumLength.validate>[1]>().toEqualTypeOf<[number, (string | undefined)?]>()
-		expect(minimumLength.validate('text', [3])).toBe(true)
-		expect(minimumLength.validate('x', [2, 'Small'])).toBe('Small')
-		expect(minimumLength.describe()).toEqual({
-			label: 'Minimum length',
-			arguments: [{ type: 'number' }, { type: 'optional', argument: { type: 'string' } }],
-		})
-	})
-
-	it('rejects required Rule arguments following an optional one', () => {
-		expect(
-			() =>
-				new Rule({
-					arguments: [Argument.optional(Argument.string()), Argument.number()],
-					validate: (_value: unknown) => true,
-				}),
-		).toThrow(PipeError)
-	})
 }

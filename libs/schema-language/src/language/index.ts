@@ -1,14 +1,14 @@
 import { Language } from '@gorchestra/schema'
 
-import { minimumLength } from './rules/minimum-length.js'
-import { boxType } from './types/box.js'
-import { listType } from './types/list.js'
-import { numberType } from './types/number.js'
-import { objectType } from './types/object.js'
-import { stringType } from './types/string.js'
-import { tupleType } from './types/tuple.js'
+import { minimumLength } from '../rules/minimum-length.js'
+import { boxType } from '../types/box.js'
+import { listType } from '../types/list.js'
+import { numberType } from '../types/number.js'
+import { objectType } from '../types/object.js'
+import { stringType } from '../types/string.js'
+import { tupleType } from '../types/tuple.js'
 
-export const language = new Language({
+export const language = Language.from({
 	string: stringType,
 	number: numberType,
 	list: listType,
@@ -17,11 +17,12 @@ export const language = new Language({
 	object: objectType,
 })
 
+export const s = language.compile()
+
 if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('compiles and restores the assembled concrete language', () => {
-		const s = language.compile()
 		const schema = s.object({ name: s.string().min(2), tags: s.list(s.string()) })
 		const restored = language.restore(JSON.parse(JSON.stringify(schema.describe())))
 

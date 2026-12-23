@@ -1,51 +1,24 @@
 import { v } from 'valleyed'
 import type { PipeError } from 'valleyed'
 
-import type { ContractSchema, Node } from '../node/index.js'
-import { nodeReferencePipe, pinnedNodeReferencePipe } from '../protocol/index.js'
+import type { AnyNode } from '../node/index.js'
 import type { NodeReference, PinnedNodeReference } from '../protocol/index.js'
-import { getNodeResultPipe, getVersionResultPipe } from '../source/index.js'
+import { nodeReferencePipe, pinnedNodeReferencePipe } from '../protocol/shared.js'
 import type { Source } from '../source/index.js'
-
-type AcquiredNode = Node<
-	ContractSchema | undefined,
-	ContractSchema,
-	ContractSchema | undefined,
-	ContractSchema | undefined
->
+import { getNodeResultPipe, getVersionResultPipe } from '../source/shared.js'
 
 export type ResolutionError =
 	| { code: 'validation'; messages: { message: string; path?: string }[] }
 	| { code: 'not-found'; target: 'source' | 'package' | 'version' | 'node' }
 	| { code: 'acquisition'; message: string }
 
-export type LoadResult =
-	| {
-			status: 'success'
-			node: Node<
-				ContractSchema | undefined,
-				ContractSchema,
-				ContractSchema | undefined,
-				ContractSchema | undefined
-			>
-	  }
-	| { status: 'failure'; error: ResolutionError }
+export type LoadResult = { status: 'success'; node: AnyNode } | { status: 'failure'; error: ResolutionError }
 export type ResolveResult =
-	| {
-			status: 'success'
-			node: Node<
-				ContractSchema | undefined,
-				ContractSchema,
-				ContractSchema | undefined,
-				ContractSchema | undefined
-			>
-			reference: PinnedNodeReference
-	  }
-	| { status: 'failure'; error: ResolutionError }
+	{ status: 'success'; node: AnyNode; reference: PinnedNodeReference } | { status: 'failure'; error: ResolutionError }
 
 export class NodeResolver {
 	private readonly sources: Readonly<Record<string, Source>>
-	private readonly nodes: Map<string, AcquiredNode> = new Map()
+	private readonly nodes: Map<string, AnyNode> = new Map()
 	private readonly inFlightNodes: Map<string, Promise<LoadResult>> = new Map()
 
 	constructor(config: { sources: Record<string, Source> }) {

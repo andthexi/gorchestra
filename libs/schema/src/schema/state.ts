@@ -1,25 +1,19 @@
 import type { Arguments } from '../argument/index.js'
-import type { ArgumentDescription, ValidationError, ValidationResult } from '../shared.js'
+import type { ArgumentDescription, Metadata, ValidationResult } from '../shared.js'
+import type { Schema } from './index.js'
 
 export type RuleLike = {
-	arguments: Arguments
-	validate(this: void, value: unknown, args: readonly unknown[]): ValidationResult
+	readonly compile: (...args: never[]) => Schema<unknown>
 	describe(this: void): { label?: string; description?: string; arguments?: ArgumentDescription[] }
 }
-export type RuntimeRule = RuleLike
 export type Binding = { type: string; arguments: readonly unknown[]; descriptors: Arguments }
-export type RuleApplication = { type: string; arguments: readonly unknown[] }
+export type RuleApplication = { type: string; arguments: readonly unknown[]; schema: Schema<unknown> }
 export type SchemaState = {
-	check: (context: {
-		readonly value: unknown
-		collectErrors(errors: readonly ValidationError[], segment?: string | number): void
-	}) => ValidationResult
+	readonly validator: (value: unknown) => ValidationResult<unknown>
 	readonly rules: Readonly<Record<string, RuleLike>>
 	readonly applications: readonly RuleApplication[]
-	metadata: { label?: string; description?: string }
-	binding?: Binding
-	typeValidate?: (value: unknown) => ValidationResult
+	readonly metadata: Metadata
+	readonly binding?: Binding
 }
-
 export type RuntimeRules = Readonly<Record<string, RuleLike>>
 export const schemaState = new WeakMap<object, SchemaState>()

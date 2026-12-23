@@ -1,11 +1,11 @@
 import { Node } from '@gorchestra/nodes'
-import { language } from '@gorchestra/schema-language'
+import { s } from '@gorchestra/schema-language'
 import { PipeError, v } from 'valleyed'
 import { expect, it } from 'vitest'
 
 import { InMemorySource } from './inmemory-source.js'
 
-const contractSchema = language.compile().string()
+const contractSchema = s.string()
 
 function makeNode() {
 	return Node.from({

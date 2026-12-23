@@ -1,37 +1,36 @@
 import { Argument, Schema, Type } from '@gorchestra/schema'
-import type { AuthoredSchema, ValidationContext, ValidationResult } from '@gorchestra/schema'
 
-export const boxType: Type<
-	{ value: unknown },
-	[ReturnType<typeof Argument.schema>],
-	Record<never, never>,
-	<Value>(child: Schema<Value>) => AuthoredSchema<{ value: Value }, Record<never, never>>
-> = Type.composite({
+export type BoxAuthoring = <Value>(child: Schema<Value>) => Schema<{ value: Value }>
+
+export const boxType: Type<BoxAuthoring> = Type.from<BoxAuthoring>({
 	label: 'Box',
 	arguments: [Argument.schema({ label: 'Value schema' })],
-	validate: (value: { value: unknown }): ValidationResult =>
-		value !== null && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, 'value')
-			? true
-			: 'Must be a box',
-	factory:
-		(create) =>
-		<Value>(child: Schema<Value>) => {
-			const validateBox = function (this: void, context: ValidationContext): ValidationResult {
-				const result = Reflect.apply(child.validate, child, [(context.value as { value: unknown }).value])
-				if (!result.valid) context.collectErrors(result.errors, 'value')
-				return true
-			}
-			return create<{ value: Value }>(validateBox)
-		},
+	compile: <Value>(child: Schema<Value>) =>
+		Schema.from<{ value: Value }>((value) => {
+			if (value === null || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'value'))
+				return { valid: false, errors: [{ path: [], messages: ['Must be a box'] }] }
+
+			const box = value as { value: unknown }
+			const result = Reflect.apply(child.validate, child, [box.value])
+			if (!result.valid)
+				return {
+					valid: false,
+					errors: result.errors.map((error) => ({ ...error, path: ['value', ...error.path] })),
+				}
+			return { valid: true, value: box as { value: Value } }
+		}),
 })
 
 if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates a boxed value and prefixes child errors', () => {
-		const box = boxType.compile('box')(
-			new Schema<string>(({ value }) => (typeof value === 'string' ? true : 'Must be text')),
+		const child = Schema.from<string>((value) =>
+			typeof value === 'string'
+				? { valid: true, value }
+				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
+		const box = boxType.compile(child)
 		expect(box.validate({ value: 2 })).toEqual({
 			valid: false,
 			errors: [{ path: ['value'], messages: ['Must be text'] }],

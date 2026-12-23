@@ -25,6 +25,9 @@ A reference naming the explicit Source, Package, Node and selected exact version
 **Node Metadata**:
 A Node's lookup name and description, separate from its executable instance.
 
+**AnyNode**:
+An erased type for a heterogeneous Node value crossing Source, resolver, and provider-catalog boundaries. Precise Nodes constructed with `Node.from` assign directly to `AnyNode`; this does not widen their inferred local type. Runtime admission continues to use Valleyed's native `v.instanceOf(Node)` check.
+
 **Schema**:
 A reusable value validator. Node input, output, domain-error, and continuation contracts use Schemas without transforming the submitted value; raw and processed payloads retain the same value type. The generic framework and Gorchestra's shared Types and Rules are separate packages.
 

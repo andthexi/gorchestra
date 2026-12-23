@@ -19,7 +19,9 @@ export type ArgumentDescription = Metadata &
 		| { type: 'string' | 'number' | 'boolean' | 'schema' }
 		| { type: 'optional' | 'record' | 'list'; argument: ArgumentDescription }
 	)
-export type ValidationResult = true | string
 export type ValidationPath = (string | number)[]
 export type ValidationError = { path: ValidationPath; messages: string[] }
-export type SchemaValidation<Value> = { valid: true; value: Value } | { valid: false; errors: ValidationError[] }
+export type ValidationResult<Value = unknown> =
+	{ valid: true; value: Value } | { valid: false; errors: ValidationError[] }
+export type SchemaValidation<Value> = ValidationResult<Value>
+export type Validator<Value> = (value: unknown) => ValidationResult<Value>

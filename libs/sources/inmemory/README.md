@@ -4,16 +4,16 @@
 
 ## Usage
 
-Create Nodes with Valleyed Pipes, place each real Node instance in the catalog, and register the source with `NodeResolver`:
+Create Nodes with Schemas, place each real Node instance in the catalog, and register the source with `NodeResolver`:
 
 ```ts
 import { Node, NodeResolver } from '@gorchestra/nodes'
 import { InMemorySource } from '@gorchestra/source-inmemory'
-import { v } from 'valleyed'
+import { s } from '@gorchestra/schema-language'
 
 const greet = Node.from({
-	input: v.string(),
-	output: v.string(),
+	input: s.string(),
+	output: s.string(),
 	run: ({ getInput }) => ({ status: 'success', value: `Hello, ${getInput()}!` }),
 })
 
@@ -46,6 +46,8 @@ Native records enumerate own enumerable string entries in JavaScript object-key 
 The provider implementation and companion tests are descriptively named siblings under `src/`; `src/index.ts` remains its public facade. Internal provider tests use relative imports for provider-owned modules; cross-package Nodes imports remain public package imports.
 
 See [provider context](../../../docs/sources/inmemory/CONTEXT.md), [shared Nodes context](../../../docs/nodes/CONTEXT.md), and the [Source and resolver contracts](../../../libs/nodes/README.md).
+
+The provider uses Nodes' shared `AnyNode` representation so heterogeneous, precisely inferred `Node.from` values are accepted without caller-side generic casts. Its native `v.instanceOf(Node)` catalog admission, exact acquisition, and supplied Node identities remain unchanged. Examples and tests reuse the shared language's exported `s`. Keep provider implementation helpers private unless another module actually needs them.
 
 ## Verification
 

@@ -5,6 +5,7 @@
 - `libs/nodes` is the private ESM `@gorchestra/nodes` package for reusable Package-exported Nodes and explicit Source acquisition. Implemented usage and current limitations are recorded in the package README.
 - Read [package status](README.md), [domain context](../../docs/nodes/CONTEXT.md) and relevant [ADRs](../../docs/nodes/adr/) before implementing a slice.
 - The package root is the public import surface. Expose only established behavior and types required by package consumers or other modules.
+- `AnyNode` is implemented for Source/resolver/catalog boundaries; preserve precise authored Node inference and native instance validation. Common-language callers reuse its exported `s`; do not change Core under this work.
 
 ## Local contracts
 
@@ -17,7 +18,7 @@
 - Node authors provide reusable Schemas for input, output, error, and continuation values. These validate without transforming payloads; validation failures retain grouped path/message details. Valleyed remains for protocol and outcome-envelope validation.
 - Prefer native Valleyed pipes for retained protocol validation; retain custom predicates only for additional validation the native pipes do not express.
 - Declare Valleyed as `latest`; shared workspace overrides own its resolved version. Do not add Ajv, schema-export prerequisites or package-specific dependency overrides.
-- Organize functionality as modules: `src/node/` owns Node implementation and runtime tests; `src/resolver/` owns resolution/acquisition and unit/integration tests; `src/source/` owns Source contracts and result validation; `src/protocol/` owns shared protocol pipes and runtime tests. Keep `src/index.ts` as the public package facade.
+- Organize functionality as modules: `src/node/` owns Node implementation and runtime tests; `src/resolver/` owns resolution/acquisition and unit/integration tests; `src/source/index.ts` owns Source contracts/public metadata types and `src/source/shared.ts` owns private result-validation pipes/tests; `src/protocol/` owns protocol types and shared pipes/tests. Keep `src/index.ts` as the public package facade. Keep one-off Source validator assembly inline in `shared.ts` rather than adding barrel or one-use layering modules.
 - Preserve Core-style package conventions, adjusted for Nodes ownership: TypeScript includes source, module tests and `vitest.config.ts` in one project; Vitest disables dotenv loading and uses the established thread-pool convention. Follow [project rules](../../docs/RULES.md) for module layout and test philosophy.
 - Do not implement AST/Bindings/composite behavior, production Source loaders or Engine machinery in this package scope. Concrete providers live in separate packages.
 

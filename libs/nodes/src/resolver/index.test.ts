@@ -1,12 +1,10 @@
-import { language } from '@gorchestra/schema-language'
+import { s } from '@gorchestra/schema-language'
 import { expect, it, vi } from 'vitest'
 
 import { Node } from '../node/index.js'
 import { Source } from '../source/index.js'
 import type { NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from '../source/index.js'
 import { NodeResolver } from './index.js'
-
-const s = language.compile()
 
 function deferred<Value>() {
 	let resolve!: (value: Value) => void
@@ -501,7 +499,7 @@ it('projects native scalar validation messages and paths without rejected values
 
 it('rejects natively invalid Node acquisitions, clears inflight state, retries, and caches the valid Node', async () => {
 	let nodeEffects = 0
-	const observed = language.compile().string()
+	const observed = s.string()
 	const originalValidate = observed.validate
 	observed.validate = (value) => {
 		nodeEffects += 1

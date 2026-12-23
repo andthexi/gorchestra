@@ -1,20 +1,28 @@
-import { Type } from '@gorchestra/schema'
-import type { ValidationResult } from '@gorchestra/schema'
+import { Schema, Type } from '@gorchestra/schema'
+import type { SchemaWithRules } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 
-export const stringType = Type.primitive({
+export type StringRules = { min: typeof minimumLength }
+export type StringAuthoring = () => SchemaWithRules<Schema<string>, StringRules>
+
+export const stringType: Type<StringAuthoring, StringRules> = Type.from<StringAuthoring, StringRules>({
 	label: 'String',
 	rules: { min: minimumLength },
-	validate: (value: string): ValidationResult => (typeof value === 'string' ? true : 'Must be a string'),
+	compile: () =>
+		Schema.from<string>((value) =>
+			typeof value === 'string'
+				? { valid: true, value }
+				: { valid: false, errors: [{ path: [], messages: ['Must be a string'] }] },
+		),
 })
 
 if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates strings and applies its minimum-length rule', () => {
-		expect(stringType.compile('string')().validate('long')).toMatchObject({ valid: true, value: 'long' })
-		expect(stringType.compile('string')().min(2).validate('x')).toMatchObject({
+		expect(stringType.compile().validate('long')).toEqual({ valid: true, value: 'long' })
+		expect(stringType.compile().min(2).validate('x')).toMatchObject({
 			valid: false,
 			errors: [{ path: [], messages: ['Too short'] }],
 		})
