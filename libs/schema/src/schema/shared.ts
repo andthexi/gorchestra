@@ -10,6 +10,7 @@ import { runtimeRule } from '../rule/shared.js'
 import type { ArgumentDescription, Metadata, PortableValue, SchemaDescription, ValidationResult } from '../shared.js'
 import { isSchema } from './identity.js'
 import type { Schema } from './index.js'
+import { encodeUnknownArgument } from './portable.js'
 import { schemaState } from './state.js'
 import type { Binding, RuleLike, SchemaState } from './state.js'
 import type { AuthoredSchema } from './types.js'
@@ -37,6 +38,8 @@ function encodeArgument(value: unknown, descriptor: ArgumentDescription): Portab
 			return encodeArgument(value, descriptor.argument)
 		case 'schema':
 			return (value as Schema<unknown, unknown>).describe()
+		case 'unknown':
+			return encodeUnknownArgument(value)
 		case 'string':
 		case 'boolean':
 			return value as string | boolean
@@ -121,7 +124,10 @@ export function applySchemaRule<Value, Rules>(
 	check(compiled, isSchema, 'Rule compile must return a Schema')
 	return copySchema<Value, Rules>(schema, {
 		...state,
-		applications: [...state.applications, { type: name, arguments: args, schema: compiled as Schema<unknown> }],
+		applications: [
+			...state.applications,
+			{ type: name, arguments: args, schema: compiled as Schema<unknown>, definition: rule },
+		],
 	})
 }
 

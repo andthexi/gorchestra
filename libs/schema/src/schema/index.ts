@@ -1,5 +1,6 @@
 import { check } from '../argument/shared.js'
 import type { Metadata, SchemaDescription, SchemaValidation, ValidationError, Validator } from '../shared.js'
+import { compareSchemas } from './comparison.js'
 import { registerSchema } from './identity.js'
 import { describeSchemaState, withSchemaMetadata } from './shared.js'
 import { schemaState } from './state.js'
@@ -32,6 +33,9 @@ function stateFor(schema: object): SchemaState {
 
 export class Schema<Value, Rules = Record<never, never>> {
 	declare readonly valueType: Value
+	guarantee(provided: Schema<unknown, unknown>): boolean {
+		return compareSchemas(this, provided)
+	}
 
 	protected constructor(validator: Validator<Value>) {
 		check(validator, (input) => typeof input === 'function', 'Schema validator must be a function')

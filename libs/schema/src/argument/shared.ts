@@ -36,7 +36,7 @@ const metadataPipe = v.object({ label: v.optional(v.string()), description: v.op
 const descriptorPipe: Pipe<unknown, unknown> = v.lazy(() =>
 	v.or([
 		v.object({
-			type: v.in(['string', 'number', 'boolean', 'schema']),
+			type: v.in(['string', 'number', 'boolean', 'schema', 'unknown']),
 			label: v.optional(v.string()),
 			description: v.optional(v.string()),
 		}),
@@ -92,6 +92,8 @@ export function validArgumentDescription(value: unknown): boolean {
 		case 'boolean':
 		case 'schema':
 			return !Object.hasOwn(actual, 'argument')
+		case 'unknown':
+			return !Object.hasOwn(actual, 'argument')
 		case 'optional':
 		case 'record':
 			return validArgumentDescription(actual.argument)
@@ -120,6 +122,8 @@ function configurationPipe(descriptor: ArgumentDescription): Pipe<unknown, unkno
 			return v.optional(configurationPipe(descriptor.argument))
 		case 'schema':
 			return v.custom(isSchema, 'Expected a Schema')
+		case 'unknown':
+			return v.any<unknown>()
 		case 'string':
 			return v.string()
 		case 'number':
@@ -158,6 +162,7 @@ function normalizeArgumentValue(value: unknown, descriptor: ArgumentDescription)
 		case 'string':
 		case 'boolean':
 		case 'schema':
+		case 'unknown':
 			return value
 		default:
 			throw new Error('Invalid Argument descriptor')

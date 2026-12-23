@@ -2,7 +2,7 @@ import type { Rule } from '../rule/index.js'
 import type { Schema } from './index.js'
 
 export type GeneratedRuleMethods<Instance extends Schema<unknown, unknown>, Rules> = {
-	[Key in keyof Rules]: Rules[Key] extends Rule<infer Compiler>
+	[Key in keyof Rules]: Rules[Key] extends Rule<infer Compiler, (...parameters: never[]) => boolean>
 		? (...args: Parameters<Compiler>) => SchemaWithRules<Instance, Rules>
 		: never
 }

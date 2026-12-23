@@ -16,7 +16,7 @@ export type SchemaDescription = Metadata & {
 export type RuleDescription = Metadata & { arguments?: ArgumentDescription[] }
 export type ArgumentDescription = Metadata &
 	(
-		| { type: 'string' | 'number' | 'boolean' | 'schema' }
+		| { type: 'string' | 'number' | 'boolean' | 'schema' | 'unknown' }
 		| { type: 'optional' | 'record' | 'list'; argument: ArgumentDescription }
 	)
 export type ValidationPath = (string | number)[]

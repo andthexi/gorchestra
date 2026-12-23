@@ -15,6 +15,7 @@ import {
 import type { Compiler } from '../rule/index.js'
 import { runtimeRule } from '../rule/shared.js'
 import type { Schema } from '../schema/index.js'
+import { encodeUnknownArgument } from '../schema/portable.js'
 import { applySchemaRule, bindSchema } from '../schema/shared.js'
 import type { RuleLike } from '../schema/state.js'
 import type { AuthoredSchema } from '../schema/types.js'
@@ -62,6 +63,9 @@ function validateArgumentValueForRestore(
 		case 'number':
 		case 'boolean':
 			normalizeArgument(value, descriptor)
+			return
+		case 'unknown':
+			encodeUnknownArgument(value)
 			return
 		default:
 			throw new Error('Invalid Argument descriptor')
@@ -125,6 +129,7 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 					const arguments_ = takeCompiledArguments(source)
 					return bindSchema(source, runtimeTypeRules(type), {
 						type: name,
+						definition: type,
 						arguments: arguments_,
 						descriptors: runtimeTypeArguments(type),
 					})
@@ -199,6 +204,7 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 		const arguments_ = takeCompiledArguments(source)
 		let schema = bindSchema(source, runtimeTypeRules(definition), {
 			type: name,
+			definition,
 			arguments: arguments_,
 			descriptors: runtimeTypeArguments(definition),
 		}) as AuthoredSchema<unknown, unknown>
@@ -244,6 +250,7 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 			case 'string':
 			case 'number':
 			case 'boolean':
+			case 'unknown':
 				return value
 			default:
 				throw new Error('Invalid Argument descriptor')

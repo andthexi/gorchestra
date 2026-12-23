@@ -46,7 +46,7 @@ it('compiles each Rule once and runs every Rule while grouping messages by path'
 	const bound = bindSchema(
 		Schema.from<unknown>(() => ({ valid: true, value: 'accepted' })),
 		{ first, second },
-		{ type: 'value', arguments: [], descriptors: [] },
+		{ type: 'value', definition: first, arguments: [], descriptors: [] },
 	)
 	const firstOnly = bound.first()
 	const authored = firstOnly.second()
@@ -86,7 +86,7 @@ it('skips Rules after base failure and propagates validator exceptions unchanged
 	const rejecting = bindSchema(
 		Schema.from<unknown>(() => ({ valid: false, errors: [{ path: ['child'], messages: ['invalid'] }] })),
 		{ rule },
-		{ type: 'value', arguments: [], descriptors: [] },
+		{ type: 'value', definition: rule, arguments: [], descriptors: [] },
 	).rule()
 	expect(rejecting.validate('input')).toEqual({
 		valid: false,

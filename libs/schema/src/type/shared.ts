@@ -3,6 +3,7 @@ import { isRecord, check, normalizedArguments } from '../argument/shared.js'
 import type { ValidatorCompiler } from '../rule/index.js'
 import { Schema } from '../schema/index.js'
 import { attachSchemaRules } from '../schema/shared.js'
+import { schemaState } from '../schema/state.js'
 import type { RuleLike, RuntimeRules } from '../schema/state.js'
 import type { Validator } from '../shared.js'
 
@@ -28,12 +29,21 @@ export function compileTypeCallable(
 	compile: ValidatorCompiler,
 	descriptors: Arguments,
 	rules: Readonly<Record<string, RuleLike>>,
+	definition: RuleLike,
+	domain: ((arguments_: readonly unknown[]) => readonly unknown[]) | undefined,
 	receiver: unknown,
 	supplied: readonly unknown[],
 ): Schema<unknown> {
 	const arguments_ = normalizedArguments(supplied, descriptors, 'Type')
 	const compiled: unknown = Reflect.apply(compile, receiver, arguments_)
 	const schema = attachSchemaRules(Schema.from(compiled as Validator<unknown>), rules)
+	const state = schemaState.get(schema)
+	if (state === undefined) throw new Error('Invalid Schema state')
+	schemaState.set(schema, {
+		...state,
+		comparison: { definition, arguments: arguments_ },
+		...(domain === undefined ? {} : { domain: domain(arguments_) }),
+	})
 	compiledArguments.set(schema, { schema, arguments: arguments_ })
 	return schema
 }
