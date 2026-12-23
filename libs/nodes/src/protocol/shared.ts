@@ -1,4 +1,4 @@
-import { PipeError, type PipeError as ValleyedPipeError, v, type PipeInput } from 'valleyed'
+import { PipeError, v, type PipeInput } from 'valleyed'
 
 import type { JSONValue } from './index.js'
 
@@ -12,22 +12,20 @@ export function strictObjectPipe<Branches extends Parameters<typeof v.object>[0]
 	const objectPipe = v.object(branches)
 	const expectedKeys = Object.keys(branches)
 	return v
-		.define<PipeInput<typeof objectPipe>, PipeInput<typeof objectPipe>>((value) => {
+		.any<PipeInput<typeof objectPipe>>()
+		.pipe((value) => {
 			if (typeof value !== 'object' || value === null || Array.isArray(value))
 				return PipeError.root('Must be a plain object', value)
 			const prototype = Reflect.getPrototypeOf(value)
 			if (prototype !== Object.prototype && prototype !== null)
 				return PipeError.root('Must be a plain object', value)
-			const errors: ValleyedPipeError[] = []
+			const errors: PipeError[] = []
 			for (const key of Reflect.ownKeys(value)) {
-				const path = String(key)
 				const descriptor = Object.getOwnPropertyDescriptor(value, key)
-				const propertyValue: unknown = descriptor && 'value' in descriptor ? descriptor.value : undefined
-				if (typeof key !== 'string' || !expectedKeys.includes(key)) {
-					errors.push(PipeError.root('Unexpected property', propertyValue, path))
-				} else if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
-					errors.push(PipeError.root('Must be an enumerable data property', propertyValue, path))
-				}
+				if (typeof key !== 'string' || !expectedKeys.includes(key))
+					errors.push(PipeError.root('Unexpected property', undefined, String(key)))
+				else if (!descriptor || !descriptor.enumerable || !('value' in descriptor))
+					errors.push(PipeError.root('Must be an enumerable data property', undefined, key))
 			}
 			return errors.length > 0 ? PipeError.rootFrom(errors) : value
 		})

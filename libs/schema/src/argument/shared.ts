@@ -1,4 +1,5 @@
 import { PipeError, v } from 'valleyed'
+import type { Pipe } from 'valleyed'
 
 import { isSchema } from '../schema/identity.js'
 import type { ArgumentDescription, Metadata } from '../shared.js'
@@ -15,12 +16,8 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function check<Value>(value: unknown, predicate: (input: unknown) => boolean, message: string): Value {
 	const result = v.compile(v.custom(predicate, message), { allErrors: true })(value)
-	if (result instanceof PipeError) return raisePipeError(result)
+	if (result instanceof PipeError) throw result as unknown as Error
 	return result as Value
-}
-
-function raisePipeError(error: PipeError): never {
-	throw error as unknown as Error
 }
 
 export function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
@@ -29,10 +26,34 @@ export function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly st
 
 export function validMetadataFields(value: Record<string, unknown>): boolean {
 	return (
-		(!Object.hasOwn(value, 'label') || typeof value.label === 'string') &&
-		(!Object.hasOwn(value, 'description') || typeof value.description === 'string')
+		(!Object.hasOwn(value, 'label') || value.label !== undefined) &&
+		(!Object.hasOwn(value, 'description') || value.description !== undefined) &&
+		v.validate(metadataPipe, value).valid
 	)
 }
+
+const metadataPipe = v.object({ label: v.optional(v.string()), description: v.optional(v.string()) })
+const descriptorPipe: Pipe<unknown, unknown> = v.lazy(() =>
+	v.or([
+		v.object({
+			type: v.in(['string', 'number', 'boolean', 'schema']),
+			label: v.optional(v.string()),
+			description: v.optional(v.string()),
+		}),
+		v.object({
+			type: v.in(['optional', 'record']),
+			argument: descriptorPipe,
+			label: v.optional(v.string()),
+			description: v.optional(v.string()),
+		}),
+		v.object({
+			type: v.eq('list'),
+			argument: descriptorPipe,
+			label: v.optional(v.string()),
+			description: v.optional(v.string()),
+		}),
+	]),
+)
 
 export function checkMetadata(value: unknown): Metadata {
 	return check<Metadata>(
@@ -53,18 +74,18 @@ function isArgument(value: unknown): boolean {
 export function checkedDescriptor(argument: unknown): ArgumentDescription {
 	check(argument, isArgument, 'Invalid Argument descriptor')
 	check(argument, validArgumentDescription, 'Invalid Argument descriptor')
-	return (argument as { description: ArgumentDescription }).description
+	return (argument as { describe(): ArgumentDescription }).describe()
 }
 
 export function validArgumentDescription(value: unknown): boolean {
-	const actual = isArgument(value) ? (value as { description: unknown }).description : value
+	const actual = isArgument(value) ? (value as { describe(): unknown }).describe() : value
 	if (
 		!isRecord(actual) ||
 		!hasOnlyKeys(actual, ['type', 'argument', 'label', 'description']) ||
 		!validMetadataFields(actual)
 	)
 		return false
-	if (typeof actual.type !== 'string') return false
+	if (!v.validate(descriptorPipe, actual).valid) return false
 	switch (actual.type) {
 		case 'string':
 		case 'number':
@@ -73,15 +94,14 @@ export function validArgumentDescription(value: unknown): boolean {
 			return !Object.hasOwn(actual, 'argument')
 		case 'optional':
 		case 'record':
-			return Object.hasOwn(actual, 'argument') && validArgumentDescription(actual.argument)
+			return validArgumentDescription(actual.argument)
 		case 'list':
 			return (
-				Object.hasOwn(actual, 'argument') &&
 				validArgumentDescription(actual.argument) &&
 				(actual.argument as ArgumentDescription).type !== 'optional'
 			)
 		default:
-			return false
+			throw new Error('Invalid Argument descriptor')
 	}
 }
 
@@ -91,28 +111,25 @@ export function validDescriptorList(value: unknown): value is Arguments {
 
 function validateConfiguration(value: unknown, descriptor: ArgumentDescription): boolean {
 	if (!validArgumentDescription(descriptor)) return false
+	return v.validate(configurationPipe(descriptor), value).valid
+}
+
+function configurationPipe(descriptor: ArgumentDescription): Pipe<unknown, unknown> {
 	switch (descriptor.type) {
 		case 'optional':
-			return value === undefined || validateConfiguration(value, descriptor.argument)
+			return v.optional(configurationPipe(descriptor.argument))
 		case 'schema':
-			return isSchema(value)
+			return v.custom(isSchema, 'Expected a Schema')
 		case 'string':
-			return typeof value === 'string'
+			return v.string()
 		case 'number':
-			return typeof value === 'number' && Number.isFinite(value)
+			return v.number().pipe(v.gt(-Infinity), v.lt(Infinity))
 		case 'boolean':
-			return typeof value === 'boolean'
+			return v.boolean()
 		case 'list':
-			return Array.isArray(value) && value.every((item) => validateConfiguration(item, descriptor.argument))
+			return v.array(configurationPipe(descriptor.argument))
 		case 'record':
-			return (
-				isRecord(value) &&
-				Object.entries(value).every(
-					([, item]) =>
-						(descriptor.argument.type === 'optional' && item === undefined) ||
-						validateConfiguration(item, descriptor.argument),
-				)
-			)
+			return v.record(v.string(), configurationPipe(descriptor.argument))
 		default:
 			throw new Error('Invalid Argument descriptor')
 	}
@@ -171,12 +188,8 @@ export function normalizeArgument(value: unknown, descriptor: ArgumentDescriptio
 	return normalizeArgumentValue(value, descriptor)
 }
 
-function assertArray(value: unknown, message: string): readonly unknown[] {
-	return check<readonly unknown[]>(value, Array.isArray, message)
-}
-
 export function normalizedArguments(supplied: readonly unknown[], descriptors: Arguments, label: string): unknown[] {
-	const inputArguments = assertArray(supplied, `${label} arguments must be a list`)
+	const inputArguments = check<readonly unknown[]>(supplied, Array.isArray, `${label} arguments must be a list`)
 	check(descriptors, validDescriptorList, `Invalid ${label} descriptors`)
 	check(
 		inputArguments,

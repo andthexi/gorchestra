@@ -13,7 +13,7 @@ The `libs/` tree contains workspace packages that implement Gorchestra source su
 
 ## Local Contracts
 
-- Workspace packages may live at `libs/*` or `libs/*/*`; pnpm and root analysis discover both depths, while each TypeScript package is explicitly registered in root project references.
+- Workspace packages may live at `libs/*` or `libs/*/*`; pnpm and root analysis discover both depths, while each TypeScript package is explicitly registered in root project references. Package references are not inherited; declare them only when that package's compiler graph needs them. Root owns shared declaration-only policy; each package owns its full input scope and isolated cache output/buildinfo.
 - Package tests should be configured in the package, not in root Vitest config.
 - Package source changes that alter durable domain language or decisions must be synchronized with relevant docs.
 - Apply [module-boundary and export rules](../docs/RULES.md#module-boundaries-and-exports) to every module in every non-Core library, including existing code. Preserve required public contracts and move genuinely shared implementation helpers behind their owning module; do not widen exports for tests or hypothetical callers.
@@ -39,4 +39,5 @@ The `libs/` tree contains workspace packages that implement Gorchestra source su
 - `libs/schema/AGENTS.md` — the generic validation-only framework (`@gorchestra/schema`), documented in [Schema context](../docs/schema/CONTEXT.md); test with `pnpm --filter @gorchestra/schema test`.
 - `libs/schema-language/AGENTS.md` — shared concrete Gorchestra Types and Rules (`@gorchestra/schema-language`), documented in [Schema context](../docs/schema/CONTEXT.md); test with `pnpm --filter @gorchestra/schema-language test`.
 - `libs/nodes/AGENTS.md` — the Nodes authoring and shared Source-contract package, documented in `docs/nodes`; runtime module tests and ordinary TypeScript checking.
+- `libs/engine/AGENTS.md` — Engine Store/lifecycle package; same-process transactions, fenced checkpoints, continuous consumers, pause/resume, child joins and retained-history recovery.
 - `libs/sources/AGENTS.md` — package contracts for concrete Source providers, including [`@gorchestra/source-inmemory`](sources/inmemory/README.md) and its [local guidance](sources/inmemory/AGENTS.md).

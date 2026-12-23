@@ -8,21 +8,21 @@ import type { AuthoredSchema } from './types.js'
 
 class ErrorCollector {
 	readonly errors: ValidationError[] = []
-	readonly byPath = new Map<string, ValidationError>()
+	readonly #byPath = new Map<string, ValidationError>()
 
-	addMessages(path: readonly (string | number)[], messages: readonly string[]): void {
+	#addMessages(path: readonly (string | number)[], messages: readonly string[]): void {
 		const key = JSON.stringify(path)
-		let error = this.byPath.get(key)
+		let error = this.#byPath.get(key)
 		if (error === undefined) {
 			error = { path: [...path], messages: [] }
-			this.byPath.set(key, error)
+			this.#byPath.set(key, error)
 			this.errors.push(error)
 		}
 		error.messages.push(...messages)
 	}
 
 	collect(errors: readonly ValidationError[]): void {
-		for (const error of errors) this.addMessages(error.path, error.messages)
+		for (const error of errors) this.#addMessages(error.path, error.messages)
 	}
 }
 

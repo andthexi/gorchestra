@@ -35,6 +35,6 @@ A reusable value validator. Node input, output, domain-error, and continuation c
 
 - **Package → Node**: A Package exports Nodes that supply executable behavior; usages and AST descriptions do not construct alternate Node implementations.
 - **Source → Package Version → Node**: A Source provides Package and version metadata, interprets selectors when selecting a version, and retrieves a Node at an exact version and name. Metadata browsing remains separate from Node execution.
-- **Node → host**: A Node owns its local preparation, execution and outcome processing behavior. The host supplies structural contexts and owns admission, retained evidence and coordination of child requests.
+- **Node → host**: A Node owns stateless `prepare`, `execute` and `settle` phases; its authored callback is `run`. The host supplies structural contexts and owns Call/Round admission, retained evidence, wait/schedule resumption and keyed child admission/terminal joins. Child keys are scoped to the parent Call across its Rounds.
 - **Node Reference → Pinned Node Reference**: Resolving a request captures the selected version as a separate pinned identity; later exact loading uses that captured identity rather than repeating selection.
 - **Node → Schema**: A Node declares Schemas for its four value contracts. Valleyed remains in use for protocol, acquisition, child-request, and outcome-envelope validation.

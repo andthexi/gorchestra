@@ -17,12 +17,11 @@ export type ResolveResult =
 	{ status: 'success'; node: AnyNode; reference: PinnedNodeReference } | { status: 'failure'; error: ResolutionError }
 
 export class NodeResolver {
-	private readonly sources: Readonly<Record<string, Source>>
-	private readonly nodes: Map<string, AnyNode> = new Map()
-	private readonly inFlightNodes: Map<string, Promise<LoadResult>> = new Map()
-
+	readonly #sources: Readonly<Record<string, Source>>
+	readonly #nodes: Map<string, AnyNode> = new Map()
+	readonly #inFlightNodes: Map<string, Promise<LoadResult>> = new Map()
 	constructor(config: { sources: Record<string, Source> }) {
-		this.sources = config.sources
+		this.#sources = config.sources
 	}
 
 	async resolve(reference: NodeReference): Promise<ResolveResult> {
@@ -32,7 +31,7 @@ export class NodeResolver {
 				status: 'failure',
 				error: { code: 'validation', messages: projectPipeErrors(parsedReference.error) },
 			}
-		const source = Object.hasOwn(this.sources, reference.source) ? this.sources[reference.source] : undefined
+		const source = Object.hasOwn(this.#sources, reference.source) ? this.#sources[reference.source] : undefined
 		if (!source) return { status: 'failure', error: { code: 'not-found', target: 'source' } }
 
 		let selection: unknown
@@ -64,7 +63,7 @@ export class NodeResolver {
 			return acquisitionFailure('Invalid Package version selection')
 		}
 
-		const loaded = await this.loadNode(source, {
+		const loaded = await this.#loadNode(source, {
 			source: reference.source,
 			package: reference.package,
 			node: reference.node,
@@ -91,18 +90,18 @@ export class NodeResolver {
 				status: 'failure',
 				error: { code: 'validation', messages: projectPipeErrors(parsedReference.error) },
 			}
-		const source = Object.hasOwn(this.sources, reference.source) ? this.sources[reference.source] : undefined
+		const source = Object.hasOwn(this.#sources, reference.source) ? this.#sources[reference.source] : undefined
 		if (!source) return { status: 'failure', error: { code: 'not-found', target: 'source' } }
 
-		return this.loadNode(source, reference)
+		return this.#loadNode(source, reference)
 	}
 
-	private loadNode(source: Source, reference: PinnedNodeReference): Promise<LoadResult> {
+	#loadNode(source: Source, reference: PinnedNodeReference): Promise<LoadResult> {
 		const cacheId = JSON.stringify([reference.source, reference.package, reference.version, reference.node])
-		const cached = this.nodes.get(cacheId)
+		const cached = this.#nodes.get(cacheId)
 		if (cached) return Promise.resolve({ status: 'success', node: cached })
 
-		const pending = this.inFlightNodes.get(cacheId)
+		const pending = this.#inFlightNodes.get(cacheId)
 		if (pending) return pending
 
 		const acquisition = Promise.resolve().then(async (): Promise<LoadResult> => {
@@ -126,7 +125,7 @@ export class NodeResolver {
 						return acquisitionFailure(parsedAcquisition.value.error)
 					case 'success': {
 						const node = parsedAcquisition.value.value
-						this.nodes.set(cacheId, node)
+						this.#nodes.set(cacheId, node)
 						return { status: 'success', node }
 					}
 					default:
@@ -137,9 +136,9 @@ export class NodeResolver {
 			}
 		})
 		const pendingResult = acquisition.finally(() => {
-			if (this.inFlightNodes.get(cacheId) === pendingResult) this.inFlightNodes.delete(cacheId)
+			if (this.#inFlightNodes.get(cacheId) === pendingResult) this.#inFlightNodes.delete(cacheId)
 		})
-		this.inFlightNodes.set(cacheId, pendingResult)
+		this.#inFlightNodes.set(cacheId, pendingResult)
 		return pendingResult
 	}
 }

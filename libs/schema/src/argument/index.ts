@@ -4,7 +4,9 @@ import { check, checkMetadata, checkedDescriptor, registerArgument } from './sha
 
 export class Argument<Value> {
 	declare readonly valueType: Value
-	protected constructor(readonly description: ArgumentDescription) {
+	readonly #description: ArgumentDescription
+	protected constructor(description: ArgumentDescription) {
+		this.#description = description
 		registerArgument(this)
 	}
 
@@ -46,7 +48,7 @@ export class Argument<Value> {
 	}
 
 	describe(): ArgumentDescription {
-		return this.description
+		return this.#description
 	}
 }
 

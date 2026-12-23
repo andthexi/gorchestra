@@ -9,7 +9,7 @@ import type {
 	FailureDetails,
 	NodeOutcome,
 	NodeValidationFailure,
-	ProcessedNodeOutcome,
+	SettledNodeOutcome,
 	RawNodeOutcome,
 	ValidationError,
 } from './index.js'
@@ -41,7 +41,7 @@ const expectedValidationErrors: ValidationError[] = [
 	{ path: ['items', 0, 'literal.key'], messages: ['dotted key'] },
 ]
 
-it('prepares, runs and processes common Schema values without transformation or replaying behavior', async () => {
+it('prepares, executes and settles common Schema values without transformation or replaying behavior', async () => {
 	let businessEffects = 0
 	const node = Node.from({
 		input: s.string(),
@@ -57,18 +57,18 @@ it('prepares, runs and processes common Schema values without transformation or 
 	expect(prepared.input).toBe(callerInput)
 	expect(businessEffects).toBe(0)
 
-	const raw = await node.run({
+	const raw = await node.execute({
 		getInput: () => prepared.input,
 		getTurn: () => ({ type: 'start' }),
-		getChildResult: () => Promise.resolve({ status: 'none' }),
+		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 	})
 	expect(raw).toEqual({ status: 'success', value: callerInput })
 	expect(businessEffects).toBe(1)
-	const processed = node.process({ getOutput: () => raw })
+	const processed = node.settle({ getOutput: () => raw })
 	expect(processed).toEqual({ status: 'success', value: callerInput })
 	if (processed.status !== 'success' || raw.status !== 'success') throw new Error('Expected successful outcome')
 	expect(processed.value).toBe(raw.value)
-	expect(node.process({ getOutput: () => raw })).toEqual(processed)
+	expect(node.settle({ getOutput: () => raw })).toEqual(processed)
 	expect(businessEffects).toBe(1)
 })
 
@@ -83,12 +83,12 @@ it('preserves the identity of nested object inputs and outputs', () => {
 	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
 	expect(prepared.input).toBe(callerInput)
 	const raw = { status: 'success', value: callerInput } as const
-	const processed = node.process({ getOutput: () => raw })
+	const processed = node.settle({ getOutput: () => raw })
 	if (processed.status !== 'success') throw new Error('Expected processed success')
 	expect(processed.value).toBe(callerInput)
 })
 
-it('rejects invalid declared input before authored behavior and invalid output during processing', async () => {
+it('rejects invalid declared input before authored behavior and invalid output during settlement', async () => {
 	let businessEffects = 0
 	const node = Node.from({
 		input: s.string(),
@@ -105,17 +105,17 @@ it('rejects invalid declared input before authored behavior and invalid output d
 	expect(businessEffects).toBe(0)
 	const accepted = node.prepare({ getInput: () => 'valid' })
 	if (accepted.status !== 'success' || !('input' in accepted)) throw new Error('Expected prepared input')
-	const raw = await node.run({
+	const raw = await node.execute({
 		getInput: () => accepted.input,
 		getTurn: () => ({ type: 'start' }),
-		getChildResult: () => Promise.resolve({ status: 'none' }),
+		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 	})
 	expect(businessEffects).toBe(1)
-	expect(node.process({ getOutput: () => ({ status: 'success', value: 42 }) })).toEqual({
+	expect(node.settle({ getOutput: () => ({ status: 'success', value: 42 }) })).toEqual({
 		status: 'failure',
 		error: { code: 'validation', boundary: 'output', errors: [{ path: [], messages: ['Must be a string'] }] },
 	})
-	expect(node.process({ getOutput: () => raw })).toEqual({ status: 'success', value: 'valid' })
+	expect(node.settle({ getOutput: () => raw })).toEqual({ status: 'success', value: 'valid' })
 	expect(businessEffects).toBe(1)
 })
 
@@ -146,7 +146,7 @@ it('forwards grouped validation paths, message order, and the original errors ar
 		output,
 		run: () => ({ status: 'success', value: 'unused' }),
 	})
-	const outputFailure = outputNode.process({
+	const outputFailure = outputNode.settle({
 		getOutput: () => ({ status: 'success', value: 'private rejected output' }),
 	})
 	const outputErrors = observedErrors
@@ -163,7 +163,7 @@ it('forwards grouped validation paths, message order, and the original errors ar
 		error,
 		run: () => ({ status: 'success', value: 'unused' }),
 	})
-	const errorFailure = errorNode.process({
+	const errorFailure = errorNode.settle({
 		getOutput: () => ({ status: 'error', error: 'private rejected error' }),
 	})
 	const errorErrors = observedErrors
@@ -180,7 +180,7 @@ it('forwards grouped validation paths, message order, and the original errors ar
 		continuation,
 		run: () => ({ status: 'success', value: 'unused' }),
 	})
-	const continuationFailure = continuationNode.process({
+	const continuationFailure = continuationNode.settle({
 		getOutput: () => ({
 			status: 'pause',
 			continuation: 'private rejected continuation',
@@ -211,25 +211,25 @@ it('preserves extra input properties instead of stripping validated object value
 	const prepared = node.prepare({ getInput: () => callerInput })
 	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
 	expect(prepared.input).toBe(callerInput)
-	const processed = node.process({ getOutput: () => ({ status: 'success', value: callerInput }) })
+	const processed = node.settle({ getOutput: () => ({ status: 'success', value: callerInput }) })
 	if (processed.status !== 'success') throw new Error('Expected processed success')
 	expect(processed.value).toBe(callerInput)
 	expect((processed.value as typeof callerInput).extra).toBe('preserved')
 })
 
-it('passes authored Failure outcomes through processing unchanged', async () => {
+it('passes authored Failure outcomes through settlement unchanged', async () => {
 	const authoredFailure = {
 		status: 'failure',
-		error: { code: 'execution', message: 'Node run failed' },
+		error: { code: 'execution', phase: 'settle' },
 	} as const
 	const node = Node.from({ output: s.string(), run: () => authoredFailure })
-	const raw = await node.run({
+	const raw = await node.execute({
 		getInput: () => undefined,
 		getTurn: () => ({ type: 'start' }),
-		getChildResult: () => Promise.resolve({ status: 'none' }),
+		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 	})
 	expect(raw).toBe(authoredFailure)
-	expect(node.process({ getOutput: () => raw })).toBe(authoredFailure)
+	expect(node.settle({ getOutput: () => raw })).toBe(authoredFailure)
 })
 
 it('preserves valid validation Failure outcomes and rejects malformed or unknown Failure details', () => {
@@ -242,7 +242,7 @@ it('preserves valid validation Failure outcomes and rejects malformed or unknown
 			errors: [{ path: ['items', 0, 'literal.key'], messages: ['first', 'duplicate', 'duplicate'] }],
 		},
 	} as const
-	expect(node.process({ getOutput: () => authoredFailure })).toBe(authoredFailure)
+	expect(node.settle({ getOutput: () => authoredFailure })).toBe(authoredFailure)
 
 	const invalidFailures: unknown[] = [
 		{ status: 'failure', error: { code: 'validation', boundary: 'output' } },
@@ -263,9 +263,9 @@ it('preserves valid validation Failure outcomes and rejects malformed or unknown
 		false,
 	]
 	for (const invalid of invalidFailures)
-		expect(node.process({ getOutput: () => invalid })).toEqual({
+		expect(node.settle({ getOutput: () => invalid })).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 })
 
@@ -281,7 +281,7 @@ it('retains wait and call pause envelope validation independently of continuatio
 	})
 	const request = { node: { source: 'catalog', package: 'pkg', node: 'entry' } }
 	expect(
-		node.process({
+		node.settle({
 			getOutput: () => ({
 				status: 'pause',
 				continuation: null,
@@ -292,7 +292,7 @@ it('retains wait and call pause envelope validation independently of continuatio
 	for (const invalid of [
 		{ status: 'pause', continuation: null },
 		{ status: 'pause', continuation: null, pause: null },
-		{ status: 'pause', continuation: null, pause: { type: 'wait' } },
+		{ status: 'pause', continuation: null, pause: { type: 'wait', extra: true } },
 		{ status: 'pause', continuation: null, pause: { type: 'wait', duration: 0 } },
 		{ status: 'pause', continuation: null, pause: { type: 'wait', duration: Infinity } },
 		{ status: 'pause', continuation: null, pause: { type: 'wait', duration: 1, children: {} } },
@@ -300,12 +300,12 @@ it('retains wait and call pause envelope validation independently of continuatio
 		{ status: 'pause', continuation: null, pause: { type: 'call', children: {}, duration: 1 } },
 		{ status: 'pause', continuation: null, pause: { type: 'call', children: {}, wait: true } },
 		{ status: 'pause', continuation: null, pause: { type: 'later', duration: 1 } },
-		{ status: 'pause', continuation: null, pause: { type: 'wait', duration: 1 }, extra: true },
+		{ status: 'pause', continuation: null, pause: { type: 'wait' }, extra: true },
 		{ status: 'pause', continuation: null, pause: { type: 'call', children: {} }, children: {} },
 	]) {
-		expect(node.process({ getOutput: () => invalid })).toEqual({
+		expect(node.settle({ getOutput: () => invalid }), JSON.stringify(invalid)).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 	}
 })
@@ -322,7 +322,7 @@ it('rejects invalid child keys and request shapes while accepting explicit undef
 	})
 	const request = { node: { source: ' catalog ', package: 'pkg', node: 'entry' }, input: { value: 1 } }
 	expect(
-		node.process({
+		node.settle({
 			getOutput: () => ({
 				status: 'pause',
 				continuation: null,
@@ -335,7 +335,7 @@ it('rejects invalid child keys and request shapes while accepting explicit undef
 		pause: { type: 'call', children: { ' child ': request } },
 	})
 	expect(
-		node.process({
+		node.settle({
 			getOutput: () => ({
 				status: 'pause',
 				continuation: null,
@@ -344,11 +344,11 @@ it('rejects invalid child keys and request shapes while accepting explicit undef
 		}),
 	).toEqual({
 		status: 'failure',
-		error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+		error: { code: 'execution', phase: 'settle' },
 	})
 
 	expect(
-		node.process({
+		node.settle({
 			getOutput: () => ({
 				status: 'pause',
 				continuation: null,
@@ -375,7 +375,7 @@ it('rejects invalid child keys and request shapes while accepting explicit undef
 		},
 	]
 	expect(
-		node.process({
+		node.settle({
 			getOutput: () => ({
 				status: 'pause',
 				continuation: null,
@@ -391,7 +391,7 @@ it('rejects invalid child keys and request shapes while accepting explicit undef
 		pause: { type: 'call', children: { child: request } },
 	})
 	expect(
-		node.process({
+		node.settle({
 			getOutput: () => ({
 				status: 'pause',
 				continuation: null,
@@ -411,7 +411,7 @@ it('rejects invalid child keys and request shapes while accepting explicit undef
 	})
 	for (const invalidChildRequests of invalidChildren) {
 		expect(
-			node.process({
+			node.settle({
 				getOutput: () => ({
 					status: 'pause',
 					continuation: null,
@@ -420,11 +420,11 @@ it('rejects invalid child keys and request shapes while accepting explicit undef
 			}),
 		).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 	}
 	expect(
-		node.process({
+		node.settle({
 			getOutput: () => ({
 				status: 'pause',
 				continuation: null,
@@ -439,7 +439,7 @@ it('rejects invalid child keys and request shapes while accepting explicit undef
 		}),
 	).toEqual({
 		status: 'failure',
-		error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+		error: { code: 'execution', phase: 'settle' },
 	})
 })
 
@@ -451,11 +451,11 @@ it('validates error and continuation payloads without transforming them', () => 
 		run: () => ({ status: 'success', value: 'done' }),
 	})
 	const domainError = { code: 'invalid' }
-	expect(node.process({ getOutput: () => ({ status: 'error', error: domainError }) })).toEqual({
+	expect(node.settle({ getOutput: () => ({ status: 'error', error: domainError }) })).toEqual({
 		status: 'error',
 		error: domainError,
 	})
-	expect(node.process({ getOutput: () => ({ status: 'error', error: { code: 2 } }) })).toEqual({
+	expect(node.settle({ getOutput: () => ({ status: 'error', error: { code: 2 } }) })).toEqual({
 		status: 'failure',
 		error: {
 			code: 'validation',
@@ -464,13 +464,13 @@ it('validates error and continuation payloads without transforming them', () => 
 		},
 	})
 	const continuation = { cursor: 3 }
-	const pause = { status: 'pause', continuation, pause: { type: 'wait', duration: 0.25 } }
-	expect(node.process({ getOutput: () => pause })).toEqual({
+	const pause = { status: 'pause', continuation, pause: { type: 'wait' } }
+	expect(node.settle({ getOutput: () => pause })).toEqual({
 		status: 'pause',
 		continuation,
-		pause: { type: 'wait', duration: 0.25 },
+		pause: { type: 'wait' },
 	})
-	expect(node.process({ getOutput: () => ({ ...pause, continuation: { cursor: 'later' } }) })).toEqual({
+	expect(node.settle({ getOutput: () => ({ ...pause, continuation: { cursor: 'later' } }) })).toEqual({
 		status: 'failure',
 		error: {
 			code: 'validation',
@@ -479,13 +479,13 @@ it('validates error and continuation payloads without transforming them', () => 
 		},
 	})
 	const withoutDeclarations = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'done' }) })
-	expect(withoutDeclarations.process({ getOutput: () => ({ status: 'error', error: 'invalid' }) })).toMatchObject({
+	expect(withoutDeclarations.settle({ getOutput: () => ({ status: 'error', error: 'invalid' }) })).toMatchObject({
 		status: 'failure',
 		error: { code: 'execution' },
 	})
 	expect(
-		withoutDeclarations.process({
-			getOutput: () => ({ status: 'pause', continuation: {}, pause: { type: 'wait', duration: 0.25 } }),
+		withoutDeclarations.settle({
+			getOutput: () => ({ status: 'pause', continuation: {}, pause: { type: 'wait' } }),
 		}),
 	).toMatchObject({ status: 'failure', error: { code: 'execution' } })
 })
@@ -504,9 +504,9 @@ it('preserves absent capability and authored input defaults as distinct behavior
 	expect(inputReads).toBe(0)
 
 	let defaultRuns = 0
-	const defaultInputSchema = Schema.from<string>((value) =>
+	const defaultInputSchema = Schema.from<string | undefined>((value) =>
 		typeof value === 'string' || value === undefined
-			? { valid: true, value: value as string }
+			? { valid: true, value }
 			: { valid: false, errors: [{ path: [], messages: ['Expected text'] }] },
 	)
 	const declaredInput = Node.from({
@@ -521,14 +521,14 @@ it('preserves absent capability and authored input defaults as distinct behavior
 	expect(prepared).toEqual({ status: 'success', input: undefined })
 	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected declared input')
 	expect(prepared.input).toBeUndefined()
-	const raw = declaredInput.run({
+	const raw = declaredInput.execute({
 		getInput: () => prepared.input,
 		getTurn: () => ({ type: 'start' }),
-		getChildResult: () => Promise.resolve({ status: 'none' }),
+		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 	})
 	return raw.then((outcome) => {
 		expect(outcome).toEqual({ status: 'success', value: 'authored fallback' })
-		expect(declaredInput.process({ getOutput: () => outcome })).toEqual({
+		expect(declaredInput.settle({ getOutput: () => outcome })).toEqual({
 			status: 'success',
 			value: 'authored fallback',
 		})
@@ -544,13 +544,13 @@ it('validates missing and explicit undefined values independently for outcome pa
 	)
 	const undefinedOutput = accepts<undefined>()
 	const outputNode = Node.from({ output: undefinedOutput, run: () => ({ status: 'success', value: undefined }) })
-	expect(outputNode.process({ getOutput: () => ({ status: 'success', value: undefined }) })).toEqual({
+	expect(outputNode.settle({ getOutput: () => ({ status: 'success', value: undefined }) })).toEqual({
 		status: 'success',
 		value: undefined,
 	})
-	expect(outputNode.process({ getOutput: () => ({ status: 'success' }) })).toEqual({
+	expect(outputNode.settle({ getOutput: () => ({ status: 'success' }) })).toEqual({
 		status: 'failure',
-		error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+		error: { code: 'execution', phase: 'settle' },
 	})
 	const explicitlyDeclared = Node.from({
 		input: undefinedSchema,
@@ -569,27 +569,27 @@ it('validates missing and explicit undefined values independently for outcome pa
 		input: undefined,
 	})
 	const authoredError = { status: 'error', error: undefined }
-	expect(explicitlyDeclared.process({ getOutput: () => authoredError })).toEqual({
+	expect(explicitlyDeclared.settle({ getOutput: () => authoredError })).toEqual({
 		status: 'error',
 		error: undefined,
 	})
-	expect(explicitlyDeclared.process({ getOutput: () => ({ status: 'error' }) })).toMatchObject({
+	expect(explicitlyDeclared.settle({ getOutput: () => ({ status: 'error' }) })).toMatchObject({
 		status: 'failure',
 		error: { code: 'execution' },
 	})
 	const authoredPause = {
 		status: 'pause',
 		continuation: undefined,
-		pause: { type: 'wait', duration: 0.25 },
+		pause: { type: 'wait' },
 	}
-	expect(explicitlyDeclared.process({ getOutput: () => authoredPause })).toEqual({
+	expect(explicitlyDeclared.settle({ getOutput: () => authoredPause })).toEqual({
 		status: 'pause',
 		continuation: undefined,
-		pause: { type: 'wait', duration: 0.25 },
+		pause: { type: 'wait' },
 	})
 	expect(
-		explicitlyDeclared.process({
-			getOutput: () => ({ status: 'pause', pause: { type: 'wait', duration: 0.25 } }),
+		explicitlyDeclared.settle({
+			getOutput: () => ({ status: 'pause', pause: { type: 'wait' } }),
 		}),
 	).toMatchObject({ status: 'failure', error: { code: 'execution' } })
 })
@@ -607,25 +607,25 @@ it('contains authored Schema exceptions at their existing phase boundary', () =>
 	})
 	expect(node.prepare({ getInput: () => 'input' })).toEqual({
 		status: 'failure',
-		error: { code: 'execution', message: 'Node preparation failed' },
+		error: { code: 'execution', phase: 'prepare' },
 	})
-	expect(node.process({ getOutput: () => ({ status: 'success', value: 'output' }) })).toEqual({
+	expect(node.settle({ getOutput: () => ({ status: 'success', value: 'output' }) })).toEqual({
 		status: 'failure',
-		error: { code: 'execution', message: 'Node processing failed' },
+		error: { code: 'execution', phase: 'settle' },
 	})
-	expect(node.process({ getOutput: () => ({ status: 'error', error: 'error' }) })).toEqual({
+	expect(node.settle({ getOutput: () => ({ status: 'error', error: 'error' }) })).toEqual({
 		status: 'failure',
-		error: { code: 'execution', message: 'Node processing failed' },
+		error: { code: 'execution', phase: 'settle' },
 	})
 	expect(
-		node.process({
+		node.settle({
 			getOutput: () => ({
 				status: 'pause',
 				continuation: 'continuation',
-				pause: { type: 'wait', duration: 0.25 },
+				pause: { type: 'wait' },
 			}),
 		}),
-	).toEqual({ status: 'failure', error: { code: 'execution', message: 'Node processing failed' } })
+	).toEqual({ status: 'failure', error: { code: 'execution', phase: 'settle' } })
 })
 
 it('preserves explicit value inference through Node.from and its public facade', () => {
@@ -657,9 +657,9 @@ it('preserves explicit value inference through Node.from and its public facade',
 			const pause: RawNodeOutcome<typeof output, typeof error, typeof continuation> = {
 				status: 'pause',
 				continuation: { cursor: score },
-				pause: { type: 'wait', duration: 0.25 },
+				pause: { type: 'wait' },
 			}
-			const processed: ProcessedNodeOutcome<typeof output, typeof error, typeof continuation> = {
+			const processed: SettledNodeOutcome<typeof output, typeof error, typeof continuation> = {
 				status: 'success',
 				value: { greeting: 'typed', score: 1 },
 			}
@@ -670,18 +670,18 @@ it('preserves explicit value inference through Node.from and its public facade',
 			return success
 		},
 	})
-	expectTypeOf(node.run)
+	expectTypeOf(node.execute)
 		.parameter(0)
 		.toMatchTypeOf<ExecutionContext<{ name: string; score: number }, typeof continuation>>()
-	expectTypeOf<ReturnType<typeof node.process>>().toMatchTypeOf<
-		ProcessedNodeOutcome<typeof output, typeof error, typeof continuation>
+	expectTypeOf<ReturnType<typeof node.settle>>().toMatchTypeOf<
+		SettledNodeOutcome<typeof output, typeof error, typeof continuation>
 	>()
 	expectTypeOf<Infer<typeof input>>().toMatchTypeOf<{ name: string; score: number }>()
 	expectTypeOf<Infer<typeof output>>().toMatchTypeOf<{ greeting: string; score: number }>()
 	expectTypeOf<NodeOutcome<typeof output, typeof error, typeof continuation>>().toMatchTypeOf<
 		RawNodeOutcome<typeof output, typeof error, typeof continuation>
 	>()
-	expectTypeOf<ProcessedNodeOutcome<typeof output, typeof error, typeof continuation>>().toEqualTypeOf<
+	expectTypeOf<SettledNodeOutcome<typeof output, typeof error, typeof continuation>>().toEqualTypeOf<
 		RawNodeOutcome<typeof output, typeof error, typeof continuation>
 	>()
 })
@@ -722,7 +722,7 @@ it('enforces JSON-compatible Schema values and outcome capability gates in ordin
 			const pause: RawNodeOutcome<typeof output, typeof error, typeof continuation> = {
 				status: 'pause',
 				continuation: { token: name },
-				pause: { type: 'wait', duration: 0.25 },
+				pause: { type: 'wait' },
 			}
 			expectTypeOf(success.value).toEqualTypeOf<Infer<typeof output>>()
 			expectTypeOf(domainError.error).toEqualTypeOf<Infer<typeof error>>()
@@ -731,8 +731,8 @@ it('enforces JSON-compatible Schema values and outcome capability gates in ordin
 		},
 	})
 	expect(node).toBeInstanceOf(Node)
-	expectTypeOf<ReturnType<typeof node.process>>().toEqualTypeOf<
-		ProcessedNodeOutcome<typeof output, typeof error, typeof continuation>
+	expectTypeOf<ReturnType<typeof node.settle>>().toEqualTypeOf<
+		SettledNodeOutcome<typeof output, typeof error, typeof continuation>
 	>()
 
 	type NoOptionalOutcomes = RawNodeOutcome<typeof output, undefined, undefined>
@@ -745,7 +745,7 @@ it('enforces JSON-compatible Schema values and outcome capability gates in ordin
 		// @ts-expect-error An undeclared continuation schema does not grant pause capability.
 		status: 'pause',
 		continuation: 'resume',
-		pause: { type: 'wait', duration: 1 },
+		pause: { type: 'wait' },
 	}
 	void undeclaredError
 	void undeclaredPause
@@ -784,7 +784,7 @@ it('validates continuation once before inspecting child requests', () => {
 		continuation,
 		run: () => ({ status: 'success', value: 'unused' }),
 	})
-	const result = node.process({
+	const result = node.settle({
 		getOutput: () => ({
 			status: 'pause',
 			continuation: 'invalid',
@@ -807,7 +807,7 @@ it('validates continuation once before inspecting child requests', () => {
 	expect(continuationCalls).toBe(1)
 })
 
-it('contains phase exceptions and maps malformed authored outcomes safely', async () => {
+it('contains Node phase exceptions and maps malformed authored outcomes safely', async () => {
 	const node = Node.from({
 		input: s.string(),
 		output: accepts<string | undefined>(),
@@ -821,17 +821,17 @@ it('contains phase exceptions and maps malformed authored outcomes safely', asyn
 		}),
 	).toEqual({
 		status: 'failure',
-		error: { code: 'execution', message: 'Node preparation failed' },
+		error: { code: 'execution', phase: 'prepare' },
 	})
 	expect(
-		node.process({
+		node.settle({
 			getOutput: () => {
 				throw new Error('private processing detail')
 			},
 		}),
 	).toEqual({
 		status: 'failure',
-		error: { code: 'execution', message: 'Node processing failed' },
+		error: { code: 'execution', phase: 'settle' },
 	})
 
 	const throwingNode = Node.from({
@@ -843,27 +843,27 @@ it('contains phase exceptions and maps malformed authored outcomes safely', asyn
 	const context = {
 		getInput: () => undefined,
 		getTurn: () => ({ type: 'start' as const }),
-		getChildResult: () => Promise.resolve({ status: 'none' as const }),
+		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 	}
-	expect(await throwingNode.run(context)).toEqual({
+	expect(await throwingNode.execute(context)).toEqual({
 		status: 'failure',
-		error: { code: 'execution', message: 'Node run failed' },
+		error: { code: 'execution', phase: 'execute' },
 	})
 	const malformed = Node.from({
 		output: accepts<string | undefined>(),
 		run: (() => null) as unknown as () => { status: 'success'; value: undefined },
 	})
-	expect(await malformed.run(context)).toEqual({
+	expect(await malformed.execute(context)).toEqual({
 		status: 'failure',
-		error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+		error: { code: 'execution', phase: 'execute' },
 	})
 	const unknownStatus = Node.from({
 		output: accepts<string | undefined>(),
 		run: (() => ({ status: 'future' })) as unknown as () => { status: 'success'; value: undefined },
 	})
-	expect(await unknownStatus.run(context)).toEqual({
+	expect(await unknownStatus.execute(context)).toEqual({
 		status: 'failure',
-		error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+		error: { code: 'execution', phase: 'execute' },
 	})
 })
 
@@ -875,8 +875,7 @@ it('ignores no-input preparation values and resumes from processed continuation 
 		continuation,
 		run: (context: ExecutionContext<undefined, typeof continuation>) => {
 			const turn = context.getTurn()
-			if (turn.type === 'start')
-				return { status: 'pause', continuation: 'resume', pause: { type: 'wait', duration: 1 } }
+			if (turn.type === 'start') return { status: 'pause', continuation: 'resume', pause: { type: 'wait' } }
 			return { status: 'success', value: turn.continuation }
 		},
 	})
@@ -891,19 +890,19 @@ it('ignores no-input preparation values and resumes from processed continuation 
 	const start = {
 		getInput: () => undefined,
 		getTurn: () => ({ type: 'start' as const }),
-		getChildResult: () => Promise.resolve({ status: 'none' as const }),
+		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 	}
-	const rawWait = await node.run(start)
-	const processedWait = node.process({ getOutput: () => rawWait })
+	const rawWait = await node.execute(start)
+	const processedWait = node.settle({ getOutput: () => rawWait })
 	if (processedWait.status !== 'pause' || processedWait.pause.type !== 'wait')
 		throw new Error('Expected processed wait pause')
-	expect(processedWait).toEqual({ status: 'pause', continuation: 'resume', pause: { type: 'wait', duration: 1 } })
-	const resumed = await node.run({
+	expect(processedWait).toEqual({ status: 'pause', continuation: 'resume', pause: { type: 'wait' } })
+	const resumed = await node.execute({
 		getInput: () => undefined,
 		getTurn: () => ({ type: 'resume' as const, continuation: processedWait.continuation }),
-		getChildResult: () => Promise.resolve({ status: 'none' as const }),
+		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 	})
 	expect(resumed).toEqual({ status: 'success', value: 'resume' })
-	expect(node.process({ getOutput: () => resumed })).toEqual({ status: 'success', value: 'resume' })
+	expect(node.settle({ getOutput: () => resumed })).toEqual({ status: 'success', value: 'resume' })
 	expect(prepares).toBe(0)
 })

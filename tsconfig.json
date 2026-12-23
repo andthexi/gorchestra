@@ -20,6 +20,7 @@
 	"references": [
 		{ "path": "./libs/core" },
 		{ "path": "./libs/nodes" },
+		{ "path": "./libs/engine" },
 		{ "path": "./libs/schema" },
 		{ "path": "./libs/schema-language" },
 		{ "path": "./libs/sources/inmemory" }

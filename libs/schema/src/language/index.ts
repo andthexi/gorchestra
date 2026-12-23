@@ -1,3 +1,5 @@
+import { v } from 'valleyed'
+
 import type { Arguments } from '../argument/index.js'
 import {
 	checkedDescriptor,
@@ -19,6 +21,17 @@ import type { AuthoredSchema } from '../schema/types.js'
 import type { ArgumentDescription, Metadata, RuleDescription } from '../shared.js'
 import { Type } from '../type/index.js'
 import { runtimeTypeArguments, runtimeTypeRules, takeCompiledArguments } from '../type/shared.js'
+
+const ruleDescriptionPipe = v.object({ type: v.string(), arguments: v.optional(v.array(v.any<unknown>())) })
+const schemaDescriptionPipe = v.fromJson(
+	v.object({
+		type: v.string(),
+		arguments: v.optional(v.array(v.any<unknown>())),
+		rules: v.optional(v.array(ruleDescriptionPipe)),
+		label: v.optional(v.string()),
+		description: v.optional(v.string()),
+	}),
+)
 
 function validateArgumentValueForRestore(
 	value: unknown,
@@ -89,12 +102,14 @@ export type RegisteredType = {
 }
 
 export class Language<const Types extends Record<string, RegisteredType>> {
-	protected constructor(private readonly types: Types) {
+	readonly #types: Types
+	protected constructor(types: Types) {
 		check(
 			types,
 			(input) => isRecord(input) && Object.values(input).every((type) => type instanceof Type),
 			'Invalid Language Type map',
 		)
+		this.#types = types
 	}
 
 	static from<const Types extends Record<string, RegisteredType>>(types: Types): Language<Types> {
@@ -103,7 +118,7 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 
 	compile(): { [Key in keyof Types]: Types[Key]['compile'] } {
 		return Object.fromEntries(
-			Object.entries(this.types).map(([name, type]) => [
+			Object.entries(this.#types).map(([name, type]) => [
 				name,
 				(...supplied: unknown[]) => {
 					const source = Reflect.apply(type.compile, type, supplied) as Schema<unknown>
@@ -119,24 +134,24 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 	}
 
 	describe(): { types: Record<string, RuleDescription & { rules?: Record<string, RuleDescription> }> } {
-		return { types: Object.fromEntries(Object.entries(this.types).map(([name, type]) => [name, type.describe()])) }
+		return { types: Object.fromEntries(Object.entries(this.#types).map(([name, type]) => [name, type.describe()])) }
 	}
 
 	#preflightNode(description: unknown): void {
+		check(description, (input) => v.validate(schemaDescriptionPipe, input).valid, 'Invalid Schema description')
 		const node = check<Record<string, unknown>>(
 			description,
 			(input) =>
 				isRecord(input) &&
 				hasOnlyKeys(input, ['type', 'arguments', 'rules', 'label', 'description']) &&
 				Object.hasOwn(input, 'type') &&
-				typeof input.type === 'string' &&
 				validMetadataFields(input),
 			'Invalid Schema description',
 		)
 		const name = node.type as string
-		check(name, (input) => typeof input === 'string' && Object.hasOwn(this.types, input), 'Unknown Type')
+		check(name, (input) => typeof input === 'string' && Object.hasOwn(this.#types, input), 'Unknown Type')
 		const definition = check<RegisteredType>(
-			this.types[name as keyof Types],
+			this.#types[name as keyof Types],
 			(input) => input !== undefined,
 			'Unknown Type',
 		)
@@ -154,7 +169,7 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 					isRecord(input) &&
 					hasOnlyKeys(input, ['type', 'arguments']) &&
 					Object.hasOwn(input, 'type') &&
-					typeof input.type === 'string',
+					v.validate(ruleDescriptionPipe, input).valid,
 				'Invalid applied Rule description',
 			)
 			const ruleName = ruleNode.type as string
@@ -175,7 +190,7 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 	#restoreNode(description: unknown): Schema<unknown> {
 		const node = description as Record<string, unknown>
 		const name = node.type as keyof Types & string
-		const definition = check<RegisteredType>(this.types[name], (input) => input !== undefined, 'Unknown Type')
+		const definition = check<RegisteredType>(this.#types[name], (input) => input !== undefined, 'Unknown Type')
 		const supplied = (Object.hasOwn(node, 'arguments') ? node.arguments : []) as readonly unknown[]
 		const decoded = supplied.map((value, index) =>
 			this.#decodeArgument(value, checkedDescriptor(runtimeTypeArguments(definition)[index])),

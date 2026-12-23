@@ -4,6 +4,7 @@ import { expect, it } from 'vitest'
 import { Argument } from './index.js'
 
 it('describes primitive and recursive argument descriptors', () => {
+	expect('description' in Argument.string()).toBe(false)
 	expect(
 		[
 			Argument.string({ label: 'Text' }),

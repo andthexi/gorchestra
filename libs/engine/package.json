@@ -1,0 +1,17 @@
+{
+	"name": "@gorchestra/engine",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"test": "vitest run --config vitest.config.ts"
+	},
+	"dependencies": {
+		"@gorchestra/nodes": "workspace:*",
+		"@gorchestra/schema-language": "workspace:*",
+		"@gorchestra/schema": "workspace:*",
+		"valleyed": "latest"
+	}
+}
