@@ -76,3 +76,17 @@ it('keeps sync composites immediate and conservatively types empty containers', 
 	expect(result).toEqual({ valid: true, value: input })
 	if (result.valid) expect(result.value).toBe(input)
 })
+
+it('keeps indeterminate object and tuple capabilities broad while discovering runtime children', async () => {
+	const child: SchemaInstance<string, Record<never, never>, boolean> = asyncString
+	const fields: Record<string, SchemaInstance<string, Record<never, never>, boolean>> = { value: child }
+	const elements: readonly SchemaInstance<string, Record<never, never>, boolean>[] = [child]
+	const record = s.object(fields)
+	const tuple = s.tuple(elements)
+	expectTypeOf<typeof record.async>().toEqualTypeOf<boolean>()
+	expectTypeOf<typeof tuple.async>().toEqualTypeOf<boolean>()
+	expect(record.async).toBe(true)
+	expect(tuple.async).toBe(true)
+	expect(await record.validateAsync({ value: 'ok' })).toEqual({ valid: true, value: { value: 'ok' } })
+	expect(await tuple.validateAsync(['ok'])).toEqual({ valid: true, value: ['ok'] })
+})

@@ -9,7 +9,7 @@ export type TupleValue<Elements extends readonly SchemaInstance<unknown, unknown
 	-readonly [Index in keyof Elements]: Infer<Elements[Index]>
 }
 export type TupleCapability<Elements extends readonly SchemaInstance<unknown, unknown, boolean>[]> =
-	true extends Elements[number]['async'] ? true : false
+	number extends Elements['length'] ? boolean : true extends Elements[number]['async'] ? true : false
 export type TupleAuthoring = <const Elements extends readonly SchemaInstance<unknown, unknown, boolean>[]>(
 	elements: Elements,
 ) => SchemaWithRules<SchemaInstance<TupleValue<Elements>, TupleRules, TupleCapability<Elements>>, TupleRules>

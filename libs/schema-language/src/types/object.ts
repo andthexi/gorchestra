@@ -7,7 +7,7 @@ export type ObjectValue<Fields extends Record<string, SchemaInstance<unknown, un
 	-readonly [Key in keyof Fields]: Infer<Fields[Key]>
 }
 export type ObjectCapability<Fields extends Record<string, SchemaInstance<unknown, unknown, boolean>>> =
-	true extends Fields[keyof Fields]['async'] ? true : false
+	string extends keyof Fields ? boolean : true extends Fields[keyof Fields]['async'] ? true : false
 export type ObjectAuthoring = <const Fields extends Record<string, SchemaInstance<unknown, unknown, boolean>>>(
 	fields: Fields,
 ) => SchemaInstance<ObjectValue<Fields>, Record<never, never>, ObjectCapability<Fields>>

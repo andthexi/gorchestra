@@ -8,6 +8,7 @@
 - `.validate(value)` is immediate and statically unavailable on Schemas whose complete capability is async; `.validateAsync(value)` always returns a Promise and supports sync or async Schemas.
 - A known async Schema refuses synchronous execution before invoking validators. Undeclared Promise-like returns are detected without retrying the callback.
 - Declare `async: true` only for a Rule or Type validator's own async work. Complete capability also includes declared Schema arguments and applied Rules; available but unapplied Rules do not promote.
+- Aggregate object and tuple capability remains `boolean` for indeterminate child capabilities; preserve exact empty/sync/async cases. Do not collapse generic child-dependent authoring to exact `true`, which incorrectly requires an own-async declaration during clean builds.
 - Composite validators run and collect declared children through the Schema execution context. Keep one mode-aware implementation that preserves child error paths/order and the original value; do not call child `.validate` directly, unconditionally await, or duplicate sync and async Types.
 - Descriptor discovery conservatively recurses through Schema, list, record and present optional arguments; arbitrary closure values are not discoverable. Restoration recomputes capability from its registered Type and Rule definitions without running validators as preparation.
 - Node dependency resolution, NodeContract semantics and Engine/Node execution integration remain outside this package contract.
