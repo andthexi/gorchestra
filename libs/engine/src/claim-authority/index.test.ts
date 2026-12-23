@@ -2,15 +2,20 @@ import { expect, it } from 'vitest'
 
 import { ClaimAuthorityError } from './index.js'
 
-it('recognizes only an error carrying the private claim-authority brand', () => {
+it('uses instanceof identity for claim-authority refusals', () => {
 	const refusal = new ClaimAuthorityError('claim expired')
-	expect(ClaimAuthorityError.is(refusal)).toBe(true)
+	expect(refusal).toBeInstanceOf(ClaimAuthorityError)
+	expect(refusal.name).toBe('ClaimAuthorityError')
+	expect(refusal.message).toBe('Store refused protected write: claim expired')
 
-	const collision = new Error('backend rejected a request')
-	collision.name = 'ClaimAuthorityError'
-	expect(ClaimAuthorityError.is(collision)).toBe(false)
-	Object.setPrototypeOf(collision, ClaimAuthorityError.prototype)
-	expect(ClaimAuthorityError.is(collision)).toBe(false)
-	expect(ClaimAuthorityError.is(null)).toBe(false)
-	expect(ClaimAuthorityError.is('ClaimAuthorityError')).toBe(false)
+	class SpecializedClaimAuthorityError extends ClaimAuthorityError {}
+	expect(new SpecializedClaimAuthorityError('specialized refusal')).toBeInstanceOf(ClaimAuthorityError)
+
+	const nameSpoof = new Error('backend rejected a request')
+	nameSpoof.name = 'ClaimAuthorityError'
+	expect(nameSpoof).not.toBeInstanceOf(ClaimAuthorityError)
+
+	const prototypeForged = new Error('backend rejected a request')
+	Object.setPrototypeOf(prototypeForged, ClaimAuthorityError.prototype)
+	expect(prototypeForged).toBeInstanceOf(ClaimAuthorityError)
 })

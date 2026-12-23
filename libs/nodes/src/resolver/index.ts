@@ -3,7 +3,7 @@ import type { PipeError } from 'valleyed'
 
 import type { AnyNode } from '../node/index.js'
 import type { NodeReference, PinnedNodeReference } from '../protocol/index.js'
-import { nodeReferencePipe, pinnedNodeReferencePipe } from '../protocol/shared.js'
+import { nonblankStringPipe } from '../protocol/shared.js'
 import type { Source } from '../source/index.js'
 import { getNodeResultPipe, getVersionResultPipe } from '../source/shared.js'
 
@@ -25,12 +25,14 @@ export class NodeResolver {
 	}
 
 	async resolve(reference: NodeReference): Promise<ResolveResult> {
-		const parsedReference = v.validate(nodeReferencePipe, reference)
-		if (!parsedReference.valid)
-			return {
-				status: 'failure',
-				error: { code: 'validation', messages: projectPipeErrors(parsedReference.error) },
-			}
+		const identifiers: [string, unknown][] = [
+			['source', reference.source],
+			['package', reference.package],
+			['node', reference.node],
+		]
+		if (reference.selector !== undefined) identifiers.push(['selector', reference.selector])
+		const validation = validateIdentifiers(identifiers)
+		if (validation) return validation
 		const source = Object.hasOwn(this.#sources, reference.source) ? this.#sources[reference.source] : undefined
 		if (!source) return { status: 'failure', error: { code: 'not-found', target: 'source' } }
 
@@ -84,12 +86,13 @@ export class NodeResolver {
 	}
 
 	async load(reference: PinnedNodeReference): Promise<LoadResult> {
-		const parsedReference = v.validate(pinnedNodeReferencePipe, reference)
-		if (!parsedReference.valid)
-			return {
-				status: 'failure',
-				error: { code: 'validation', messages: projectPipeErrors(parsedReference.error) },
-			}
+		const validation = validateIdentifiers([
+			['source', reference.source],
+			['package', reference.package],
+			['node', reference.node],
+			['version', reference.version],
+		])
+		if (validation) return validation
 		const source = Object.hasOwn(this.#sources, reference.source) ? this.#sources[reference.source] : undefined
 		if (!source) return { status: 'failure', error: { code: 'not-found', target: 'source' } }
 
@@ -145,6 +148,18 @@ export class NodeResolver {
 
 function projectPipeErrors(error: PipeError): { message: string; path?: string }[] {
 	return error.messages.map(({ message, path }) => (path === undefined ? { message } : { message, path }))
+}
+
+function validateIdentifiers(
+	identifiers: [string, unknown][],
+): { status: 'failure'; error: ResolutionError } | undefined {
+	const messages: { message: string; path?: string }[] = []
+	for (const [path, identifier] of identifiers) {
+		const parsedIdentifier = v.validate(nonblankStringPipe, identifier)
+		if (!parsedIdentifier.valid)
+			messages.push(...projectPipeErrors(parsedIdentifier.error).map((message) => ({ ...message, path })))
+	}
+	return messages.length > 0 ? { status: 'failure', error: { code: 'validation', messages } } : undefined
 }
 
 function acquisitionFailure(message: string): { status: 'failure'; error: ResolutionError } {

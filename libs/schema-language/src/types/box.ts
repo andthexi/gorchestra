@@ -1,4 +1,4 @@
-import { Argument, Schema, Type } from '@gorchestra/schema'
+import { Argument, Language, Schema, Type } from '@gorchestra/schema'
 import type { Validator } from '@gorchestra/schema'
 
 export type BoxAuthoring = <Value>(child: Schema<Value>) => Schema<{ value: Value }>
@@ -27,12 +27,12 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates a boxed value and prefixes child errors', () => {
-		const child = Schema.from<string>((value) =>
+		const child = Schema.from<string>('child', (value) =>
 			typeof value === 'string'
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
-		const box = boxType.compile(child)
+		const box = Language.from({ box: boxType }).compile().box(child)
 		expect(box.validate({ value: 2 })).toEqual({
 			valid: false,
 			errors: [{ path: ['value'], messages: ['Must be text'] }],
