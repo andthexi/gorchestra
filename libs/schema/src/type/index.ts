@@ -1,16 +1,16 @@
 import type { Arguments } from '../argument/index.js'
 import { check, isRecord, validDescriptorList } from '../argument/shared.js'
 import { Rule } from '../rule/index.js'
-import type { Compiler } from '../rule/index.js'
+import type { Compiler, Compiled, InferredRuleDefinition, ValidatorCompiler } from '../rule/index.js'
 import { Schema } from '../schema/index.js'
 import type { RuntimeRules } from '../schema/state.js'
-import type { Metadata, RuleDescription } from '../shared.js'
+import type { Metadata, RuleDescription, Validator } from '../shared.js'
 import { compileTypeCallable, registerTypeRuntime, runtimeTypeRules } from './shared.js'
 
 export type ValueOf<Instance> = Instance extends Schema<infer Value, unknown> ? Value : never
 export type PlainCompiler<Authoring extends Compiler> = (
 	...args: Parameters<Authoring>
-) => Schema<ValueOf<ReturnType<Authoring>>>
+) => Validator<ValueOf<ReturnType<Authoring>>>
 export type Compatible<Authoring extends Compiler, Rules extends RuntimeRules> = {
 	[Key in keyof Rules]: ValueOf<ReturnType<Authoring>> extends ValueOf<ReturnType<Rules[Key]['compile']>>
 		? Rules[Key]
@@ -39,15 +39,18 @@ export class Type<
 		)
 		const compile = new Proxy(definition.compile, {
 			apply(target, receiver, supplied: unknown[]) {
-				return compileTypeCallable(target as Compiler, descriptors, rules, receiver, supplied)
+				return compileTypeCallable(target as ValidatorCompiler, descriptors, rules, receiver, supplied)
 			},
 		}) as unknown as Authoring
 		super({ ...definition, compile })
 		registerTypeRuntime(this, rules, descriptors)
 	}
 
+	static override from<const Args extends Arguments, C extends ValidatorCompiler>(
+		definition: InferredRuleDefinition<Args, C>,
+	): Type<Compiled<C>>
 	static override from<Authoring extends Compiler>(
-		definition: Metadata & { arguments?: Arguments; compile: Authoring },
+		definition: TypeDefinition<Authoring, Record<never, never>>,
 	): Type<Authoring>
 	static override from<Authoring extends Compiler, Rules extends RuntimeRules>(
 		definition: TypeDefinition<Authoring, Rules> & { rules: Rules & Compatible<Authoring, Rules> },

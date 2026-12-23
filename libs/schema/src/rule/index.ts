@@ -1,14 +1,18 @@
 import type { Arguments, InferArguments } from '../argument/index.js'
 import { checkedDescriptor, validDescriptorList, check, isRecord, validMetadataFields } from '../argument/shared.js'
-import type { Schema } from '../schema/index.js'
-import type { Metadata, RuleDescription } from '../shared.js'
+import { Schema } from '../schema/index.js'
+import type { Metadata, RuleDescription, Validator } from '../shared.js'
 import { registerRuleRuntime, runtimeRule } from './shared.js'
 
 export type Compiler = (...args: never[]) => Schema<unknown>
+export type ValidatorCompiler = (...args: never[]) => Validator<unknown>
+export type Compiled<C extends ValidatorCompiler> = C extends (...args: infer Args) => Validator<infer Value>
+	? (...args: Args) => Schema<Value>
+	: never
 export type RuleDefinition<C extends Compiler> = Metadata & { arguments?: Arguments; compile: C }
-export type InferredRuleDefinition<Args extends Arguments, C extends Compiler> = Metadata & {
+export type InferredRuleDefinition<Args extends Arguments, C extends ValidatorCompiler> = Metadata & {
 	arguments?: Args
-	compile: C & ((...args: InferArguments<Args>) => Schema<unknown>)
+	compile: C & ((...args: InferArguments<Args>) => Validator<unknown>)
 }
 export class Rule<C extends Compiler> {
 	readonly compile: C
@@ -23,10 +27,15 @@ export class Rule<C extends Compiler> {
 		registerRuleRuntime(this, definition.arguments ?? [], metadata)
 	}
 
-	static from<const Args extends Arguments, C extends Compiler>(
+	static from<const Args extends Arguments, C extends ValidatorCompiler>(
 		definition: InferredRuleDefinition<Args, C>,
-	): Rule<C> {
-		return new Rule<C>(definition)
+	): Rule<Compiled<C>> {
+		const compile = new Proxy(definition.compile, {
+			apply(target, receiver, args: unknown[]) {
+				return Schema.from(Reflect.apply(target, receiver, args) as Validator<unknown>)
+			},
+		}) as unknown as Compiled<C>
+		return new Rule<Compiled<C>>({ ...definition, compile })
 	}
 
 	describe(): RuleDescription {

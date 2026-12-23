@@ -1,16 +1,18 @@
-import { Argument, Rule, Schema } from '@gorchestra/schema'
+import { Argument, Rule } from '@gorchestra/schema'
+import type { Validator } from '@gorchestra/schema'
 
 export const minimumLength = Rule.from({
 	label: 'Minimum length',
 	arguments: [Argument.number({ label: 'Minimum' }), Argument.optional(Argument.string({ label: 'Error message' }))],
-	compile: (minimum: number, message?: string) =>
-		Schema.from<string | readonly unknown[]>((value) => {
+	compile:
+		(minimum: number, message?: string): Validator<string | readonly unknown[]> =>
+		(value) => {
 			if (typeof value !== 'string' && !Array.isArray(value))
 				return { valid: false, errors: [{ path: [], messages: ['Must be a string or an array'] }] }
 			return value.length >= minimum
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: [message ?? 'Too short'] }] }
-		}),
+		},
 })
 
 if (import.meta.vitest) {

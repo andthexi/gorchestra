@@ -1,10 +1,10 @@
 import type { Arguments } from '../argument/index.js'
 import { isRecord, check, normalizedArguments } from '../argument/shared.js'
-import type { Compiler } from '../rule/index.js'
-import { isSchema } from '../schema/identity.js'
-import type { Schema } from '../schema/index.js'
+import type { ValidatorCompiler } from '../rule/index.js'
+import { Schema } from '../schema/index.js'
 import { attachSchemaRules } from '../schema/shared.js'
 import type { RuleLike, RuntimeRules } from '../schema/state.js'
+import type { Validator } from '../shared.js'
 
 type CompiledArguments = { readonly schema: object; readonly arguments: readonly unknown[] }
 const typeRules = new WeakMap<object, RuntimeRules>()
@@ -25,7 +25,7 @@ export function runtimeTypeArguments(type: object): Arguments {
 }
 
 export function compileTypeCallable(
-	compile: Compiler,
+	compile: ValidatorCompiler,
 	descriptors: Arguments,
 	rules: Readonly<Record<string, RuleLike>>,
 	receiver: unknown,
@@ -33,8 +33,7 @@ export function compileTypeCallable(
 ): Schema<unknown> {
 	const arguments_ = normalizedArguments(supplied, descriptors, 'Type')
 	const compiled: unknown = Reflect.apply(compile, receiver, arguments_)
-	check(compiled, isSchema, 'Type compile must return a Schema')
-	const schema = attachSchemaRules(compiled as Schema<unknown>, rules)
+	const schema = attachSchemaRules(Schema.from(compiled as Validator<unknown>), rules)
 	compiledArguments.set(schema, { schema, arguments: arguments_ })
 	return schema
 }

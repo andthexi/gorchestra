@@ -1,5 +1,5 @@
 import { Argument, Schema, Type } from '@gorchestra/schema'
-import type { SchemaWithRules, ValidationError } from '@gorchestra/schema'
+import type { SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 
@@ -10,8 +10,9 @@ export const listType: Type<ListAuthoring, ListRules> = Type.from<ListAuthoring,
 	label: 'List',
 	arguments: [Argument.schema({ label: 'Element schema' })],
 	rules: { min: minimumLength },
-	compile: <Value>(element: Schema<Value>) =>
-		Schema.from<Value[]>((value) => {
+	compile:
+		<Value>(element: Schema<Value>): Validator<Value[]> =>
+		(value) => {
 			if (!Array.isArray(value)) return { valid: false, errors: [{ path: [], messages: ['Must be an array'] }] }
 
 			const errors: ValidationError[] = []
@@ -21,7 +22,7 @@ export const listType: Type<ListAuthoring, ListRules> = Type.from<ListAuthoring,
 					errors.push(...result.errors.map((error) => ({ ...error, path: [index, ...error.path] })))
 			}
 			return errors.length === 0 ? { valid: true, value: value as Value[] } : { valid: false, errors }
-		}),
+		},
 })
 
 if (import.meta.vitest) {

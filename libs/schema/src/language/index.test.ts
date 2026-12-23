@@ -5,7 +5,7 @@ import { Argument } from '../argument/index.js'
 import { Rule } from '../rule/index.js'
 import { Schema } from '../schema/index.js'
 import type { Infer, SchemaWithRules } from '../schema/types.js'
-import type { ValidationError, ValidationResult } from '../shared.js'
+import type { ValidationError, ValidationResult, Validator } from '../shared.js'
 import { Type } from '../type/index.js'
 import { Language } from './index.js'
 
@@ -38,29 +38,30 @@ function mergeErrors(...groups: readonly ValidationError[][]): ValidationError[]
 
 const minimumLength = Rule.from({
 	arguments: [Argument.number(), Argument.optional(Argument.string())],
-	compile: (minimum: number, message?: string) =>
-		Schema.from<unknown>((value) => {
+	compile:
+		(minimum: number, message?: string): Validator<unknown> =>
+		(value) => {
 			const size = typeof value === 'string' || Array.isArray(value) ? value.length : -1
 			return size >= (minimum ?? 0) ? valid(value) : invalid(message ?? 'Too short')
-		}),
+		},
 })
 
 type TextRules = { min: typeof minimumLength }
 type TextAuthoring = () => SchemaWithRules<Schema<string, TextRules>, TextRules>
 const textType = Type.from<TextAuthoring, TextRules>({
 	rules: { min: minimumLength },
-	compile: () =>
-		Schema.from<string>((value) => (typeof value === 'string' ? valid(value) : invalid('Expected text'))),
+	compile: (): Validator<string> => (value) => (typeof value === 'string' ? valid(value) : invalid('Expected text')),
 })
 
 const language = Language.from({ text: textType })
 const types = language.compile()
 
 it('validates through a nested generic Language and round-trips its public description', () => {
-	const listType = Type.from({
+	const listType = Type.from<<Value>(element: Schema<Value>) => Schema<readonly Value[]>>({
 		arguments: [Argument.schema()],
-		compile: <Value>(element: Schema<Value>) =>
-			Schema.from<readonly Value[]>((value) => {
+		compile:
+			<Value>(element: Schema<Value>): Validator<readonly Value[]> =>
+			(value) => {
 				if (!Array.isArray(value)) return invalid('Expected a list')
 				const errors = value.flatMap((item, index) => {
 					const result = element.validate(item)
@@ -69,12 +70,13 @@ it('validates through a nested generic Language and round-trips its public descr
 				return errors.length === 0
 					? valid(value as readonly Value[])
 					: { valid: false, errors: mergeErrors(errors) }
-			}),
+			},
 	})
-	const boxType = Type.from({
+	const boxType = Type.from<<Value>(child: Schema<Value>) => Schema<{ value: Value }>>({
 		arguments: [Argument.schema()],
-		compile: <Value>(child: Schema<Value>) =>
-			Schema.from<{ value: Value }>((value) => {
+		compile:
+			<Value>(child: Schema<Value>): Validator<{ value: Value }> =>
+			(value) => {
 				if (
 					value === null ||
 					typeof value !== 'object' ||
@@ -86,7 +88,7 @@ it('validates through a nested generic Language and round-trips its public descr
 				return result.valid
 					? valid(value as { value: Value })
 					: { valid: false, errors: atPath(result.errors, 'value') }
-			}),
+			},
 	})
 	const nestedLanguage = Language.from({ text: textType, list: listType, box: boxType })
 	const nestedTypes = nestedLanguage.compile()
@@ -118,10 +120,9 @@ it('propagates an authored thrown value unchanged', () => {
 	const thrown = new Error('authored failure')
 	const throwingLanguage = Language.from({
 		throwing: Type.from({
-			compile: () =>
-				Schema.from<unknown>(() => {
-					throw thrown
-				}),
+			compile: (): Validator<unknown> => () => {
+				throw thrown
+			},
 		}),
 	})
 	const schema = throwingLanguage.compile().throwing()
@@ -177,13 +178,13 @@ it('describes argument descriptors and normalizes only authored configuration', 
 	expect(() =>
 		Rule.from({
 			arguments: [Argument.optional(Argument.string()), Argument.number()],
-			compile: () => Schema.from<unknown>(() => valid(undefined)),
+			compile: () => (_value: unknown) => valid(undefined),
 		}),
 	).toThrow(PipeError)
 	expect(() =>
 		Type.from({
 			arguments: [Argument.optional(Argument.string()), Argument.number()],
-			compile: () => Schema.from<unknown>(() => valid(undefined)),
+			compile: () => (_value: unknown) => valid(undefined),
 		}),
 	).toThrow(PipeError)
 
@@ -198,7 +199,7 @@ it('describes argument descriptors and normalizes only authored configuration', 
 		compile: (record: Record<string, number | undefined>, _message?: string, enabled?: boolean) => {
 			observedRecord = record
 			observedEnabled = enabled
-			return Schema.from<unknown>(() => valid(undefined))
+			return (_value: unknown) => valid(undefined)
 		},
 	})
 	const configuredLanguage = Language.from({ configured: configurationType })
@@ -229,7 +230,7 @@ it('describes argument descriptors and normalizes only authored configuration', 
 		arguments: [Argument.record(Argument.number())],
 		compile: (record: Record<string, number>) => {
 			forwardedRecord = record
-			return Schema.from<unknown>(() => valid(undefined))
+			return (_value: unknown) => valid(undefined)
 		},
 	})
 	Language.from({ identityConfig: identityConfigType }).compile().identityConfig(unchangedRecord)
@@ -240,7 +241,7 @@ it('describes argument descriptors and normalizes only authored configuration', 
 		arguments: [Argument.number(), Argument.optional(Argument.string())],
 		compile: (_required: number, optional?: string) => {
 			trailingOptional = optional
-			return Schema.from<unknown>(() => valid(undefined))
+			return (_value: unknown) => valid(undefined)
 		},
 	})
 	const trailingOptionalLanguage = Language.from({ trailingOptional: trailingOptionalType })
@@ -260,7 +261,7 @@ it('describes argument descriptors and normalizes only authored configuration', 
 		arguments: [Argument.list(Argument.record(Argument.optional(Argument.number())))],
 		compile: (items: readonly Record<string, number | undefined>[]) => {
 			observedNested = items
-			return Schema.from<unknown>(() => valid(undefined))
+			return (_value: unknown) => valid(undefined)
 		},
 	})
 	const nestedConfigurationLanguage = Language.from({ nested: nestedConfigurationType })
@@ -273,19 +274,19 @@ it('describes argument descriptors and normalizes only authored configuration', 
 
 	const emptyContainerType = Type.from({
 		arguments: [Argument.list(Argument.string()), Argument.record(Argument.number())],
-		compile: (_items: readonly string[], _fields: Record<string, number>) =>
-			Schema.from<unknown>(() => valid(undefined)),
+		compile: (_items: readonly string[], _fields: Record<string, number>) => (_value: unknown) => valid(undefined),
 	})
 	const emptyContainerSchema = Language.from({ empty: emptyContainerType }).compile().empty([], {})
 	expect(emptyContainerSchema.describe()).toEqual({ type: 'empty', arguments: [[], {}] })
 
 	type EmptyRules = { check: typeof noArgumentRule }
 	type NoArgumentAuthoring = () => SchemaWithRules<Schema<string, EmptyRules>, EmptyRules>
-	const noArgumentRule = Rule.from({ compile: () => Schema.from<string>(() => valid('')) })
+	const noArgumentRule = Rule.from({ compile: () => (() => valid('')) satisfies Validator<string> })
 	const noArgumentType = Type.from<NoArgumentAuthoring, EmptyRules>({
 		rules: { check: noArgumentRule },
 		compile: () =>
-			Schema.from<string>((value) => (typeof value === 'string' ? valid(value) : invalid('Expected text'))),
+			((value) =>
+				typeof value === 'string' ? valid(value) : invalid('Expected text')) satisfies Validator<string>,
 	})
 	const noArgumentLanguage = Language.from({ noArgument: noArgumentType })
 	const noArgumentSchema = noArgumentLanguage.compile().noArgument().check()
@@ -324,28 +325,26 @@ it('describes argument descriptors and normalizes only authored configuration', 
 it('orders Type and Rule checks and groups root messages without loss', () => {
 	const order: string[] = []
 	const first = Rule.from({
-		compile: () =>
-			Schema.from<string>(() => {
-				order.push('first')
-				return invalid('same')
-			}),
+		compile: (): Validator<string> => () => {
+			order.push('first')
+			return invalid('same')
+		},
 	})
 	const second = Rule.from({
-		compile: () =>
-			Schema.from<string>(() => {
-				order.push('second')
-				return invalid('same')
-			}),
+		compile: (): Validator<string> => () => {
+			order.push('second')
+			return invalid('same')
+		},
 	})
 	type OrderedRules = { first: typeof first; second: typeof second }
 	type OrderedAuthoring = () => SchemaWithRules<Schema<string, OrderedRules>, OrderedRules>
 	const orderedType = Type.from<OrderedAuthoring, OrderedRules>({
 		rules: { first, second },
 		compile: () =>
-			Schema.from<string>((value) => {
+			((value) => {
 				order.push('type')
 				return typeof value === 'string' ? valid(value) : invalid('not text')
-			}),
+			}) satisfies Validator<string>,
 	})
 	const ordered = Language.from({ ordered: orderedType }).compile().ordered().first().second()
 	const validation = ordered.validate('x')
@@ -356,13 +355,14 @@ it('orders Type and Rule checks and groups root messages without loss', () => {
 	expect(ordered.validate(42)).toEqual({ valid: false, errors: [{ path: [], messages: ['not text'] }] })
 	expect(order).toEqual(['type'])
 
-	const rootRule = Rule.from({ compile: () => Schema.from<string>(() => invalid('root rule')) })
+	const rootRule = Rule.from({ compile: (): Validator<string> => () => invalid('root rule') })
 	type RootRules = { rootRule: typeof rootRule }
 	type RootAuthoring = () => SchemaWithRules<Schema<string, RootRules>, RootRules>
 	const rootType = Type.from<RootAuthoring, RootRules>({
 		rules: { rootRule },
 		compile: () =>
-			Schema.from<string>((value) => (typeof value === 'string' ? valid(value) : invalid('Expected text'))),
+			((value) =>
+				typeof value === 'string' ? valid(value) : invalid('Expected text')) satisfies Validator<string>,
 	})
 	const rootSchema = Language.from({ root: rootType }).compile().root().rootRule()
 	expect(rootSchema.validate('x')).toEqual({ valid: false, errors: [{ path: [], messages: ['root rule'] }] })
@@ -375,7 +375,7 @@ it('orders Type and Rule checks and groups root messages without loss', () => {
 	const collectedType = Type.from({
 		arguments: [Argument.schema()],
 		compile: (child: Schema<unknown>) =>
-			Schema.from<unknown>((value) => {
+			((value) => {
 				const selected = child.validate(value)
 				if (selected.valid) return valid(value)
 				return {
@@ -388,7 +388,7 @@ it('orders Type and Rule checks and groups root messages without loss', () => {
 						[{ path: ['0'], messages: ['same'] }],
 					),
 				}
-			}),
+			}) satisfies Validator<unknown>,
 	})
 	const collectedLanguage = Language.from({ collected: collectedType })
 	const collected = collectedLanguage.compile().collected(types.text().min(2, 'same').min(2, 'same'))
@@ -396,10 +396,10 @@ it('orders Type and Rule checks and groups root messages without loss', () => {
 	const uncollectedAlternative = Type.from({
 		arguments: [Argument.schema()],
 		compile: (child: Schema<unknown>) =>
-			Schema.from<unknown>((value) => {
+			((value) => {
 				child.validate(value)
 				return valid(value)
-			}),
+			}) satisfies Validator<unknown>,
 	})
 	const uncollected = Language.from({ uncollected: uncollectedAlternative })
 		.compile()
@@ -420,7 +420,7 @@ it('validates mixed record/list/box composition with typed paths and optional-re
 	const recordType = Type.from({
 		arguments: [Argument.record(Argument.optional(Argument.schema()))],
 		compile: (fields: Record<string, Schema<unknown> | undefined>) =>
-			Schema.from<Record<string, unknown>>((value) => {
+			((value) => {
 				if (value === null || typeof value !== 'object' || Array.isArray(value))
 					return invalid('Expected a record')
 				const errors: ValidationError[] = []
@@ -432,24 +432,24 @@ it('validates mixed record/list/box composition with typed paths and optional-re
 				return errors.length === 0
 					? valid(value as Record<string, unknown>)
 					: { valid: false, errors: mergeErrors(errors) }
-			}),
+			}) satisfies Validator<Record<string, unknown>>,
 	})
 	const listType = Type.from({
 		arguments: [Argument.schema()],
 		compile: (child: Schema<unknown>) =>
-			Schema.from<readonly unknown[]>((value) => {
+			((value) => {
 				if (!Array.isArray(value)) return invalid('Expected a list')
 				const errors = value.flatMap((item, index) => {
 					const result = child.validate(item)
 					return result.valid ? [] : atPath(result.errors, index)
 				})
 				return errors.length === 0 ? valid(value) : { valid: false, errors: mergeErrors(errors) }
-			}),
+			}) satisfies Validator<readonly unknown[]>,
 	})
 	const boxType = Type.from({
 		arguments: [Argument.schema()],
 		compile: (child: Schema<unknown>) =>
-			Schema.from<{ value: unknown }>((value) => {
+			((value) => {
 				if (
 					value === null ||
 					typeof value !== 'object' ||
@@ -466,7 +466,7 @@ it('validates mixed record/list/box composition with typed paths and optional-re
 						[{ path: [], messages: ['box rejected'] }].map((error) => ({ ...error, path: ['value'] })),
 					),
 				}
-			}),
+			}) satisfies Validator<{ value: unknown }>,
 	})
 	const mixedLanguage = Language.from({ text: textType, record: recordType, list: listType, box: boxType })
 	const mixed = mixedLanguage.compile()
@@ -538,7 +538,7 @@ it('checks exact tuple lengths and reports failing children at numeric indexes',
 	const tupleType = Type.from({
 		arguments: [Argument.list(Argument.schema())],
 		compile: (children: readonly Schema<unknown>[]) =>
-			Schema.from<readonly unknown[]>((value) => {
+			((value) => {
 				if (!Array.isArray(value)) return invalid('Expected a tuple')
 				if (value.length !== children.length) return invalid(`Expected exactly ${children.length} items`)
 				const errors = children.flatMap((child, index) => {
@@ -546,7 +546,7 @@ it('checks exact tuple lengths and reports failing children at numeric indexes',
 					return result.valid ? [] : atPath(result.errors, index)
 				})
 				return errors.length === 0 ? valid(value) : { valid: false, errors: mergeErrors(errors) }
-			}),
+			}) satisfies Validator<readonly unknown[]>,
 	})
 	const tupleLanguage = Language.from({ text: textType, tuple: tupleType })
 	const compiled = tupleLanguage.compile()
@@ -579,24 +579,25 @@ it('checks exact tuple lengths and reports failing children at numeric indexes',
 it('rejects malformed descriptors, configuration, and strict mismatched ASTs with PipeError', () => {
 	const configuredType = Type.from({
 		arguments: [Argument.number()],
-		compile: (_number: number) => Schema.from<unknown>(() => valid(undefined)),
+		compile: (_number: number) => (_value: unknown) => valid(undefined),
 	})
 	const minimumRule = Rule.from({
 		arguments: [Argument.number()],
-		compile: (_expected: number) => Schema.from<string>(() => valid('')),
+		compile: (_expected: number) => (() => valid('')) satisfies Validator<string>,
 	})
 	type StrictRules = { exact: typeof minimumRule }
 	type StrictAuthoring = () => SchemaWithRules<Schema<string, StrictRules>, StrictRules>
 	const strictType = Type.from<StrictAuthoring, StrictRules>({
 		rules: { exact: minimumRule },
 		compile: () =>
-			Schema.from<string>((value) => (typeof value === 'string' ? valid(value) : invalid('Expected text'))),
+			((value) =>
+				typeof value === 'string' ? valid(value) : invalid('Expected text')) satisfies Validator<string>,
 	})
 	const strictLanguage = Language.from({ configured: configuredType, strict: strictType })
 	const strictSchema = strictLanguage.compile().strict().exact(3)
 	expect(strictLanguage.restore(strictSchema.describe()).describe()).toEqual(strictSchema.describe())
 	const foreignLanguage = Language.from({
-		foreign: Type.from({ compile: () => Schema.from<string>(() => valid('')) }),
+		foreign: Type.from({ compile: () => (() => valid('')) satisfies Validator<string> }),
 	})
 	const invalidDescriptions: unknown[] = [
 		null,
@@ -620,7 +621,7 @@ it('rejects malformed descriptors, configuration, and strict mismatched ASTs wit
 	const rejectedRuleKeys: string[] = []
 	for (const key of ['compile', 'describe', 'metadata', 'toString', 'constructor']) {
 		try {
-			Type.from({ rules: { [key]: minimumLength }, compile: () => Schema.from<string>(() => valid('')) })
+			Type.from({ rules: { [key]: minimumLength }, compile: () => (() => valid('')) satisfies Validator<string> })
 		} catch (error) {
 			expect(error).toBeInstanceOf(PipeError)
 			rejectedRuleKeys.push(key)
@@ -633,13 +634,13 @@ it('rejects malformed descriptors, configuration, and strict mismatched ASTs wit
 		arguments: [Argument.schema()],
 		compile: (child: Schema<unknown>) => {
 			authoredCompileCalls += 1
-			return Schema.from<unknown>((value) => {
+			return ((value) => {
 				const result = child.validate(value)
 				return result.valid ? valid(value) : { valid: false, errors: result.errors }
-			})
+			}) satisfies Validator<unknown>
 		},
 	})
-	const countedPrimitiveType = Type.from({ compile: () => Schema.from<string>(() => valid('')) })
+	const countedPrimitiveType = Type.from({ compile: () => (() => valid('')) satisfies Validator<string> })
 	const preflightLanguage = Language.from({ counted: countedType, text: countedPrimitiveType })
 	const validParent = preflightLanguage.compile().counted(preflightLanguage.compile().text())
 	expect(authoredCompileCalls).toBe(1)
@@ -680,9 +681,9 @@ it('preserves an authored exception by identity from Type, Rule, and nested chec
 	const thrown = new Error('authored')
 	const throwingType = Type.from({
 		compile: () =>
-			Schema.from<unknown>(() => {
+			(() => {
 				throw thrown
-			}),
+			}) satisfies Validator<unknown>,
 	})
 	let caught: unknown
 	try {
@@ -694,15 +695,15 @@ it('preserves an authored exception by identity from Type, Rule, and nested chec
 
 	const throwingRule = Rule.from({
 		compile: () =>
-			Schema.from<string>(() => {
+			(() => {
 				throw thrown
-			}),
+			}) satisfies Validator<string>,
 	})
 	type ThrowingRules = { throwingRule: typeof throwingRule }
 	type ThrowingAuthoring = () => SchemaWithRules<Schema<string, ThrowingRules>, ThrowingRules>
 	const throwingRuleType = Type.from<ThrowingAuthoring, ThrowingRules>({
 		rules: { throwingRule },
-		compile: () => Schema.from<string>(() => valid('')),
+		compile: () => (() => valid('')) satisfies Validator<string>,
 	})
 	const ruleSchema = Language.from({ text: throwingRuleType }).compile().text().throwingRule()
 	caught = undefined
@@ -716,7 +717,7 @@ it('preserves an authored exception by identity from Type, Rule, and nested chec
 	const throwingNested = Type.from({
 		arguments: [Argument.schema()],
 		compile: (child: Schema<unknown>) =>
-			Schema.from<string>((value) => child.validate(value) as ValidationResult<string>),
+			((value) => child.validate(value) as ValidationResult<string>) satisfies Validator<string>,
 	})
 	const checkSchema = Language.from({ checked: throwingNested })
 		.compile()
@@ -736,20 +737,18 @@ it('preserves an authored exception by identity from Type, Rule, and nested chec
 
 it('validates submitted values without coercion, defaults, stripping, or mutation', () => {
 	const strictValueType = Type.from({
-		compile: () =>
-			Schema.from<unknown>((value) =>
-				value !== null &&
-				typeof value === 'object' &&
-				!Array.isArray(value) &&
-				typeof (value as { count?: unknown }).count === 'number'
-					? valid(value)
-					: invalid('Expected numeric count'),
-			),
+		compile: (): Validator<unknown> => (value) =>
+			value !== null &&
+			typeof value === 'object' &&
+			!Array.isArray(value) &&
+			typeof (value as { count?: unknown }).count === 'number'
+				? valid(value)
+				: invalid('Expected numeric count'),
 	})
 	const schema = Language.from({ strictValue: strictValueType }).compile().strictValue()
 	const noTransformType = Type.from({
 		arguments: [Argument.number()],
-		compile: (_number: number) => Schema.from<unknown>(() => invalid('no defaults')),
+		compile: (_number: number) => (() => invalid('no defaults')) satisfies Validator<unknown>,
 	})
 	const noTransform = Language.from({ noTransform: noTransformType }).compile().noTransform(123)
 	const submitted = { count: 7, extra: 'retained' }
@@ -777,7 +776,7 @@ it('validates submitted values without coercion, defaults, stripping, or mutatio
 	})
 	const invalidRuleType = Type.from({
 		rules: { invalid: invalidRuleReturn },
-		compile: () => Schema.from<string>(() => valid('')),
+		compile: () => (() => valid('')) satisfies Validator<string>,
 	})
 	const invalidRuleReturnSchema = Language.from({ invalidRule: invalidRuleType }).compile().invalidRule()
 	expect(() => invoke(Reflect.get(invalidRuleReturnSchema, 'invalid'), invalidRuleReturnSchema, [])).toThrow(
@@ -789,10 +788,11 @@ it('validates submitted values without coercion, defaults, stripping, or mutatio
 })
 
 it('retains ordinary consumer typing and generic compiler runtime behavior', () => {
-	const genericBox = Type.from({
+	const genericBox = Type.from<<Value>(child: Schema<Value>) => Schema<{ value: Value }>>({
 		arguments: [Argument.schema()],
-		compile: <Value>(child: Schema<Value>) =>
-			Schema.from<{ value: Value }>((value) => {
+		compile:
+			<Value>(child: Schema<Value>): Validator<{ value: Value }> =>
+			(value) => {
 				if (
 					value === null ||
 					typeof value !== 'object' ||
@@ -804,7 +804,7 @@ it('retains ordinary consumer typing and generic compiler runtime behavior', () 
 				return result.valid
 					? valid(value as { value: Value })
 					: { valid: false, errors: atPath(result.errors, 'value') }
-			}),
+			},
 	})
 	type TupleRules = { min: typeof minimumLength }
 	type TupleAuthoring = <const Elements extends readonly Schema<unknown, unknown>[]>(
@@ -816,8 +816,11 @@ it('retains ordinary consumer typing and generic compiler runtime behavior', () 
 	const tupleType = Type.from<TupleAuthoring, TupleRules>({
 		arguments: [Argument.list(Argument.schema())],
 		rules: { min: minimumLength },
-		compile: <const Elements extends readonly Schema<unknown, unknown>[]>(elements: Elements) => {
-			const validator = Schema.from<{ -readonly [Index in keyof Elements]: Infer<Elements[Index]> }>((value) => {
+		compile:
+			<const Elements extends readonly Schema<unknown, unknown>[]>(
+				elements: Elements,
+			): Validator<{ -readonly [Index in keyof Elements]: Infer<Elements[Index]> }> =>
+			(value) => {
 				if (!Array.isArray(value)) return invalid('Expected a tuple')
 				if (value.length !== elements.length) return invalid(`Expected exactly ${elements.length} items`)
 				const errors = elements.flatMap((child, index) => {
@@ -827,16 +830,14 @@ it('retains ordinary consumer typing and generic compiler runtime behavior', () 
 				return errors.length === 0
 					? valid(value as { -readonly [Index in keyof Elements]: Infer<Elements[Index]> })
 					: { valid: false, errors: mergeErrors(errors) }
-			})
-			return validator
-		},
+			},
 	})
 	const observedConfiguration: [string, number | undefined][] = []
 	const configuredType = Type.from({
 		arguments: [Argument.string(), Argument.optional(Argument.number())],
 		compile: (label: string, count?: number) => {
 			observedConfiguration.push([label, count])
-			return Schema.from<string>(() => valid(label))
+			return (() => valid(label)) satisfies Validator<string>
 		},
 	})
 	const language = Language.from({ text: textType, box: genericBox, tuple: tupleType, configured: configuredType })

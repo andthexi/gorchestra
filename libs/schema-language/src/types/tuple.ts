@@ -1,5 +1,5 @@
 import { Argument, Schema, Type } from '@gorchestra/schema'
-import type { Infer, SchemaWithRules, ValidationError } from '@gorchestra/schema'
+import type { Infer, SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 
@@ -15,8 +15,11 @@ export const tupleType: Type<TupleAuthoring, TupleRules> = Type.from<TupleAuthor
 	label: 'Tuple',
 	arguments: [Argument.list(Argument.schema(), { label: 'Element schemas' })],
 	rules: { min: minimumLength },
-	compile: <const Elements extends readonly Schema<unknown, unknown>[]>(elements: Elements) =>
-		Schema.from<TupleValue<Elements>>((value) => {
+	compile:
+		<const Elements extends readonly Schema<unknown, unknown>[]>(
+			elements: Elements,
+		): Validator<TupleValue<Elements>> =>
+		(value) => {
 			if (!Array.isArray(value)) return { valid: false, errors: [{ path: [], messages: ['Must be an array'] }] }
 
 			const values = value as readonly unknown[]
@@ -42,7 +45,7 @@ export const tupleType: Type<TupleAuthoring, TupleRules> = Type.from<TupleAuthor
 			return errors.length === 0
 				? { valid: true, value: value as TupleValue<Elements> }
 				: { valid: false, errors }
-		}),
+		},
 })
 
 if (import.meta.vitest) {

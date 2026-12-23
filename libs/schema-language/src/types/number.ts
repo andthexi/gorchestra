@@ -1,15 +1,14 @@
-import { Schema, Type } from '@gorchestra/schema'
+import { Type } from '@gorchestra/schema'
+import type { Schema, Validator } from '@gorchestra/schema'
 
 export type NumberAuthoring = () => Schema<number>
 
 export const numberType: Type<NumberAuthoring> = Type.from<NumberAuthoring>({
 	label: 'Number',
-	compile: () =>
-		Schema.from<number>((value) =>
-			typeof value === 'number' && Number.isFinite(value)
-				? { valid: true, value }
-				: { valid: false, errors: [{ path: [], messages: ['Must be a finite number'] }] },
-		),
+	compile: (): Validator<number> => (value) =>
+		typeof value === 'number' && Number.isFinite(value)
+			? { valid: true, value }
+			: { valid: false, errors: [{ path: [], messages: ['Must be a finite number'] }] },
 })
 
 if (import.meta.vitest) {

@@ -1,12 +1,14 @@
 import { Argument, Schema, Type } from '@gorchestra/schema'
+import type { Validator } from '@gorchestra/schema'
 
 export type BoxAuthoring = <Value>(child: Schema<Value>) => Schema<{ value: Value }>
 
 export const boxType: Type<BoxAuthoring> = Type.from<BoxAuthoring>({
 	label: 'Box',
 	arguments: [Argument.schema({ label: 'Value schema' })],
-	compile: <Value>(child: Schema<Value>) =>
-		Schema.from<{ value: Value }>((value) => {
+	compile:
+		<Value>(child: Schema<Value>): Validator<{ value: Value }> =>
+		(value) => {
 			if (value === null || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'value'))
 				return { valid: false, errors: [{ path: [], messages: ['Must be a box'] }] }
 
@@ -18,7 +20,7 @@ export const boxType: Type<BoxAuthoring> = Type.from<BoxAuthoring>({
 					errors: result.errors.map((error) => ({ ...error, path: ['value', ...error.path] })),
 				}
 			return { valid: true, value: box as { value: Value } }
-		}),
+		},
 })
 
 if (import.meta.vitest) {

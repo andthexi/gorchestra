@@ -1,5 +1,5 @@
 import { Argument, Schema, Type } from '@gorchestra/schema'
-import type { Infer, ValidationError } from '@gorchestra/schema'
+import type { Infer, ValidationError, Validator } from '@gorchestra/schema'
 
 export type ObjectValue<Fields extends Record<string, Schema<unknown, unknown>>> = {
 	-readonly [Key in keyof Fields]: Infer<Fields[Key]>
@@ -11,8 +11,11 @@ export type ObjectAuthoring = <const Fields extends Record<string, Schema<unknow
 export const objectType: Type<ObjectAuthoring> = Type.from<ObjectAuthoring>({
 	label: 'Object',
 	arguments: [Argument.record(Argument.schema(), { label: 'Field schemas' })],
-	compile: <const Fields extends Record<string, Schema<unknown, unknown>>>(fields: Fields) =>
-		Schema.from<ObjectValue<Fields>>((value) => {
+	compile:
+		<const Fields extends Record<string, Schema<unknown, unknown>>>(
+			fields: Fields,
+		): Validator<ObjectValue<Fields>> =>
+		(value) => {
 			if (value === null || typeof value !== 'object' || Array.isArray(value))
 				return { valid: false, errors: [{ path: [], messages: ['Must be an object'] }] }
 
@@ -28,7 +31,7 @@ export const objectType: Type<ObjectAuthoring> = Type.from<ObjectAuthoring>({
 			return errors.length === 0
 				? { valid: true, value: record as ObjectValue<Fields> }
 				: { valid: false, errors }
-		}),
+		},
 })
 
 if (import.meta.vitest) {
