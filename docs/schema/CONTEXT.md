@@ -1,10 +1,10 @@
 # Schema and Common Language
 
-This context distinguishes the generic validation-only schema framework from Gorchestra's separate shared set of concrete schema Types and Rules. Package status and usage are documented in [`@gorchestra/schema`](../../libs/schema/README.md) and [`@gorchestra/schema-language`](../../libs/schema-language/README.md).
+This context distinguishes the generic authored schema framework, which propagates authoritative successful validator outputs, from Gorchestra's separate shared set of concrete schema Types and Rules. Package status and usage are documented in [`@gorchestra/schema`](../../libs/schema/README.md) and [`@gorchestra/schema-language`](../../libs/schema-language/README.md).
 
 ## Language
 
-**Schema framework**: A reusable authoring and validation framework for defining schema languages and validating values without applying payload transformations. It provides no built-in Gorchestra Type or Rule catalog.
+**Schema framework**: A reusable authoring and validation framework for defining schema languages and validating values. Authored validators may return transformed values; the framework adds no implicit payload transformation or built-in Gorchestra Type or Rule catalog.
 
 **Common language**: The separately owned set of shared Gorchestra Types and Rules composed using the Schema framework. Package-local or consumer-specific definitions remain possible.
 
@@ -16,14 +16,14 @@ This context distinguishes the generic validation-only schema framework from Gor
 
 **Schema**: An authored value contract combining a compiled Type with its arguments, applied Rules, and descriptive metadata.
 
-**Validator**: A synchronous value check returning either success with the submitted value or failure with structured paths and messages, without transforming the payload.
+**Validator**: A synchronous value check returning either success with its authoritative output value or failure with structured paths and messages. The framework preserves successful outputs, including authored transformations.
 
 ## Relationships
 
 - **Common language → Schema framework**: Shared Gorchestra Types and Rules are authored with the generic framework; they do not change its ownership or add a catalog to it.
 - **Nodes → common language**: Node authors may compose the shared factories into input, output, error, and continuation value contracts. Protocol, acquisition, child-request and outcome-envelope validation remains separately owned by Nodes.
 - **Language → Type → Schema**: A Language registers Types and exposes factories for authoring Schemas; registration supplies Type identity, while each Type's Rule map supplies its Rule identities.
-- **Schema → Type → Rules**: Complete Type validation precedes applied Rules. A Type failure skips those Rules; otherwise every applied Rule contributes its returned failures in order. Exceptions remain distinct from returned validation failures.
+- **Schema → Type → Rules**: Complete Type validation precedes applied Rules. A Type failure skips those Rules; otherwise every applied Rule receives the latest successful value in authored order, propagates its successful output, and contributes returned failures. Exceptions remain distinct from returned validation failures.
 
 ## Architectural decisions
 

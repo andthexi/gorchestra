@@ -52,6 +52,297 @@ it('uses the inferred factories returned by language.compile with precise common
 	})
 })
 
+it('preserves child output types through public nested generic factories', () => {
+	const numeric = Schema.from<number>((value) =>
+		typeof value === 'number' || (typeof value === 'string' && Number.isFinite(Number(value)))
+			? { valid: true, value: Number(value) }
+			: { valid: false, errors: [{ path: [], messages: ['Must be numeric'] }] },
+	)
+	const tuple = s.tuple([numeric, s.string()] as const)
+	const nested = s.object({ value: s.box(tuple), values: s.list(numeric) })
+
+	expect(nested).toBeInstanceOf(Schema)
+	expectTypeOf<Infer<typeof tuple>>().toEqualTypeOf<[number, string]>()
+	expectTypeOf<Infer<typeof nested>>().toEqualTypeOf<{ value: { value: [number, string] }; values: number[] }>()
+	// @ts-expect-error The Schema output is number, even if its runtime candidate is a string.
+	const invalidOutput: Schema<number> = Schema.from<number>(() => ({ valid: true, value: 'not a number' }))
+	void invalidOutput
+})
+
+it('propagates transformed child values through nested object, list, tuple, and box Types', () => {
+	const trimmed = Schema.from<string>((value) =>
+		typeof value === 'string'
+			? { valid: true, value: value.trim() }
+			: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
+	)
+	const numeric = Schema.from<number>((value) => {
+		if (typeof value === 'number' && Number.isFinite(value)) return { valid: true, value }
+		if (typeof value === 'string' && Number.isFinite(Number(value))) return { valid: true, value: Number(value) }
+		return { valid: false, errors: [{ path: [], messages: ['Must be numeric'] }] }
+	})
+	const optional = Schema.from<string | undefined>((value) =>
+		value === undefined || typeof value === 'string'
+			? { valid: true, value }
+			: { valid: false, errors: [{ path: [], messages: ['Must be text or undefined'] }] },
+	)
+	const schema = s.box(
+		s.object({
+			name: trimmed,
+			tags: s.list(trimmed),
+			location: s.tuple([trimmed, numeric]),
+			count: numeric,
+			optional,
+			present: optional,
+			nil: Schema.from<null>((value) =>
+				value === null
+					? { valid: true, value }
+					: { valid: false, errors: [{ path: [], messages: ['Must be null'] }] },
+			),
+		}),
+	)
+	const metadata = Symbol('metadata')
+	const valueRecord = Object.assign(
+		Object.create({ inherited: 'inherited value' }) as {
+			name: string
+			tags: string[]
+			location: [string, string]
+			count: string
+			present: undefined
+			nil: null
+			extra: string
+		},
+		{
+			name: ' Ada ',
+			tags: [' logic ', 'math'],
+			location: [' London ', '37'] as [string, string],
+			count: '4',
+			present: undefined,
+			nil: null,
+			extra: 'preserved',
+		},
+	)
+	Object.defineProperty(valueRecord, 'hidden', { value: 'hidden value', enumerable: false })
+	Object.defineProperty(valueRecord, metadata, { value: 'symbol value', enumerable: false })
+	const value = { value: valueRecord }
+	Object.defineProperty(value, 'boxHidden', { value: 'box hidden value', enumerable: false })
+	const before = structuredClone(value)
+	const result = schema.validate(value)
+	if (!result.valid) throw new Error('Expected transformed nested values')
+
+	expect(result).toEqual({
+		valid: true,
+		value: {
+			value: {
+				name: 'Ada',
+				tags: ['logic', 'math'],
+				location: ['London', 37],
+				count: 4,
+				present: undefined,
+				nil: null,
+				extra: 'preserved',
+			},
+		},
+	})
+	const successful = result
+	expect(successful.value).not.toBe(value)
+	expect(successful.value.value).not.toBe(value.value)
+	expect(Object.hasOwn(successful.value.value, 'hidden')).toBe(true)
+	expect(Reflect.get(successful.value.value, 'hidden')).toBe('hidden value')
+	expect(Reflect.get(successful.value.value, metadata)).toBe('symbol value')
+	expect(Reflect.get(successful.value.value, 'inherited')).toBe('inherited value')
+	expect(Reflect.get(successful.value.value, 'inherited')).toBe(Reflect.get(value.value, 'inherited'))
+	expect(Reflect.get(successful.value, 'boxHidden')).toBe('box hidden value')
+	expect(value).toEqual(before)
+	expect(Object.hasOwn(successful.value.value, 'optional')).toBe(false)
+})
+
+it('uses each object accessor value only once when composing transformed fields', () => {
+	let reads = 0
+	const submitted = {
+		get name() {
+			reads += 1
+			return reads === 1 ? ' Ada ' : 'changed on repeat'
+		},
+		count: '37',
+	}
+	const name = Schema.from<string>((value) =>
+		typeof value === 'string'
+			? { valid: true, value: value.trim() }
+			: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
+	)
+	const count = Schema.from<number>((value) =>
+		typeof value === 'string' && Number.isFinite(Number(value))
+			? { valid: true, value: Number(value) }
+			: { valid: false, errors: [{ path: [], messages: ['Must be numeric'] }] },
+	)
+	const result = s.object({ name, count }).validate(submitted)
+
+	expect(result).toEqual({ valid: true, value: { name: 'Ada', count: 37 } })
+	expect(reads).toBe(1)
+	if (!result.valid) throw new Error('Expected transformed object')
+	expect(Object.getOwnPropertyDescriptor(result.value, 'name')).toMatchObject({ value: 'Ada' })
+	expect(Object.getOwnPropertyDescriptor(submitted, 'name')?.get !== undefined).toBe(true)
+})
+
+it('preserves array descriptors and validates indexed getters once when composing list outputs', () => {
+	let reads = 0
+	const metadata = Symbol('metadata')
+	const submitted: unknown[] = []
+	Object.defineProperty(submitted, '0', {
+		get: () => ((reads += 1) === 1 ? ' first ' : 'changed on repeat'),
+		enumerable: true,
+		configurable: true,
+	})
+	Object.defineProperty(submitted, '1', { value: ' second ', writable: true, enumerable: true, configurable: true })
+	Object.defineProperty(submitted, 'label', { value: 'custom', enumerable: false })
+	Object.defineProperty(submitted, metadata, { value: 'symbol', enumerable: false })
+	Object.freeze(submitted)
+	const text = Schema.from<string>((value) =>
+		typeof value === 'string'
+			? { valid: true, value: value.trim() }
+			: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
+	)
+	const result = s.list(text).validate(submitted)
+
+	expect(result).toEqual({ valid: true, value: ['first', 'second'] })
+	expect(reads).toBe(1)
+	if (!result.valid) throw new Error('Expected transformed list')
+	expect(result.value).not.toBe(submitted)
+	expect(Object.getOwnPropertyDescriptor(result.value, '0')).toMatchObject({ value: 'first' })
+	expect(Object.getOwnPropertyDescriptor(result.value, 'label')).toMatchObject({
+		value: 'custom',
+		enumerable: false,
+	})
+	expect(Object.getOwnPropertyDescriptor(result.value, metadata)).toMatchObject({
+		value: 'symbol',
+		enumerable: false,
+	})
+	expect(Object.isFrozen(result.value)).toBe(true)
+	expect(Object.getOwnPropertyDescriptor(submitted, '0')?.get !== undefined).toBe(true)
+})
+
+it('preserves array descriptors and validates indexed getters once when composing tuple outputs', () => {
+	let reads = 0
+	const submitted: unknown[] = []
+	Object.defineProperty(submitted, '0', {
+		get: () => ((reads += 1) === 1 ? ' first ' : 'changed on repeat'),
+		enumerable: true,
+		configurable: true,
+	})
+	Object.defineProperty(submitted, '1', { value: ' second ', writable: true, enumerable: true, configurable: true })
+	Object.defineProperty(submitted, 'extra', { value: 'retained', enumerable: false })
+	Object.freeze(submitted)
+	const text = Schema.from<string>((value) =>
+		typeof value === 'string'
+			? { valid: true, value: value.trim() }
+			: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
+	)
+	const result = s.tuple([text, text] as const).validate(submitted)
+
+	expect(result).toEqual({ valid: true, value: ['first', 'second'] })
+	expect(reads).toBe(1)
+	if (!result.valid) throw new Error('Expected transformed tuple')
+	expect(result.value).not.toBe(submitted)
+	expect(Object.getOwnPropertyDescriptor(result.value, '0')).toMatchObject({ value: 'first' })
+	expect(Object.getOwnPropertyDescriptor(result.value, 'extra')).toMatchObject({
+		value: 'retained',
+		enumerable: false,
+	})
+	expect(Object.isFrozen(result.value)).toBe(true)
+	expect(Object.getOwnPropertyDescriptor(submitted, '0')?.get !== undefined).toBe(true)
+})
+
+it('validates a sparse tuple without creating a present undefined position', () => {
+	const optional = Schema.from<string | undefined>((value) =>
+		typeof value === 'string' || value === undefined
+			? { valid: true, value }
+			: { valid: false, errors: [{ path: [], messages: ['Must be text or undefined'] }] },
+	)
+	const text = Schema.from<string>((value) =>
+		typeof value === 'string'
+			? { valid: true, value: value.trim() }
+			: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
+	)
+	const submitted: unknown[] = []
+	submitted[1] = ' value '
+	const result = s.tuple([optional, text] as const).validate(submitted)
+
+	expect(result).toEqual({ valid: true, value: [undefined, 'value'] })
+	if (result.valid) expect(0 in result.value).toBe(false)
+})
+
+it('preserves sparse list positions while composing a different child output', () => {
+	const element = Schema.from<number | undefined>((value) =>
+		typeof value === 'string' && Number.isFinite(Number(value))
+			? { valid: true, value: Number(value) }
+			: value === undefined
+				? { valid: true, value }
+				: { valid: false, errors: [{ path: [], messages: ['Must be numeric'] }] },
+	)
+	const sparse: unknown[] = []
+	sparse[1] = '5'
+	const result = s.list(element).validate(sparse)
+
+	expect(result).toEqual({ valid: true, value: [undefined, 5] })
+	if (result.valid) expect(0 in result.value).toBe(false)
+})
+
+it('collects failures from every nested child without shifting indexes or returning partial output', () => {
+	const trim = Schema.from<string>((value) =>
+		typeof value === 'string'
+			? { valid: true, value: value.trim() }
+			: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
+	)
+	const schema = s.object({
+		items: s.list(
+			s.box(
+				s.tuple([
+					trim,
+					Schema.from<number>((value) =>
+						typeof value === 'number'
+							? { valid: true, value }
+							: { valid: false, errors: [{ path: [], messages: ['Must be numeric'] }] },
+					),
+				] as const),
+			),
+		),
+	})
+	const submitted = { items: [{ value: [' keep ', false] }, { value: [false, 'bad'] }] }
+	const before = structuredClone(submitted)
+
+	expect(schema.validate(submitted)).toEqual({
+		valid: false,
+		errors: [
+			{ path: ['items', 0, 'value', 1], messages: ['Must be numeric'] },
+			{ path: ['items', 1, 'value', 0], messages: ['Must be text'] },
+			{ path: ['items', 1, 'value', 1], messages: ['Must be numeric'] },
+		],
+	})
+	expect(submitted).toEqual(before)
+})
+
+it('composes a successful free-reference-to-pin fixture without resolving a Node', () => {
+	type FreeReference = { source: string; package: string; node: string; selector: string }
+	type PinnedReference = { source: string; package: string; node: string; version: string }
+	const pin = Schema.from<PinnedReference>((value) => {
+		if (typeof value === 'object' && value !== null && 'selector' in value && typeof value.selector === 'string') {
+			const reference = value as FreeReference
+			return {
+				valid: true,
+				value: { source: reference.source, package: reference.package, node: reference.node, version: 'v1' },
+			}
+		}
+		return { valid: false, errors: [{ path: [], messages: ['Expected a free reference'] }] }
+	})
+	const schema = s.object({ node: pin })
+	const submitted = { node: { source: 'tools', package: 'text', node: 'classify', selector: 'stable' } }
+
+	expect(schema.validate(submitted)).toEqual({
+		valid: true,
+		value: { node: { source: 'tools', package: 'text', node: 'classify', version: 'v1' } },
+	})
+})
+
 it('validates nested object, list, tuple, and box values without mutating submitted data', () => {
 	const value = {
 		name: 'Ada',

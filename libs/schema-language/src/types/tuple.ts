@@ -2,6 +2,8 @@ import { Argument, Schema, Type } from '@gorchestra/schema'
 import type { Infer, SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
+import { arrayWithOutputs } from './array-output.js'
+import type { ValidatedArrayItem } from './array-output.js'
 
 export type TupleRules = { min: typeof minimumLength }
 export type TupleValue<Elements extends readonly Schema<unknown, unknown>[]> = {
@@ -37,14 +39,23 @@ export const tupleType: Type<TupleAuthoring, TupleRules> = Type.from<TupleAuthor
 				}
 
 			const errors: ValidationError[] = []
+			const transformedItems = new Map<number, ValidatedArrayItem>()
+			let hasChangedItem = false
 			for (const [index, element] of elements.entries()) {
-				const result = Reflect.apply(element.validate, element, [values[index]])
-				if (!result.valid)
+				const hasItem = Object.hasOwn(values, index)
+				const item = values[index]
+				const result = Reflect.apply(element.validate, element, [item])
+				if (!result.valid) {
 					errors.push(...result.errors.map((error) => ({ ...error, path: [index, ...error.path] })))
+					continue
+				}
+				transformedItems.set(index, { present: hasItem, value: result.value })
+				if (hasItem ? !Object.is(result.value, item) : result.value !== undefined) hasChangedItem = true
 			}
-			return errors.length === 0
+			if (errors.length > 0) return { valid: false, errors }
+			return !hasChangedItem
 				? { valid: true, value: value as TupleValue<Elements> }
-				: { valid: false, errors }
+				: { valid: true, value: arrayWithOutputs(value, transformedItems) as TupleValue<Elements> }
 		},
 })
 

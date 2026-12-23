@@ -2,6 +2,8 @@ import { Argument, Schema, Type } from '@gorchestra/schema'
 import type { SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
+import { arrayWithOutputs } from './array-output.js'
+import type { ValidatedArrayItem } from './array-output.js'
 
 export type ListRules = { min: typeof minimumLength }
 export type ListAuthoring = <Value>(element: Schema<Value>) => SchemaWithRules<Schema<Value[]>, ListRules>
@@ -16,12 +18,24 @@ export const listType: Type<ListAuthoring, ListRules> = Type.from<ListAuthoring,
 			if (!Array.isArray(value)) return { valid: false, errors: [{ path: [], messages: ['Must be an array'] }] }
 
 			const errors: ValidationError[] = []
-			for (const [index, item] of (value as readonly unknown[]).entries()) {
+			const validatedItems = new Map<number, ValidatedArrayItem>()
+			let hasChangedItem = false
+			const values = value as unknown[]
+			for (let index = 0; index < values.length; index += 1) {
+				const hasItem = Object.hasOwn(values, index)
+				const item: unknown = values[index]
 				const result = Reflect.apply(element.validate, element, [item])
-				if (!result.valid)
+				if (!result.valid) {
 					errors.push(...result.errors.map((error) => ({ ...error, path: [index, ...error.path] })))
+					continue
+				}
+				validatedItems.set(index, { present: hasItem, value: result.value })
+				if (hasItem ? !Object.is(result.value, item) : result.value !== undefined) hasChangedItem = true
 			}
-			return errors.length === 0 ? { valid: true, value: value as Value[] } : { valid: false, errors }
+			if (errors.length > 0) return { valid: false, errors }
+			return !hasChangedItem
+				? { valid: true, value: value as Value[] }
+				: { valid: true, value: arrayWithOutputs(value, validatedItems) as Value[] }
 		},
 })
 

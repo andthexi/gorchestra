@@ -29,7 +29,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 ### Domain map
 
 - **Core** is the deprecated Portfolio-level orchestration package in `libs/core`, documented in `docs/core`; neither subtree is authorized for changes in this effort.
-- **Schema** is the generic validation-only framework in `libs/schema`; `libs/schema-language` owns separate shared Gorchestra Types and Rules. Both are documented in `docs/schema`.
+- **Schema** is the reusable authored validation framework in `libs/schema`; `libs/schema-language` owns the separate shared Gorchestra Types and Rules. Successful validator outputs are authoritative, and composite Types propagate child outputs. Both are documented in `docs/schema`.
 - **Nodes** is the reusable package boundary for authored executable Nodes and explicit Source/Package acquisition, bootstrapped in `libs/nodes` and documented in `docs/nodes`; its package README records implementation status.
 - **Engine** owns Calls, Rounds, the Store contract and execution lifecycle in `libs/engine`; its package guidance records implementation status and unimplemented lifecycle boundaries.
 - **Consumers** are application layers that consume Core and provide user experience, authentication, authorization, and deployment-specific runtime concerns.

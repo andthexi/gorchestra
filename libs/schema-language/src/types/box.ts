@@ -13,13 +13,29 @@ export const boxType: Type<BoxAuthoring> = Type.from<BoxAuthoring>({
 				return { valid: false, errors: [{ path: [], messages: ['Must be a box'] }] }
 
 			const box = value as { value: unknown }
-			const result = Reflect.apply(child.validate, child, [box.value])
+			const descriptors = Object.getOwnPropertyDescriptors(box)
+			const valueDescriptor = descriptors.value
+			const childValue =
+				valueDescriptor !== undefined && 'value' in valueDescriptor ? valueDescriptor.value : box.value
+			const result = Reflect.apply(child.validate, child, [childValue])
 			if (!result.valid)
 				return {
 					valid: false,
 					errors: result.errors.map((error) => ({ ...error, path: ['value', ...error.path] })),
 				}
-			return { valid: true, value: box as { value: Value } }
+			if (Object.is(result.value, childValue)) return { valid: true, value: box as { value: Value } }
+			const prototype = Reflect.getPrototypeOf(box)
+			const { value: ignoredValue, ...otherDescriptors } = descriptors
+			void ignoredValue
+			const output = Object.create(prototype) as { value: Value }
+			Object.defineProperties(output, otherDescriptors)
+			Object.defineProperty(output, 'value', {
+				value: result.value,
+				writable: valueDescriptor === undefined || !('writable' in valueDescriptor) || valueDescriptor.writable,
+				enumerable: valueDescriptor?.enumerable ?? true,
+				configurable: valueDescriptor?.configurable ?? true,
+			})
+			return { valid: true, value: output }
 		},
 })
 

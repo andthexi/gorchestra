@@ -41,7 +41,7 @@ const expectedValidationErrors: ValidationError[] = [
 	{ path: ['items', 0, 'literal.key'], messages: ['dotted key'] },
 ]
 
-it('prepares, executes and settles common Schema values without transformation or replaying behavior', async () => {
+it('passes values from identity validators and does not replay authored behavior', async () => {
 	let businessEffects = 0
 	const node = Node.from({
 		input: s.string(),
@@ -70,6 +70,50 @@ it('prepares, executes and settles common Schema values without transformation o
 	expect(processed.value).toBe(raw.value)
 	expect(node.settle({ getOutput: () => raw })).toEqual(processed)
 	expect(businessEffects).toBe(1)
+})
+
+it('feeds transformed prepared and settled values through the four Node value contracts', async () => {
+	const input = Schema.from<string>((value) => ({ valid: true, value: String(value).trim() }))
+	const output = Schema.from<string>((value) => ({ valid: true, value: String(value).trim().toUpperCase() }))
+	const error = Schema.from<{ code: string }>((value) => ({
+		valid: true,
+		value: { code: (value as { code: string }).code.toUpperCase() },
+	}))
+	const continuation = Schema.from<{ cursor: string }>((value) => ({
+		valid: true,
+		value: { cursor: (value as { cursor: string }).cursor.trim() },
+	}))
+	let effects = 0
+	const node = Node.from({
+		input,
+		output,
+		error,
+		continuation,
+		run: (context) => {
+			effects += 1
+			return { status: 'success', value: `${context.getInput()} result ` }
+		},
+	})
+	const prepared = node.prepare({ getInput: () => ' input ' })
+	expect(prepared).toEqual({ status: 'success', input: 'input' })
+	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected transformed input')
+	const raw = await node.execute({
+		getInput: () => prepared.input,
+		getTurn: () => ({ type: 'start' }),
+		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
+	})
+	expect(raw).toEqual({ status: 'success', value: 'input result ' })
+	expect(node.settle({ getOutput: () => raw })).toEqual({ status: 'success', value: 'INPUT RESULT' })
+	expect(node.settle({ getOutput: () => ({ status: 'error', error: { code: 'bad' } }) })).toEqual({
+		status: 'error',
+		error: { code: 'BAD' },
+	})
+	expect(
+		node.settle({
+			getOutput: () => ({ status: 'pause', continuation: { cursor: ' next ' }, pause: { type: 'wait' } }),
+		}),
+	).toEqual({ status: 'pause', continuation: { cursor: 'next' }, pause: { type: 'wait' } })
+	expect(effects).toBe(1)
 })
 
 it('preserves the identity of nested object inputs and outputs', () => {
@@ -443,7 +487,7 @@ it('rejects invalid child keys and request shapes while accepting explicit undef
 	})
 })
 
-it('validates error and continuation payloads without transforming them', () => {
+it('validates error and continuation payloads with identity validators', () => {
 	const node = Node.from({
 		output: s.string(),
 		error: s.object({ code: s.string() }),
