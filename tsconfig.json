@@ -20,6 +20,7 @@
 	"references": [
 		{ "path": "./libs/core" },
 		{ "path": "./libs/nodes" },
+		{ "path": "./libs/types" },
 		{ "path": "./libs/engine" },
 		{ "path": "./libs/sources/inmemory" }
 	]

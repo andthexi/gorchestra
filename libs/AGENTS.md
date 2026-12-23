@@ -33,6 +33,7 @@ The `libs/` tree contains workspace packages that implement Gorchestra source su
 ## Child DOX Index
 
 - `libs/core/AGENTS.md` — the Core implementation package, documented in `docs/core`; ordinary TypeScript and InMemoryAdapter runtime tests.
+- `libs/types/AGENTS.md` — private type-only foundation package; ordinary TypeScript checks and behavior-focused module runtime tests.
 - `libs/nodes/AGENTS.md` — the Nodes authoring and Source-acquisition package, documented in `docs/nodes`; runtime module tests and ordinary TypeScript checking.
 - `libs/engine/AGENTS.md` — Engine Store/lifecycle package; same-process transactions, fenced checkpoints, continuous consumers, pause/resume, child joins and retained-history recovery.
 - `libs/sources/AGENTS.md` — package contracts for concrete Source providers, including the [`@gorchestra/source-inmemory` package](sources/inmemory/README.md) and its [local guidance](sources/inmemory/AGENTS.md).

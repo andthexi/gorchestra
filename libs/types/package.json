@@ -1,0 +1,11 @@
+{
+	"name": "@gorchestra/types",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"test": "vitest run --config vitest.config.ts"
+	}
+}

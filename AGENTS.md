@@ -82,6 +82,8 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 
 - `docs/AGENTS.md` — documentation contracts, context docs, ADR rules, and documentation child index.
 - `docs/RULES.md` — canonical project-wide source-module and testing conventions.
+- `docs/types/AGENTS.md` — shared type-foundation language and documentation contracts.
 - `libs/AGENTS.md` — workspace package contracts and package child index.
+- `libs/types/AGENTS.md` — private shared type-foundation package contract.
 - `docs/nodes/AGENTS.md` — accepted Nodes language and architectural decisions at `libs/nodes`; start at [context](docs/nodes/CONTEXT.md) and relevant [ADRs](docs/nodes/adr/).
 - `docs/sources/AGENTS.md` — concrete Source-provider documentation; start at the [InMemorySource context](docs/sources/inmemory/CONTEXT.md) and its package usage in `libs/sources/inmemory/README.md`.
