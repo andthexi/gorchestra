@@ -1,12 +1,18 @@
 import { v } from 'valleyed'
 
 import { Node } from './index.js'
-import type { ExecutionContext } from './index.js'
+import type {
+	ExecutionContext,
+	RawNodeOutcome,
+	SettledNodeOutcome,
+	SettlementContext,
+	TerminalNodeOutcome,
+} from './types.js'
 
 if (import.meta.vitest) {
 	const { it, expect } = import.meta.vitest
 
-	it('preserves Pipe defaults and custom rejection across prepare and process', () => {
+	it('preserves Pipe defaults and custom rejection across prepare and settle', () => {
 		const defaultedInput = v.defaults(
 			v.string().pipe((value) => value.trim()),
 			' fallback ',
@@ -34,12 +40,20 @@ if (import.meta.vitest) {
 		const rejectedInput = customInputNode.prepare({ getInput: () => 'rejected' })
 		expect(rejectedInput).toEqual({
 			status: 'failure',
-			error: { code: 'validation', boundary: 'input', message: 'Node validation failed' },
+			error: {
+				code: 'validation',
+				boundary: 'input',
+				issues: [{ message: 'Expected accepted input.' }],
+			},
 		})
 		expect(businessEffects).toBe(0)
-		expect(customInputNode.process({ getOutput: () => ({ status: 'success', value: 'rejected' }) })).toEqual({
+		expect(customInputNode.settle({ getOutput: () => ({ status: 'success', value: 'rejected' }) })).toEqual({
 			status: 'failure',
-			error: { code: 'validation', boundary: 'output', message: 'Node validation failed' },
+			error: {
+				code: 'validation',
+				boundary: 'output',
+				issues: [{ message: 'Expected accepted output.' }],
+			},
 		})
 	})
 
@@ -59,7 +73,7 @@ if (import.meta.vitest) {
 		})
 		expect(node.prepare({ getInput: () => undefined })).toEqual({
 			status: 'failure',
-			error: { code: 'validation', boundary: 'input', message: 'Node validation failed' },
+			error: { code: 'validation', boundary: 'input', issues: [{ message: 'Expected accepted input.' }] },
 		})
 		expect(businessEffects).toBe(0)
 	})
@@ -76,15 +90,16 @@ if (import.meta.vitest) {
 		})
 		expect(node.prepare({ getInput: () => undefined })).toEqual({
 			status: 'failure',
-			error: { code: 'validation', boundary: 'input', message: 'Node validation failed' },
+			error: { code: 'validation', boundary: 'input', issues: [{ message: 'is not a string' }] },
 		})
 		expect(businessEffects).toBe(0)
 	})
-	it('prepares, runs and processes real Pipes through the public package entry', async () => {
+	it('prepares, executes and settles Node phases without repeating authored behavior', async () => {
 		let businessEffects = 0
+		const output = v.string().pipe(Number)
 		const node = Node.from({
 			input: v.string().pipe((text) => text.length),
-			output: v.string().pipe(Number),
+			output,
 			run: (context) => {
 				businessEffects += 1
 				return { status: 'success', value: context.getInput().toFixed() }
@@ -105,82 +120,149 @@ if (import.meta.vitest) {
 			throw new Error('Expected successful preparation')
 		}
 
-		const pending = node.run({
+		const pending = node.execute({
 			getInput: () => prepared.input,
 			getTurn: () => ({ type: 'start' }),
-			getChildResult: () => Promise.resolve({ status: 'none' }),
+			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 		})
 		expect(pending).toBeInstanceOf(Promise)
-		const raw = await pending
+		const raw: RawNodeOutcome<typeof output, undefined, undefined> = await pending
 		expect(raw).toEqual({ status: 'success', value: '4' })
 		expect(businessEffects).toBe(1)
 
-		const processed = node.process({ getOutput: () => raw })
+		const settlementContext: SettlementContext = { getOutput: () => raw }
+		const processed: SettledNodeOutcome<typeof output, undefined, undefined> = node.settle(settlementContext)
+		const terminal: TerminalNodeOutcome<typeof output, undefined> = processed
 		expect(processed).toEqual({ status: 'success', value: 4 })
-		expect(node.process({ getOutput: () => raw })).toEqual({ status: 'success', value: 4 })
+		expect(terminal).toEqual({ status: 'success', value: 4 })
+		expect(node.settle({ getOutput: () => raw })).toEqual({ status: 'success', value: 4 })
 		expect(businessEffects).toBe(1)
 	})
 
-	it('processes declared domain errors and authored Failure outcomes', async () => {
+	it('settles declared domain errors and authored failure outcomes', async () => {
 		const errorNode = Node.from({
 			output: v.undefined(),
 			error: v.string().pipe((message) => message.toUpperCase()),
 			run: () => ({ status: 'error', error: 'bad input' }),
 		})
-		const rawError = await errorNode.run({
+		const rawError = await errorNode.execute({
 			getInput: () => undefined,
 			getTurn: () => ({ type: 'start' }),
-			getChildResult: () => Promise.resolve({ status: 'none' }),
+			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 		})
 		expect(rawError).toEqual({ status: 'error', error: 'bad input' })
-		expect(errorNode.process({ getOutput: () => rawError })).toEqual({ status: 'error', error: 'BAD INPUT' })
+		expect(errorNode.settle({ getOutput: () => rawError })).toEqual({ status: 'error', error: 'BAD INPUT' })
 
-		const failure = {
-			status: 'failure' as const,
-			error: { code: 'execution' as const, message: 'Node run failed' },
-		}
 		const failureNode = Node.from({
 			output: v.undefined(),
-			run: () => failure,
+			run: () => ({ status: 'failure', error: { code: 'interrupted' } }),
 		})
-		const rawFailure = await failureNode.run({
+		const rawFailure = await failureNode.execute({
 			getInput: () => undefined,
 			getTurn: () => ({ type: 'start' }),
-			getChildResult: () => Promise.resolve({ status: 'none' }),
+			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 		})
-		expect(failureNode.process({ getOutput: () => rawFailure })).toEqual(rawFailure)
+		expect(rawFailure).toEqual({ status: 'failure', error: { code: 'interrupted' } })
+		expect(failureNode.settle({ getOutput: () => rawFailure })).toEqual(rawFailure)
 	})
 
-	it('runs and processes both unified pause variants with raw and transformed continuation', async () => {
+	it('retains declared error Pipe issues and settles the granular shared failure variants', async () => {
+		const errorNode = Node.from({
+			output: v.undefined(),
+			error: v.custom<string>((value) => value === 'accepted', 'Expected accepted error.'),
+			run: () => ({ status: 'error', error: 'rejected' }),
+		})
+		const rawError = await errorNode.execute({
+			getInput: () => undefined,
+			getTurn: () => ({ type: 'start' }),
+			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
+		})
+		expect(errorNode.settle({ getOutput: () => rawError })).toEqual({
+			status: 'failure',
+			error: { code: 'validation', boundary: 'error', issues: [{ message: 'Expected accepted error.' }] },
+		})
+
+		const node = Node.from({ output: v.undefined(), run: () => ({ status: 'success', value: undefined }) })
+		const failures = [
+			{ code: 'validation', boundary: 'input', issues: [{ path: 'child', message: 'is not a string' }] },
+			{ code: 'execution', phase: 'prepare' },
+			{ code: 'child-duplicate', keys: ['first', 'first'] },
+			{
+				code: 'child-resolution',
+				failures: [
+					{
+						key: 'child',
+						node: { source: 'catalog', package: 'pkg', node: 'entry' },
+						cause: { code: 'validation', messages: [{ path: 'package', message: 'is not a string' }] },
+					},
+				],
+			},
+			{
+				code: 'resolution',
+				node: { source: 'catalog', package: 'pkg', node: 'entry', version: '1.0.0' },
+				cause: { code: 'acquisition', message: 'Package load failed' },
+			},
+			{ code: 'interrupted' },
+		]
+		for (const error of failures) {
+			const outcome = { status: 'failure', error }
+			expect(node.settle({ getOutput: () => outcome })).toEqual(outcome)
+		}
+
+		for (const error of [
+			{ code: 'execution', phase: 'unknown' },
+			{ code: 'child-duplicate', keys: [1] },
+			{ code: 'child-resolution', failures: [{ key: 'child', node: {}, cause: { code: 'unknown' } }] },
+			{ code: 'resolution', node: { source: 'catalog' }, cause: { code: 'not-found', target: 'source' } },
+			{ code: 'interrupted', extra: true },
+		]) {
+			expect(node.settle({ getOutput: () => ({ status: 'failure', error }) })).toEqual({
+				status: 'failure',
+				error: { code: 'execution', phase: 'settle' },
+			})
+		}
+	})
+
+	it('executes and settles wait, schedule and call pauses with raw and transformed continuation', async () => {
 		let continuationTransforms = 0
-		const continuation = v.string().pipe((value) => {
+		const continuation = v.string().pipe((value: string) => {
 			continuationTransforms += 1
 			return value.length
 		})
-		const authoredWait = {
+		const authoredSchedule = {
 			status: 'pause',
 			continuation: 'resume',
-			pause: { type: 'wait', duration: 0.25 },
+			pause: { type: 'schedule', duration: 250 },
 		} as const
-		const waitingNode = Node.from({
+		const scheduleNode = Node.from({
 			output: v.undefined(),
 			continuation,
-			run: () => authoredWait,
+			run: () => authoredSchedule,
 		})
 		const context = {
 			getInput: () => undefined,
 			getTurn: () => ({ type: 'start' as const }),
-			getChildResult: () => Promise.resolve({ status: 'none' as const }),
+			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 		}
-		const rawWait = await waitingNode.run(context)
-		expect(rawWait).toBe(authoredWait)
+		const rawWait = await scheduleNode.execute(context)
+		expect(rawWait).toBe(authoredSchedule)
 		continuationTransforms = 0
-		expect(waitingNode.process({ getOutput: () => rawWait })).toEqual({
+		expect(scheduleNode.settle({ getOutput: () => rawWait })).toEqual({
 			status: 'pause',
 			continuation: 6,
-			pause: { type: 'wait', duration: 0.25 },
+			pause: { type: 'schedule', duration: 250 },
 		})
 		expect(continuationTransforms).toBe(1)
+
+		const authoredWait = { status: 'pause', continuation: 'resume', pause: { type: 'wait' } } as const
+		const waitingNode = Node.from({ output: v.undefined(), continuation, run: () => authoredWait })
+		const rawWaitPause = await waitingNode.execute(context)
+		expect(rawWaitPause).toBe(authoredWait)
+		expect(waitingNode.settle({ getOutput: () => rawWaitPause })).toEqual({
+			status: 'pause',
+			continuation: 6,
+			pause: { type: 'wait' },
+		})
 
 		const request = { node: { source: 'catalog', package: 'pkg', node: 'entry' } }
 		const authoredCall = {
@@ -193,10 +275,10 @@ if (import.meta.vitest) {
 			continuation,
 			run: () => authoredCall,
 		})
-		const rawCall = await callingNode.run(context)
+		const rawCall = await callingNode.execute(context)
 		expect(rawCall).toBe(authoredCall)
 		continuationTransforms = 0
-		expect(callingNode.process({ getOutput: () => rawCall })).toEqual({
+		expect(callingNode.settle({ getOutput: () => rawCall })).toEqual({
 			status: 'pause',
 			continuation: 6,
 			pause: { type: 'call', children: { child: request } },
@@ -204,58 +286,95 @@ if (import.meta.vitest) {
 		expect(continuationTransforms).toBe(1)
 	})
 
-	it('validates wait pauses with one transformed continuation', async () => {
+	it('validates schedule pauses with one transformed continuation', async () => {
 		let continuationTransforms = 0
-		const waitOutcome = {
+		const scheduleContinuation = v.string().pipe((value: string) => {
+			continuationTransforms += 1
+			return value.length
+		})
+		const scheduledOutcome = {
 			status: 'pause',
 			continuation: 'resume',
-			pause: { type: 'wait', duration: 0.25 },
+			pause: { type: 'schedule', duration: 250 },
 		} as const
-		const waitingNode = Node.from({
+		const scheduleNode = Node.from({
 			output: v.undefined(),
-			continuation: v.string().pipe((value) => {
-				continuationTransforms += 1
-				return value.length
-			}),
-			run: () => waitOutcome,
+			continuation: scheduleContinuation,
+			run: () => scheduledOutcome,
 		})
-		const rawWait = await waitingNode.run({
+		const scheduleContext: ExecutionContext<undefined, typeof scheduleContinuation> = {
 			getInput: () => undefined,
-			getTurn: () => ({ type: 'start' as const }),
-			getChildResult: () => Promise.resolve({ status: 'none' as const }),
-		})
-		expect(rawWait).toBe(waitOutcome)
-		expect(waitingNode.process({ getOutput: () => rawWait })).toEqual({
+			getTurn: () => ({ type: 'start' }),
+			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
+		}
+		const rawSchedule = await scheduleNode.execute(scheduleContext)
+		expect(rawSchedule).toBe(scheduledOutcome)
+		expect(scheduleNode.settle({ getOutput: () => rawSchedule })).toEqual({
 			status: 'pause',
 			continuation: 6,
-			pause: { type: 'wait', duration: 0.25 },
+			pause: { type: 'schedule', duration: 250 },
 		})
 		expect(continuationTransforms).toBe(1)
 	})
 
-	it('rejects invalid wait durations and continuation data', () => {
+	it('validates untimed wait pauses with transformed continuation', async () => {
+		let continuationTransforms = 0
+		const waitContinuation = v.string().pipe((value: string) => {
+			continuationTransforms += 1
+			return value.length
+		})
+		const waitOutcome = { status: 'pause', continuation: 'resume', pause: { type: 'wait' } } as const
 		const waitingNode = Node.from({
+			output: v.undefined(),
+			continuation: waitContinuation,
+			run: () => waitOutcome,
+		})
+		const waitContext: ExecutionContext<undefined, typeof waitContinuation> = {
+			getInput: () => undefined,
+			getTurn: () => ({ type: 'start' }),
+			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
+		}
+		const rawWait = await waitingNode.execute(waitContext)
+		expect(rawWait).toBe(waitOutcome)
+		expect(waitingNode.settle({ getOutput: () => rawWait })).toEqual({
+			status: 'pause',
+			continuation: 6,
+			pause: { type: 'wait' },
+		})
+		expect(continuationTransforms).toBe(1)
+	})
+
+	it('validates invalid schedules and continuation data', () => {
+		const scheduleNode = Node.from({
 			output: v.undefined(),
 			continuation: v.string().pipe((value) => value.length),
 			run: () => ({ status: 'success', value: undefined }),
 		})
-		for (const invalidWait of [
-			{ status: 'pause', continuation: 'resume', pause: { type: 'wait', duration: 0 } },
-			{ status: 'pause', continuation: 'resume', pause: { type: 'wait', duration: Number.POSITIVE_INFINITY } },
-			{ status: 'pause', continuation: 'resume', pause: { type: 'wait', duration: 'soon' } },
+		for (const invalidSchedule of [
+			{ status: 'pause', continuation: 'resume', pause: { type: 'schedule', duration: 0 } },
+			{
+				status: 'pause',
+				continuation: 'resume',
+				pause: { type: 'schedule', duration: Number.POSITIVE_INFINITY },
+			},
+			{ status: 'pause', continuation: 'resume', pause: { type: 'schedule', duration: 'soon' } },
 		]) {
-			expect(waitingNode.process({ getOutput: () => invalidWait })).toEqual({
+			expect(scheduleNode.settle({ getOutput: () => invalidSchedule })).toEqual({
 				status: 'failure',
-				error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+				error: { code: 'execution', phase: 'settle' },
 			})
 		}
 		expect(
-			waitingNode.process({
-				getOutput: () => ({ status: 'pause', continuation: 42, pause: { type: 'wait', duration: 1 } }),
+			scheduleNode.settle({
+				getOutput: () => ({ status: 'pause', continuation: 42, pause: { type: 'wait' } }),
 			}),
 		).toEqual({
 			status: 'failure',
-			error: { code: 'validation', boundary: 'continuation', message: 'Node validation failed' },
+			error: {
+				code: 'validation',
+				boundary: 'continuation',
+				issues: [{ message: 'is not a string' }],
+			},
 		})
 
 		const withoutContinuation = Node.from({
@@ -263,17 +382,17 @@ if (import.meta.vitest) {
 			run: () => ({ status: 'success', value: undefined }),
 		})
 		expect(
-			withoutContinuation.process({
-				getOutput: () => ({ status: 'pause', continuation: null, pause: { type: 'wait', duration: 1 } }),
+			withoutContinuation.settle({
+				getOutput: () => ({ status: 'pause', continuation: null, pause: { type: 'wait' } }),
 			}),
 		).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 		const withoutError = Node.from({ output: v.undefined(), run: () => ({ status: 'success', value: undefined }) })
-		expect(withoutError.process({ getOutput: () => ({ status: 'error', error: undefined }) })).toEqual({
+		expect(withoutError.settle({ getOutput: () => ({ status: 'error', error: undefined }) })).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 	})
 	it('requires payload properties even when their Pipe accepts undefined', () => {
@@ -286,70 +405,70 @@ if (import.meta.vitest) {
 			continuation: v.undefined(),
 			run: () => ({ status: 'success', value: undefined }),
 		})
-		expect(node.process({ getOutput: () => ({ status: 'success', value: undefined }) })).toEqual({
+		expect(node.settle({ getOutput: () => ({ status: 'success', value: undefined }) })).toEqual({
 			status: 'success',
 			value: undefined,
 		})
-		expect(node.process({ getOutput: () => ({ status: 'success' }) })).toEqual({
+		expect(node.settle({ getOutput: () => ({ status: 'success' }) })).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
-		expect(node.process({ getOutput: () => ({ status: 'error', error: undefined }) })).toEqual({
+		expect(node.settle({ getOutput: () => ({ status: 'error', error: undefined }) })).toEqual({
 			status: 'error',
 			error: undefined,
 		})
-		expect(node.process({ getOutput: () => ({ status: 'error' }) })).toEqual({
+		expect(node.settle({ getOutput: () => ({ status: 'error' }) })).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 		expect(
-			node.process({
-				getOutput: () => ({ status: 'pause', continuation: undefined, pause: { type: 'wait', duration: 1 } }),
+			node.settle({
+				getOutput: () => ({ status: 'pause', continuation: undefined, pause: { type: 'wait' } }),
 			}),
-		).toEqual({ status: 'pause', continuation: undefined, pause: { type: 'wait', duration: 1 } })
-		expect(node.process({ getOutput: () => ({ status: 'pause', pause: { type: 'wait', duration: 1 } }) })).toEqual({
+		).toEqual({ status: 'pause', continuation: undefined, pause: { type: 'wait' } })
+		expect(node.settle({ getOutput: () => ({ status: 'pause', pause: { type: 'wait' } }) })).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
-		expect(node.process({ getOutput: () => ({ status: 'failure' }) })).toEqual({
+		expect(node.settle({ getOutput: () => ({ status: 'failure' }) })).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 		expect(
-			node.process({
+			node.settle({
 				getOutput: () => ({
 					status: 'failure',
-					error: { code: 'execution', message: 'Node run failed' },
+					error: { code: 'execution', phase: 'execute' },
 					extra: true,
 				}),
 			}),
 		).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
-		expect(node.process({ getOutput: () => ({ status: 'success', value: 'four', extra: true }) })).toEqual({
+		expect(node.settle({ getOutput: () => ({ status: 'success', value: 'four', extra: true }) })).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
-		expect(node.process({ getOutput: () => ({ status: 'error', error: undefined, extra: true }) })).toEqual({
+		expect(node.settle({ getOutput: () => ({ status: 'error', error: undefined, extra: true }) })).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 		expect(
-			node.process({
+			node.settle({
 				getOutput: () => ({
 					status: 'pause',
 					continuation: undefined,
-					pause: { type: 'wait', duration: 1 },
+					pause: { type: 'wait' },
 					extra: true,
 				}),
 			}),
 		).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 		expect(
-			node.process({
+			node.settle({
 				getOutput: () => ({
 					status: 'failure',
 					error: { code: 'execution', message: 'x', unexpected: true },
@@ -357,23 +476,23 @@ if (import.meta.vitest) {
 			}),
 		).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 		expect(
-			node.process({
+			node.settle({
 				getOutput: () => ({
 					status: 'failure',
 					error: {
 						code: 'validation',
 						boundary: 'output',
-						message: 'Node validation failed',
-						unexpected: true,
+						issues: [],
+						extra: true,
 					},
 				}),
 			}),
 		).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 	})
 
@@ -390,13 +509,13 @@ if (import.meta.vitest) {
 			pause: { type: 'call', children: { ' child ': request } },
 		}
 
-		expect(node.process({ getOutput: () => outcome })).toEqual({
+		expect(node.settle({ getOutput: () => outcome })).toEqual({
 			status: 'pause',
 			continuation: null,
 			pause: { type: 'call', children: { ' child ': request } },
 		})
 		expect(
-			node.process({
+			node.settle({
 				getOutput: () => ({
 					status: 'pause',
 					continuation: null,
@@ -405,11 +524,11 @@ if (import.meta.vitest) {
 			}),
 		).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 
 		expect(
-			node.process({
+			node.settle({
 				getOutput: () => ({
 					status: 'pause',
 					continuation: null,
@@ -435,7 +554,7 @@ if (import.meta.vitest) {
 			},
 		]
 		expect(
-			node.process({
+			node.settle({
 				getOutput: () => ({
 					status: 'pause',
 					continuation: null,
@@ -451,7 +570,7 @@ if (import.meta.vitest) {
 			pause: { type: 'call', children: { child: request } },
 		})
 		expect(
-			node.process({
+			node.settle({
 				getOutput: () => ({
 					status: 'pause',
 					continuation: null,
@@ -471,7 +590,7 @@ if (import.meta.vitest) {
 		})
 		for (const invalidChildRequests of invalidChildren) {
 			expect(
-				node.process({
+				node.settle({
 					getOutput: () => ({
 						status: 'pause',
 						continuation: null,
@@ -480,11 +599,11 @@ if (import.meta.vitest) {
 				}),
 			).toEqual({
 				status: 'failure',
-				error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+				error: { code: 'execution', phase: 'settle' },
 			})
 		}
 		expect(
-			node.process({
+			node.settle({
 				getOutput: () => ({
 					status: 'pause',
 					continuation: null,
@@ -499,7 +618,7 @@ if (import.meta.vitest) {
 			}),
 		).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 	})
 
@@ -514,20 +633,19 @@ if (import.meta.vitest) {
 			{ status: 'pause', continuation: undefined, pause: null },
 			{ status: 'pause', continuation: undefined, pause: { duration: 1 } },
 			{ status: 'pause', continuation: undefined, pause: { type: 'later' } },
-			{ status: 'pause', continuation: undefined, pause: { type: 'wait' } },
 			{ status: 'pause', continuation: undefined, pause: { type: 'call' } },
-			{ status: 'pause', continuation: undefined, pause: { type: 'wait', duration: 1, children: {} } },
+			{ status: 'pause', continuation: undefined, pause: { type: 'schedule', duration: 1, children: {} } },
 			{ status: 'pause', continuation: undefined, pause: { type: 'call', children: {}, duration: 1 } },
 			{ status: 'pause', continuation: undefined, pause: { type: 'call', children: {}, wait: true } },
-			{ status: 'pause', continuation: undefined, pause: { type: 'wait', duration: 1 }, duration: 1 },
+			{ status: 'pause', continuation: undefined, pause: { type: 'wait', unexpected: true } },
 			{ status: 'pause', continuation: undefined, pause: { type: 'call', children: {} }, children: {} },
 		]
 		for (const invalidOutcome of invalidOutcomes) {
-			const processed = node.process({ getOutput: () => invalidOutcome })
-			if (processed.status !== 'failure') throw new Error('Expected malformed pause rejection')
-			expect(processed).toEqual({
+			const settled = node.settle({ getOutput: () => invalidOutcome })
+			if (settled.status !== 'failure') throw new Error('Expected malformed pause rejection')
+			expect(settled).toEqual({
 				status: 'failure',
-				error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+				error: { code: 'execution', phase: 'settle' },
 			})
 		}
 	})
@@ -542,7 +660,7 @@ if (import.meta.vitest) {
 			}, 'Expected valid continuation.'),
 			run: () => ({ status: 'success', value: undefined }),
 		})
-		const processed = node.process({
+		const processed = node.settle({
 			getOutput: () => ({
 				status: 'pause',
 				continuation: 'invalid',
@@ -557,7 +675,11 @@ if (import.meta.vitest) {
 		if (processed.status !== 'failure') throw new Error('Expected invalid continuation rejection')
 		expect(processed).toEqual({
 			status: 'failure',
-			error: { code: 'validation', boundary: 'continuation', message: 'Node validation failed' },
+			error: {
+				code: 'validation',
+				boundary: 'continuation',
+				issues: [{ message: 'Expected valid continuation.' }],
+			},
 		})
 		expect(continuationChecks).toBe(1)
 	})
@@ -576,17 +698,17 @@ if (import.meta.vitest) {
 			}),
 		).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node preparation failed' },
+			error: { code: 'execution', phase: 'prepare' },
 		})
 		expect(
-			node.process({
+			node.settle({
 				getOutput: () => {
 					throw new Error('private processing detail')
 				},
 			}),
 		).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node processing failed' },
+			error: { code: 'execution', phase: 'settle' },
 		})
 
 		const throwingNode = Node.from({
@@ -598,27 +720,27 @@ if (import.meta.vitest) {
 		const context = {
 			getInput: () => undefined,
 			getTurn: () => ({ type: 'start' as const }),
-			getChildResult: () => Promise.resolve({ status: 'none' as const }),
+			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 		}
-		expect(await throwingNode.run(context)).toEqual({
+		expect(await throwingNode.execute(context)).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node run failed' },
+			error: { code: 'execution', phase: 'execute' },
 		})
 		const malformed = Node.from({
 			output: v.undefined(),
 			run: (() => null) as unknown as () => { status: 'success'; value: undefined },
 		})
-		expect(await malformed.run(context)).toEqual({
+		expect(await malformed.execute(context)).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'execute' },
 		})
 		const unknownStatus = Node.from({
 			output: v.undefined(),
 			run: (() => ({ status: 'future' })) as unknown as () => { status: 'success'; value: undefined },
 		})
-		expect(await unknownStatus.run(context)).toEqual({
+		expect(await unknownStatus.execute(context)).toEqual({
 			status: 'failure',
-			error: { code: 'execution', message: 'Node returned an unsupported outcome' },
+			error: { code: 'execution', phase: 'execute' },
 		})
 	})
 
@@ -630,8 +752,7 @@ if (import.meta.vitest) {
 			continuation,
 			run: (context: ExecutionContext<undefined, typeof continuation>) => {
 				const turn = context.getTurn()
-				if (turn.type === 'start')
-					return { status: 'pause', continuation: '7', pause: { type: 'wait', duration: 1 } }
+				if (turn.type === 'start') return { status: 'pause', continuation: '7', pause: { type: 'wait' } }
 				return { status: 'success', value: String(turn.continuation) }
 			},
 		})
@@ -647,20 +768,20 @@ if (import.meta.vitest) {
 		const start = {
 			getInput: () => undefined,
 			getTurn: () => startTurn,
-			getChildResult: () => Promise.resolve({ status: 'none' as const }),
+			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 		}
-		const rawWait = await node.run(start)
-		const processedWait = node.process({ getOutput: () => rawWait })
-		expect(processedWait).toEqual({ status: 'pause', continuation: 7, pause: { type: 'wait', duration: 1 } })
+		const rawWait = await node.execute(start)
+		const processedWait = node.settle({ getOutput: () => rawWait })
+		expect(processedWait).toEqual({ status: 'pause', continuation: 7, pause: { type: 'wait' } })
 		if (processedWait.status !== 'pause' || processedWait.pause.type !== 'wait')
 			throw new Error('Expected processed wait pause')
-		const resumed = await node.run({
+		const resumed = await node.execute({
 			getInput: () => undefined,
 			getTurn: () => ({ type: 'resume' as const, continuation: processedWait.continuation }),
-			getChildResult: () => Promise.resolve({ status: 'none' as const }),
+			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 		})
 		expect(resumed).toEqual({ status: 'success', value: '7' })
-		expect(node.process({ getOutput: () => resumed })).toEqual({ status: 'success', value: 7 })
+		expect(node.settle({ getOutput: () => resumed })).toEqual({ status: 'success', value: 7 })
 		expect(prepares).toBe(0)
 	})
 }

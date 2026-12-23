@@ -17,11 +17,13 @@ function deferred<Value>() {
 }
 
 class CallbackSource extends Source {
-	constructor(
-		private readonly select: Source['getVersion'],
-		private readonly acquire: Source['getNode'],
-	) {
+	readonly #select: Source['getVersion']
+	readonly #acquire: Source['getNode']
+
+	constructor(select: Source['getVersion'], acquire: Source['getNode']) {
 		super()
+		this.#select = select
+		this.#acquire = acquire
 	}
 
 	listPackages(): Promise<SourceResult<PackageMetadata[], never>> {
@@ -37,7 +39,7 @@ class CallbackSource extends Source {
 	}
 
 	getVersion(packageId: string, selector?: string) {
-		return selector === undefined ? this.select(packageId) : this.select(packageId, selector)
+		return selector === undefined ? this.#select(packageId) : this.#select(packageId, selector)
 	}
 
 	listNodes(): Promise<SourceResult<NodeMetadata[], 'package' | 'version'>> {
@@ -45,7 +47,7 @@ class CallbackSource extends Source {
 	}
 
 	getNode(packageId: string, version: string, nodeName: string) {
-		return this.acquire(packageId, version, nodeName)
+		return this.#acquire(packageId, version, nodeName)
 	}
 }
 
@@ -449,6 +451,24 @@ it('rejects malformed references before contacting a Source', async () => {
 	expect(pinnedWithSelector).toMatchObject({ status: 'failure', error: { code: 'validation' } })
 	expect(select).not.toHaveBeenCalled()
 	expect(acquire).not.toHaveBeenCalled()
+
+	const undefinedOptional = Object.create(null) as {
+		source: string
+		package: string
+		node: string
+		selector?: string | undefined
+	}
+	undefinedOptional.source = 'catalog'
+	undefinedOptional.package = 'pkg'
+	undefinedOptional.node = 'entry'
+	undefinedOptional.selector = undefined
+	const referenceWithUndefinedSelector = await resolver.resolve(undefinedOptional)
+	expect(referenceWithUndefinedSelector).toEqual({
+		status: 'failure',
+		error: { code: 'not-found', target: 'node' },
+	})
+	expect(select).toHaveBeenCalledExactlyOnceWith('pkg')
+	expect(acquire).toHaveBeenCalledExactlyOnceWith('pkg', 'v1', 'entry')
 })
 
 it('projects native scalar validation messages and paths without rejected values', async () => {

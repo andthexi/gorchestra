@@ -10,6 +10,8 @@ When a package itself is the single functionality module, keep its implementatio
 
 Package-owned implementation and tests import their own package's modules through relative source paths, not through the package name. Imports from other packages and external consumer examples use those packages' public import surfaces. This keeps internal dependencies explicit without routing a package through its own facade. Existing explicitly scoped package-resolution verification contracts require a separate approved amendment before migration.
 
+Use JavaScript `#` fields and methods for private class state and behavior; do not use TypeScript `private` members or private parameter properties. TypeScript-private constructors remain the exception because JavaScript has no `#constructor`. Inference-oriented static factories such as `Node.from` may expose that constructor to TypeScript without adding a runtime token or construction gate.
+
 ## Module implementation
 
 Prefer real class definitions for behavior-owning modules, encapsulating functionality and state behind the class (for example, `Node` and `NodeResolver`). Do not model a behavioral instance as a TypeScript type plus a separately returned object that is asserted to that type. Data-only types and interfaces remain appropriate; this is not a mandate to convert DTOs or unrelated modules into classes.

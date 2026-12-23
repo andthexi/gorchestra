@@ -4,13 +4,13 @@ Private ESM package for reusable, Package-exported Nodes and explicit Source acq
 
 ## Status
 
-The package exports `Node.from` (a factory for Node instances with a private constructor), the abstract six-method `Source` base class, and `NodeResolver`. Sources provide Package, version, and Node metadata plus exact Node acquisition through asynchronous result values. `NodeResolver.resolve` selects a Source-owned version and pins the returned exact version; `load` uses that pin without reselecting. Its private cache holds only Nodes accepted by native `v.instanceOf(Node)` validation, keyed by Source, Package, exact version, and Node name. See the separate [`@gorchestra/source-inmemory` usage guide](../sources/inmemory/README.md) for a concrete provider. Node authors supply typed definitions with actual Valleyed Pipes; `Node.from` compiles them directly, allowing native compile errors to propagate. The SDK validates runtime values at declared execution boundaries.
+The package exports `Node.from` (an inference convenience factory for Node instances with a TypeScript-private constructor), the abstract six-method `Source` base class, and `NodeResolver`. The factory infers authored Pipe and callback types; it is not a runtime construction gate. Node compiles supplied Pipes directly, allowing native compile errors to propagate, and validates values at its declared execution boundaries. Nodes defines its own `Result` type and has no dependency on `@gorchestra/core`. Sources provide Package, version, and Node metadata plus exact Node acquisition through asynchronous result values. `NodeResolver.resolve` selects a Source-owned version and pins the returned exact version; `load` uses that pin without reselecting. Its private cache holds only Nodes accepted by native `v.instanceOf(Node)` validation, keyed by Source, Package, exact version, and Node name. See the separate [`@gorchestra/source-inmemory` usage guide](../sources/inmemory/README.md) for a concrete provider.
 
 The [domain context](../../docs/nodes/CONTEXT.md) and [ADRs](../../docs/nodes/adr/) record the accepted language and decisions. AST, Bindings, composite implementations, production Source loaders and Engine machinery are not provided by this package; concrete adapters live in separate packages.
 
 ## Usage
 
-Create a Node from actual Valleyed Pipes. `Node.from` accepts only `success`, `error`, `failure`, and the unified `pause` outcome when a continuation Pipe is declared. A pause carries its continuation once and nests either a positive finite wait duration or a nonempty keyed child-request batch under `pause.type`. `run` preserves the authored raw outcome; `process` validates it and applies the continuation Pipe transformation.
+Create a Node from actual Valleyed Pipes. `Node.from` accepts `success`, `error`, `failure`, and the unified `pause` outcome when a continuation Pipe is declared. A pause carries its continuation once and nests untimed `wait`, `schedule` with positive finite duration in milliseconds, or a nonempty keyed `call` batch under `pause.type`. `execute` invokes the authored `run` callback; `settle` processes output/error/continuation through their owning Pipes. `getChildOutcome` returns a Result containing pending or committed terminal child outcomes, or a scoped operational error.
 
 ```ts
 import { Node, NodeResolver } from '@gorchestra/nodes'
@@ -30,14 +30,14 @@ const yielding = Node.from({
 	continuation,
 	run: (context: ExecutionContext<undefined, typeof continuation>) =>
 		context.getTurn().type === 'start'
-			? { status: 'pause', continuation: '5', pause: { type: 'wait', duration: 1 } }
+			? { status: 'pause', continuation: '5', pause: { type: 'schedule', duration: 1_000 } }
 			: { status: 'success', value: undefined },
 })
 
 const rawYield: RawNodeOutcome<ReturnType<typeof v.undefined>, undefined, typeof continuation> = {
 	status: 'pause',
 	continuation: '5',
-	pause: { type: 'wait', duration: 1 },
+	pause: { type: 'schedule', duration: 1_000 },
 }
 
 void rawYield
@@ -66,12 +66,12 @@ if (selected.status === 'failure') throw new Error(selected.error.code)
 const prepared = selected.node.prepare({ getInput: () => 'there' })
 if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Input preparation failed')
 
-const raw = await selected.node.run({
+const raw = await selected.node.execute({
 	getInput: () => prepared.input,
 	getTurn: () => ({ type: 'start' }),
-	getChildResult: async () => ({ status: 'none' }),
+	getChildOutcome: async () => ({ ok: true, value: { status: 'pending' } }),
 })
-const result = selected.node.process({ getOutput: () => raw })
+const result = selected.node.settle({ getOutput: () => raw })
 ```
 
 `Source` defines `listPackages`, `getPackage`, `listVersions`, `getVersion`, `listNodes`, and `getNode`; each returns a Promise with a `SourceResult` carrying `success`, operation-specific `not-found`, or `failure`. Only `getVersion` interprets an optional selector. The resolver validates each result, acquires the Node at the selected exact version, and creates a caller-specific pinned reference. Pass that reference to `resolver.load` to acquire the same version without selection. Keep each source registry, resolver reference, Source result, catalog, and Node instance stable after handoff; the resolver validates but does not defensively copy them. `@gorchestra/nodes` defines the provider boundary; concrete adapters live in separate packages.
@@ -80,8 +80,8 @@ const result = selected.node.process({ getOutput: () => raw })
 
 - The package root is the sole public import surface; expose only implemented behavior and types used by public consumers or other modules.
 - Valleyed is declared as `latest`; shared workspace overrides own the resolved version. No Ajv dependency or schema-export prerequisite belongs to the Nodes design.
-- Root `tsconfig.json` owns declaration-only emit policy. Project-reference checking emits declarations only under `libs/nodes/node_modules/.cache/tsc`, with build metadata under `libs/nodes/node_modules/.cache/tsbuildinfo`; package exports remain authored TypeScript source. Core, Nodes and InMemorySource remain in the complete static/type/output graph.
-- Multi-file functionality modules keep their implementation and behavior-focused tests together: `src/node/`, `src/resolver/` (including resolver integration tests), and `src/protocol/`. `src/index.ts` remains the public package facade. Internal Nodes tests import package-owned modules through relative source paths.
+- TypeScript includes source, module tests and the authored `vitest.config.ts` in one project. Root `tsconfig.json` owns declaration-only emit policy; project-reference builds write generated outputs into the package-local ignored `node_modules/.cache/tsc` and build metadata into `node_modules/.cache/tsbuildinfo`. Outputs are not package source, and package exports remain authored TypeScript. Core, Nodes and InMemorySource remain in the complete static/type/output graph.
+- Multi-file functionality modules keep their implementation and behavior-focused tests together: `src/node/` owns the Node class, phase wrappers, outcome handling and associated runtime tests; `src/resolver/` owns resolution/acquisition and resolver integration tests; `src/protocol/` owns protocol validation and runtime tests. `src/index.ts` remains the public package facade. Internal Nodes tests import package-owned modules through relative source paths.
 - Vitest runs module runtime tests, disables dotenv loading and follows the Core package's pool convention. Follow [project rules](../../docs/RULES.md) for authored type checking and runtime test policy; do not add dummy tests, skipped acceptance checks or `passWithNoTests` to hide a test gap.
 
 ## Verification
