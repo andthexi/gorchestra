@@ -15,4 +15,6 @@ export type {
 	ValidationPath,
 	ValidationResult,
 	Validator,
+	ExecutionResult,
+	ValidationExecution,
 } from './shared.js'

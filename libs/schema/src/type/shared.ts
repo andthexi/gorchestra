@@ -1,3 +1,4 @@
+import { argumentCapability } from '../argument/capability.js'
 import type { Arguments } from '../argument/index.js'
 import { isRecord, check, normalizedArguments } from '../argument/shared.js'
 import type { ValidatorCompiler } from '../rule/index.js'
@@ -30,10 +31,12 @@ export function compileTypeCallable(
 	rules: Readonly<Record<string, RuleLike>>,
 	receiver: unknown,
 	supplied: readonly unknown[],
-): Schema<unknown> {
+	async = false,
+): Schema<unknown, Record<never, never>, boolean> {
 	const arguments_ = normalizedArguments(supplied, descriptors, 'Type')
 	const compiled: unknown = Reflect.apply(compile, receiver, arguments_)
-	const schema = attachSchemaRules(Schema.from(compiled as Validator<unknown>), rules)
+	const childAsync = argumentCapability(arguments_, descriptors)
+	const schema = attachSchemaRules(Schema.from(compiled as Validator<unknown, boolean>, async, childAsync), rules)
 	compiledArguments.set(schema, { schema, arguments: arguments_ })
 	return schema
 }

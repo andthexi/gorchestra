@@ -1,25 +1,35 @@
 import { Argument, Schema, Type } from '@gorchestra/schema'
-import type { Validator } from '@gorchestra/schema'
+import type { Schema as SchemaInstance, ValidationError, Validator } from '@gorchestra/schema'
 
-export type BoxAuthoring = <Value>(child: Schema<Value>) => Schema<{ value: Value }>
+import { collectChildren, prefixError } from './shared.js'
+
+export type BoxAuthoring = <Value, Async extends boolean>(
+	child: SchemaInstance<Value, unknown, Async>,
+) => SchemaInstance<{ value: Value }, Record<never, never>, Async>
 
 export const boxType: Type<BoxAuthoring> = Type.from<BoxAuthoring>({
 	label: 'Box',
 	arguments: [Argument.schema({ label: 'Value schema' })],
 	compile:
-		<Value>(child: Schema<Value>): Validator<{ value: Value }> =>
-		(value) => {
+		<Value, Async extends boolean>(
+			child: SchemaInstance<Value, unknown, Async>,
+		): Validator<{ value: Value }, false, Async> =>
+		(value, execution) => {
 			if (value === null || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'value'))
 				return { valid: false, errors: [{ path: [], messages: ['Must be a box'] }] }
 
 			const box = value as { value: unknown }
-			const result = Reflect.apply(child.validate, child, [box.value])
-			if (!result.valid)
-				return {
-					valid: false,
-					errors: result.errors.map((error) => ({ ...error, path: ['value', ...error.path] })),
-				}
-			return { valid: true, value: box as { value: Value } }
+			return collectChildren(
+				execution,
+				[
+					{
+						schema: child,
+						value: box.value,
+						path: (error: ValidationError) => prefixError('value', error).path,
+					},
+				],
+				box as { value: Value },
+			) as ReturnType<Validator<{ value: Value }, false, Async>>
 		},
 })
 

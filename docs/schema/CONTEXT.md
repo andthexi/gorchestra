@@ -16,14 +16,14 @@ This context distinguishes the generic validation-only schema framework from Gor
 
 **Schema**: An authored value contract combining a compiled Type with its arguments, applied Rules, and descriptive metadata.
 
-**Validator**: A synchronous value check returning either success with the submitted value or failure with structured paths and messages, without transforming the payload.
+**Validator**: A value check returning either success with the submitted value or failure with structured paths and messages, without transforming the payload; it may require asynchronous execution when declared or composed with asynchronous child Schemas.
 
 ## Relationships
 
 - **Common language → Schema framework**: Shared Gorchestra Types and Rules are authored with the generic framework; they do not change its ownership or add a catalog to it.
 - **Nodes → common language**: Node authors may compose the shared factories into input, output, error, and continuation value contracts. Protocol, acquisition, child-request and outcome-envelope validation remains separately owned by Nodes.
 - **Language → Type → Schema**: A Language registers Types and exposes factories for authoring Schemas; registration supplies Type identity, while each Type's Rule map supplies its Rule identities.
-- **Schema → Type → Rules**: Complete Type validation precedes applied Rules. A Type failure skips those Rules; otherwise every applied Rule contributes its returned failures in order. Exceptions remain distinct from returned validation failures.
+- **Schema → Type → Rules**: Complete Type validation precedes applied Rules. A Type failure skips those Rules; otherwise every applied Rule contributes its returned failures in order. Exceptions remain distinct from returned validation failures. Execution is synchronous unless the Type, declared child Schemas, or applied Rules require async validation; known async Schemas require the async runner before validators are invoked.
 
 ## Architectural decisions
 

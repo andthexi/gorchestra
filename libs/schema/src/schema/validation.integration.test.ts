@@ -1,9 +1,36 @@
 import { expect, it } from 'vitest'
 
+import { Argument } from '../argument/index.js'
 import { Rule } from '../rule/index.js'
 import type { Validator } from '../shared.js'
 import { Schema } from './index.js'
 import { bindSchema } from './shared.js'
+
+it('runs async Rules through validateAsync and refuses sync execution before invocation', async () => {
+	let calls = 0
+	const asyncRule = Rule.from({
+		async: true,
+		arguments: [Argument.string()],
+		compile: (suffix: string) => async (value: unknown) => {
+			calls += 1
+			return { valid: true, value: await Promise.resolve(`${String(value)}${suffix}`) }
+		},
+	})
+	const schema = bindSchema(
+		Schema.from<string>(() => ({ valid: true, value: 'unused' })),
+		{ asyncRule },
+		{ type: 'text', arguments: [], descriptors: [] },
+	).asyncRule('!')
+
+	expect(schema.async).toBe(true)
+	expect(() => {
+		// @ts-expect-error Known async Schemas reject synchronous validation.
+		schema.validate('value')
+	}).toThrow(/asynchronous/i)
+	expect(calls).toBe(0)
+	expect(await schema.validateAsync('value')).toEqual({ valid: true, value: 'value' })
+	expect(calls).toBe(1)
+})
 
 it('preserves original value identity when a Schema validator returns a new payload', () => {
 	const submitted = { text: 'original' }

@@ -40,7 +40,7 @@ it('uses the inferred factories returned by language.compile with precise common
 	expectTypeOf<Infer<typeof listSchema>>().not.toEqualTypeOf<readonly string[]>()
 	expectTypeOf<Infer<typeof minimumNumberList>>().toEqualTypeOf<number[]>()
 	expectTypeOf<Infer<typeof minimumNumberList>>().not.toEqualTypeOf<readonly number[]>()
-	expectTypeOf<Parameters<typeof s.list>>().toEqualTypeOf<[element: Schema<unknown, Record<never, never>>]>()
+	expectTypeOf<Parameters<typeof s.list>>().toEqualTypeOf<[element: Schema<unknown, Record<never, never>, boolean>]>()
 	expectTypeOf<Infer<typeof objectSchema>>().toEqualTypeOf<{ name: string; age: number }>()
 	expectTypeOf<Infer<typeof objectSchema>>().not.toEqualTypeOf<{ readonly name: string; readonly age: number }>()
 	expect(listSchema).toBeInstanceOf(Schema)

@@ -1,13 +1,41 @@
-# @gorchestra/schema
+# Async Schema Validation
 
-`@gorchestra/schema` is the generic, validation-only framework for author-authored schema languages. Define `Argument`, `Rule` and `Type` contracts, compile a `Language` into typed factories, validate values without transforming them, and describe/restore schemas through the same language. This package supplies no concrete Gorchestra Type or Rule catalog.
+The generic validation framework supports validation that can perform I/O while preserving immediate synchronous validation for schemas whose complete validation path is synchronous. Rule and Type definitions declare their own async capability; each compiled Schema additionally carries capability from its declared Schema arguments and applied Rules.
 
-The package root is the public API. Specialized Argument, Rule, Type, Schema and Language modules keep behavior and tests with each responsibility. See `src/language/index.test.ts` for a complete nested-language validation and restore example.
+## Validation calls
 
-## Compilation API
+- Call `schema.validate(value)` for known synchronous schemas. It returns an immediate result, and TypeScript rejects this call when the Schema is known to be async.
+- Call `await schema.validateAsync(value)` when a Schema may be async, or when an async API is preferred for either mode. Synchronous Schemas remain supported.
+- A known async Schema rejects synchronous execution before invoking validators. An undeclared Promise or thenable is detected at runtime without retrying validation.
+- Validation does not transform payloads. Success retains the original input identity. Returned failures are collected; thrown exceptions and rejections remain exceptions.
 
-`Rule<Compiler>` and `Type<Authoring, Rules>` use protected constructors and static `from` factories. Their authored `compile` callbacks bind declared arguments and return `Validator<Value>` directly: `(value: unknown) => ValidationResult<Value>`. The framework wraps that function in a Schema; public `Rule.compile` and `Type.compile` calls still return Schemas. Validators return `{ valid: true, value }` or `{ valid: false, errors }`. Type attaches its declared Rules internally; the Rule map supplies chain-method names and argument types, not the Schema's value type. `Language.from(types).compile()` exposes the registered Type authoring callables.
+## Validator authoring and composition
 
-Generic Types explicitly declare an authoring signature such as `<Value>(child: Schema<Value>) => SchemaWithRules<Schema<Value[]>, ListRules>`. The authored callback returns `Validator<Value[]>`; direct Type compilation and Language factories return the combined Schema-and-Rule instance without losing child-dependent inference. This explicit authoring signature also applies to generic Types without Rules, because automatically replacing an arbitrary generic validator's return type can erase its child-dependent relationship. `Schema.from<Value>(validator)` remains available for standalone Schemas. The [compilation decision](../../docs/schema/adr/2026-12-23-0729-unified-validator-compilation.md) explains this tradeoff.
+`Rule.from` and `Type.from` continue to use direct-validator compile callbacks. Omit `async` (or set it to `false`) when the validator performs only synchronous work; use `async: true` when its own callback may return a Promise-like result. A declared async validator may return a result immediately or asynchronously. Compilation itself remains synchronous; I/O occurs during validation.
 
-Protected constructors permit subclasses, but inherited factories and Schema metadata/Rule copies do not promise to retain subclass-specific instance state. The default Schema factory constructs base Schema instances; authors needing subclass preservation must provide and verify their own compatible factory behavior.
+A composite whose own work is synchronous can use the framework-supplied execution context to run declared child Schemas in the selected mode. It needs one validator implementation, not paired sync/async Types, and it should not call `child.validate` directly. Use execution's child runner, result collector, and mapper to preserve order, compose nested paths, and keep all-sync validation immediate. Do not unconditionally `await` children or mark the composite async merely because it has child arguments.
+
+```ts
+const list = Type.from<ListAuthoring>({
+	arguments: [Argument.schema()],
+	compile:
+		<Value, Async extends boolean>(element: Schema<Value, unknown, Async>): Validator<Value[], false, Async> =>
+		(value, execution) => {
+			// For a valid array, use execution.run for each element,
+			// execution.collect for ordered results, and execution.map
+			// to add index paths and return the original array on success.
+		},
+})
+```
+
+## Capability propagation
+
+A Schema is async when its Type validator is declared async, a declared Schema argument is async, or an applied Rule contributes async capability. The framework follows Argument descriptors through Schema values, lists, records, and present optional values. An available but unapplied async Rule does not promote a Schema. Copies such as metadata and applied Rule chains preserve the resulting capability; Language restoration recomputes it using its registered definitions.
+
+Propagation is conservative: every declared Schema argument contributes even when an authored callback elects not to inspect it. Schemas hidden inside arbitrary closures cannot be discovered. TypeScript protects typed calls based on known capability, while runtime guards remain necessary for JavaScript callers and dishonest declarations.
+
+## Common-language composites and ownership
+
+The separate `@gorchestra/schema-language` catalog composes `list`, `box`, `tuple`, and `object` with the same execution context. Async children promote composite Schemas and preserve their nested error paths; when all children are sync, validation stays immediate. The generic framework does not own the concrete Gorchestra Type or Rule catalog.
+
+Node dependency resolution and NodeContract integration are outside this generic Schema contract; they remain with the separately owned Nodes/Engine design.

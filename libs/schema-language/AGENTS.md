@@ -4,7 +4,13 @@
 
 - `libs/schema-language` is the private ESM `@gorchestra/schema-language` package for shared Gorchestra schema Types and Rules. Its public facade composes the generic framework from `@gorchestra/schema`.
 - Current implementation exports `language` and inferred `s = language.compile()` from `src/language/index.ts` through the package root; consumers reuse `s`. Keep the assembled Type catalog private. Depend on `@gorchestra/schema` through the workspace package, not sibling source paths.
-- Author shared catalog Types with `Type.from` and Validator-returning definition callbacks; public compilation returns Schemas. Composite validators must preserve complete child errors and prepend their field/index paths; retain precise public authoring signatures for generated rule methods and composed values.
+- Author shared catalog Types with `Type.from` and Validator-returning definition callbacks; public compilation returns Schemas. Composite validators use the Schema-supplied execution context to run and collect declared children in the selected sync or async mode, preserving nested paths, complete child errors, original values, and precise public authoring signatures.
+- `.validate(value)` is immediate and statically unavailable on Schemas whose complete capability is async; `.validateAsync(value)` always returns a Promise and supports sync or async Schemas.
+- A known async Schema refuses synchronous execution before invoking validators. Undeclared Promise-like returns are detected without retrying the callback.
+- Declare `async: true` only for a Rule or Type validator's own async work. Complete capability also includes declared Schema arguments and applied Rules; available but unapplied Rules do not promote.
+- Composite validators run and collect declared children through the Schema execution context. Keep one mode-aware implementation that preserves child error paths/order and the original value; do not call child `.validate` directly, unconditionally await, or duplicate sync and async Types.
+- Descriptor discovery conservatively recurses through Schema, list, record and present optional arguments; arbitrary closure values are not discoverable. Restoration recomputes capability from its registered Type and Rule definitions without running validators as preparation.
+- Node dependency resolution, NodeContract semantics and Engine/Node execution integration remain outside this package contract.
 
 ## Local contracts
 

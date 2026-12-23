@@ -1,25 +1,28 @@
-import { Argument, Schema, Type } from '@gorchestra/schema'
+import { Argument, Schema as SchemaInstance, Type } from '@gorchestra/schema'
 import type { Infer, SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
+import { collectChildren, prefixError } from './shared.js'
 
 export type TupleRules = { min: typeof minimumLength }
-export type TupleValue<Elements extends readonly Schema<unknown, unknown>[]> = {
+export type TupleValue<Elements extends readonly SchemaInstance<unknown, unknown, boolean>[]> = {
 	-readonly [Index in keyof Elements]: Infer<Elements[Index]>
 }
-export type TupleAuthoring = <const Elements extends readonly Schema<unknown, unknown>[]>(
+export type TupleCapability<Elements extends readonly SchemaInstance<unknown, unknown, boolean>[]> =
+	true extends Elements[number]['async'] ? true : false
+export type TupleAuthoring = <const Elements extends readonly SchemaInstance<unknown, unknown, boolean>[]>(
 	elements: Elements,
-) => SchemaWithRules<Schema<TupleValue<Elements>, TupleRules>, TupleRules>
+) => SchemaWithRules<SchemaInstance<TupleValue<Elements>, TupleRules, TupleCapability<Elements>>, TupleRules>
 
 export const tupleType: Type<TupleAuthoring, TupleRules> = Type.from<TupleAuthoring, TupleRules>({
 	label: 'Tuple',
 	arguments: [Argument.list(Argument.schema(), { label: 'Element schemas' })],
 	rules: { min: minimumLength },
 	compile:
-		<const Elements extends readonly Schema<unknown, unknown>[]>(
+		<const Elements extends readonly SchemaInstance<unknown, unknown, boolean>[]>(
 			elements: Elements,
-		): Validator<TupleValue<Elements>> =>
-		(value) => {
+		): Validator<TupleValue<Elements>, false, TupleCapability<Elements>> =>
+		(value, execution) => {
 			if (!Array.isArray(value)) return { valid: false, errors: [{ path: [], messages: ['Must be an array'] }] }
 
 			const values = value as readonly unknown[]
@@ -36,15 +39,14 @@ export const tupleType: Type<TupleAuthoring, TupleRules> = Type.from<TupleAuthor
 					],
 				}
 
-			const errors: ValidationError[] = []
-			for (const [index, element] of elements.entries()) {
-				const result = Reflect.apply(element.validate, element, [values[index]])
-				if (!result.valid)
-					errors.push(...result.errors.map((error) => ({ ...error, path: [index, ...error.path] })))
-			}
-			return errors.length === 0
-				? { valid: true, value: value as TupleValue<Elements> }
-				: { valid: false, errors }
+			const children = elements.map((element, index) => ({
+				schema: element,
+				value: values[index],
+				path: (error: ValidationError) => prefixError(index, error).path,
+			}))
+			return collectChildren(execution, children, value as TupleValue<Elements>) as ReturnType<
+				Validator<TupleValue<Elements>, false, TupleCapability<Elements>>
+			>
 		},
 })
 
@@ -52,7 +54,7 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates tuple positions and exact heterogeneous length', () => {
-		const element = Schema.from<string>((value) =>
+		const element = SchemaInstance.from<string>((value) =>
 			typeof value === 'string'
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },

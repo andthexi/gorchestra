@@ -1,80 +1,64 @@
 import { check } from '../argument/shared.js'
-import type { Metadata, SchemaDescription, SchemaValidation, ValidationError, Validator } from '../shared.js'
+import type { Metadata, SchemaDescription, SchemaValidation, ValidationExecution, Validator } from '../shared.js'
+import { validateSchemaAsync, validateSchemaSync } from './execution.js'
 import { registerSchema } from './identity.js'
 import { describeSchemaState, withSchemaMetadata } from './shared.js'
 import { schemaState } from './state.js'
-import type { SchemaState } from './state.js'
 import type { AuthoredSchema } from './types.js'
 
-class ErrorCollector {
-	readonly errors: ValidationError[] = []
-	readonly #byPath = new Map<string, ValidationError>()
-
-	#addMessages(path: readonly (string | number)[], messages: readonly string[]): void {
-		const key = JSON.stringify(path)
-		let error = this.#byPath.get(key)
-		if (error === undefined) {
-			error = { path: [...path], messages: [] }
-			this.#byPath.set(key, error)
-			this.errors.push(error)
-		}
-		error.messages.push(...messages)
-	}
-
-	collect(errors: readonly ValidationError[]): void {
-		for (const error of errors) this.#addMessages(error.path, error.messages)
-	}
-}
-
-function stateFor(schema: object): SchemaState {
-	return check<SchemaState>(schemaState.get(schema), (input) => input !== undefined, 'Invalid Schema state')
-}
-
-export class Schema<Value, Rules = Record<never, never>> {
+export class Schema<Value, Rules = Record<never, never>, Async extends boolean = false> {
 	declare readonly valueType: Value
 
-	protected constructor(validator: Validator<Value>) {
+	protected constructor(
+		validator: (value: unknown, execution?: ValidationExecution<boolean>) => unknown,
+		ownAsync = false,
+		childAsync = false,
+	) {
 		check(validator, (input) => typeof input === 'function', 'Schema validator must be a function')
 		registerSchema(this)
-		schemaState.set(this, { validator, rules: {}, applications: [], metadata: {} })
+		schemaState.set(this, {
+			validator,
+			ownAsync,
+			childAsync,
+			async: ownAsync || childAsync,
+			rules: {},
+			applications: [],
+			metadata: {},
+		})
 	}
 
-	static from<Value>(validator: Validator<Value>): Schema<Value> {
-		return new Schema<Value>(validator)
+	static from<Value, Async extends boolean = false>(
+		validator: Validator<Value, Async>,
+		...flags: [Async] extends [false] ? [async?: false, childAsync?: false] : [async: Async, childAsync?: boolean]
+	): Schema<Value, Record<never, never>, Async> {
+		return new Schema<Value, Record<never, never>, Async>(
+			validator as (value: unknown, execution?: ValidationExecution<boolean>) => unknown,
+			flags[0] === true,
+			flags[1] === true,
+		)
 	}
 
-	validate: (value: unknown) => SchemaValidation<Value> = (value) => {
-		const state = stateFor(this)
-		const collector = new ErrorCollector()
-		const baseResult = state.validator(value)
-		switch (baseResult.valid) {
-			case false:
-				collector.collect(baseResult.errors)
-				return { valid: false, errors: collector.errors }
-			case true:
-				break
-			default:
-				throw new Error('Invalid Schema validator result')
-		}
-		for (const application of state.applications) {
-			const ruleResult = application.schema.validate(value)
-			switch (ruleResult.valid) {
-				case false:
-					collector.collect(ruleResult.errors)
-					break
-				case true:
-					break
-				default:
-					throw new Error('Invalid Rule validator result')
-			}
-		}
-		return collector.errors.length === 0
-			? { valid: true, value: value as Value }
-			: { valid: false, errors: collector.errors }
+	get async(): Async {
+		const state = schemaState.get(this)
+		if (state === undefined) throw new Error('Invalid Schema state')
+		return state.async as Async
 	}
 
-	metadata(metadata: Metadata): AuthoredSchema<Value, Rules> {
-		return withSchemaMetadata(this, metadata)
+	validate: [Async] extends [false] ? (value: unknown) => SchemaValidation<Value> : never = ((value: unknown) =>
+		validateSchemaSync(this, value)) as [Async] extends [false]
+		? (value: unknown) => SchemaValidation<Value>
+		: never
+
+	validateAsync(value: unknown): Promise<SchemaValidation<Value>> {
+		return validateSchemaAsync(this, value)
+	}
+
+	metadata(metadata: Metadata): AuthoredSchema<Value, Rules, Async> {
+		return withSchemaMetadata(this as Schema<Value, Rules, boolean>, metadata) as AuthoredSchema<
+			Value,
+			Rules,
+			Async
+		>
 	}
 
 	describe(): SchemaDescription {

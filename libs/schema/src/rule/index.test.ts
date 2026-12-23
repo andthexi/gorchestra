@@ -6,6 +6,24 @@ import type { Schema } from '../schema/index.js'
 import type { Validator } from '../shared.js'
 import { Rule } from './index.js'
 
+it('contextually infers sync and async validator result discriminants and preserves return values', () => {
+	const sync = Rule.from({
+		arguments: [Argument.string()],
+		compile: (suffix: string) => (value) =>
+			typeof value === 'string' ? { valid: true, value: `${value}${suffix}` } : { valid: false, errors: [] },
+	})
+	const async = Rule.from({
+		async: true,
+		arguments: [Argument.string()],
+		compile: (suffix: string) => async (value) =>
+			typeof value === 'string'
+				? { valid: true, value: await Promise.resolve(`${value}${suffix}`) }
+				: { valid: false, errors: [] },
+	})
+	expect(sync.compile('!').async).toBe(false)
+	expect(async.compile('!').async).toBe(true)
+})
+
 it('binds typed arguments into a Schema compiler and describes private metadata', () => {
 	const compile =
 		(minimum: number, message?: string): Validator<string> =>

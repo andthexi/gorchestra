@@ -1,15 +1,30 @@
 import type { Rule } from '../rule/index.js'
 import type { Schema } from './index.js'
 
-export type GeneratedRuleMethods<Instance extends Schema<unknown, unknown>, Rules> = {
-	[Key in keyof Rules]: Rules[Key] extends Rule<infer Compiler>
-		? (...args: Parameters<Compiler>) => SchemaWithRules<Instance, Rules>
+export type CompiledAsync<Compile extends (...args: never[]) => unknown> =
+	ReturnType<Compile> extends Schema<unknown, unknown, infer Async> ? Async : false
+export type SchemaWithRules<
+	Instance extends Schema<unknown, unknown, boolean>,
+	Rules,
+	Async extends boolean = Instance extends Schema<unknown, unknown, infer Capability> ? Capability : false,
+> = Instance & GeneratedRuleMethods<Instance, Rules, Async>
+export type GeneratedRuleMethods<Instance extends Schema<unknown, unknown, boolean>, Rules, Async extends boolean> = {
+	[Key in keyof Rules]: Rules[Key] extends Rule<infer Compile>
+		? (
+				...args: Parameters<Compile>
+			) => AuthoredSchema<
+				Instance extends Schema<infer Value, unknown, boolean> ? Value : never,
+				Rules,
+				Async extends true ? true : CompiledAsync<Compile>
+			>
 		: never
 }
-export type SchemaWithRules<Instance extends Schema<unknown, unknown>, Rules> = Instance &
-	GeneratedRuleMethods<Instance, Rules>
-export type AuthoredSchema<Value, Rules> = SchemaWithRules<Schema<Value, Rules>, Rules>
-export type Infer<Instance> = Instance extends Schema<infer Value, unknown> ? ExpandValue<Value> : never
+export type AuthoredSchema<Value, Rules, Async extends boolean = false> = SchemaWithRules<
+	Schema<Value, Rules, Async>,
+	Rules,
+	Async
+>
+export type Infer<Instance> = Instance extends Schema<infer Value, unknown, boolean> ? ExpandValue<Value> : never
 export type ExpandValue<Value, Seen = never> = Value extends
 	string | number | bigint | boolean | symbol | null | undefined
 	? Value
