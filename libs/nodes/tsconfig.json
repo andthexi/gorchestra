@@ -5,6 +5,7 @@
 	"compilerOptions": {
 		"composite": true,
 		"rootDir": ".",
+		"noEmitOnError": true,
 		"outDir": "./node_modules/.cache/tsc",
 		"tsBuildInfoFile": "./node_modules/.cache/tsbuildinfo/nodes.tsbuildinfo"
 	},

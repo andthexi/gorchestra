@@ -1,7 +1,7 @@
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks'
 import { setImmediate as yieldTurn } from 'node:timers/promises'
 
-import type { SourceLoadResult, SourceResolveResult } from '@gorchestra/nodes'
+import type { SourceResult } from '@gorchestra/nodes'
 import { Node, NodeResolver, Source } from '@gorchestra/nodes'
 import { v } from 'valleyed'
 import { expect, it, vi } from 'vitest'
@@ -58,15 +58,39 @@ class FixtureSource extends Source {
 		super()
 	}
 
-	resolve(_packageId: string, _selector?: string): SourceResolveResult {
-		return { status: 'success', version: 'v1' }
+	listPackages() {
+		return Promise.resolve({
+			status: 'success' as const,
+			value: [{ id: 'pkg', description: '', defaultVersion: 'v1' }],
+		})
 	}
 
-	async load(_packageId: string, version: string): Promise<SourceLoadResult> {
+	getPackage(_packageId: string) {
+		return Promise.resolve({
+			status: 'success' as const,
+			value: { id: 'pkg', description: '', defaultVersion: 'v1' },
+		})
+	}
+
+	listVersions(_packageId: string) {
+		return Promise.resolve({ status: 'success' as const, value: [{ version: 'v1', description: '' }] })
+	}
+
+	getVersion(_packageId: string, _selector?: string) {
+		return Promise.resolve({ status: 'success' as const, value: { version: 'v1', description: '' } })
+	}
+
+	listNodes(_packageId: string, _version: string) {
+		return Promise.resolve({ status: 'success' as const, value: [{ name: 'entry', description: '' }] })
+	}
+
+	async getNode(
+		_packageId: string,
+		version: string,
+		_nodeName: string,
+	): Promise<SourceResult<ReturnType<typeof Node.from>, 'package' | 'version' | 'node'>> {
 		await this.onLoad()
-		return version === 'v1'
-			? { status: 'success', package: { version, nodes: { entry: this.node } } }
-			: { status: 'not-found' }
+		return version === 'v1' ? { status: 'success', value: this.node } : { status: 'not-found', target: 'version' }
 	}
 }
 
@@ -645,18 +669,17 @@ it('keeps Source resolution outside the claim queue while heartbeat renews throu
 		acquiredScope = acquired.value.scope
 		const selectedResolver = new NodeResolver({
 			sources: {
-				catalog: new (class extends Source {
-					resolve(): SourceResolveResult {
-						return { status: 'success', version: 'v1' }
-					}
-					async load(): Promise<SourceLoadResult> {
+				catalog: new (class extends FixtureSource {
+					override async getNode(): Promise<
+						SourceResult<ReturnType<typeof Node.from>, 'package' | 'version' | 'node'>
+					> {
 						const independent = await store.tx(() => store.getCall(admitted.value.id))
 						expect(independent?.id).toBe(admitted.value.id)
 						busy.resolve()
 						await releaseBusy.promise
-						return { status: 'success', package: { version: 'v1', nodes: { entry: node } } }
+						return { status: 'success', value: node }
 					}
-				})(),
+				})(node),
 			},
 		})
 		const resolution = selectedResolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
@@ -1589,15 +1612,15 @@ it('settles pinned-load failure against the admitted reference without authored 
 	})
 	const failureResolver = new NodeResolver({
 		sources: {
-			catalog: new (class extends Source {
-				resolve() {
-					return { status: 'success' as const, version: 'v2' }
+			catalog: new (class extends FixtureSource {
+				override getVersion() {
+					return Promise.resolve({ status: 'success' as const, value: { version: 'v2', description: '' } })
 				}
-				load(packageId: string, version: string) {
+				override getNode(packageId: string, version: string) {
 					loadedReferences.push({ packageId, version })
-					return { status: 'failure' as const, error: 'pinned package unavailable' }
+					return Promise.resolve({ status: 'failure' as const, error: 'pinned package unavailable' })
 				}
-			})(),
+			})(node),
 		},
 	})
 	const { store, engine, id } = await createAdmittedRoot(node, 'input', failureResolver)
@@ -1744,19 +1767,19 @@ it('keeps pinned Source loading and authored execution outside Store tx and Clai
 	})
 	const sourceResolver = new NodeResolver({
 		sources: {
-			catalog: new (class extends Source {
-				resolve() {
-					return { status: 'success' as const, version: 'v2' }
+			catalog: new (class extends FixtureSource {
+				override getVersion() {
+					return Promise.resolve({ status: 'success' as const, value: { version: 'v2', description: '' } })
 				}
-				async load(packageId: string, version: string) {
+				override async getNode(packageId: string, version: string) {
 					expect({ packageId, version }).toEqual({ packageId: 'pkg', version: 'v1' })
 					const independent = await store.tx(() => store.getCall(admittedId))
 					expect(independent?.id).toBe(admittedId)
 					sourceStarted.resolve()
 					await releaseSource.promise
-					return { status: 'success' as const, package: { version, nodes: { entry: node } } }
+					return { status: 'success' as const, value: node }
 				}
-			})(),
+			})(node),
 		},
 	})
 	const admissionEngine = createEngine(store, createResolver(node))

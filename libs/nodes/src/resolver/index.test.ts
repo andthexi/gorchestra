@@ -1,8 +1,10 @@
 import { v } from 'valleyed'
 import { expect, it, vi } from 'vitest'
 
-import { Node, NodeResolver, Source } from '@gorchestra/nodes'
-import type { SourceLoadResult, SourceResolveResult } from '@gorchestra/nodes'
+import { Node } from '../node/index.js'
+import { Source } from '../source/index.js'
+import type { NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from '../source/index.js'
+import { NodeResolver } from './index.js'
 
 function deferred<Value>() {
 	let resolve!: (value: Value) => void
@@ -16,469 +18,426 @@ function deferred<Value>() {
 
 class CallbackSource extends Source {
 	constructor(
-		private readonly select: Source['resolve'],
-		private readonly acquire: Source['load'],
+		private readonly select: Source['getVersion'],
+		private readonly acquire: Source['getNode'],
 	) {
 		super()
 	}
 
-	resolve(packageId: string, selector?: string) {
+	listPackages(): Promise<SourceResult<PackageMetadata[], never>> {
+		return Promise.resolve({ status: 'success', value: [] })
+	}
+
+	getPackage(): Promise<SourceResult<PackageMetadata, 'package'>> {
+		return Promise.resolve({ status: 'failure', error: 'unused metadata lookup' })
+	}
+
+	listVersions(): Promise<SourceResult<PackageVersionMetadata[], 'package'>> {
+		return Promise.resolve({ status: 'failure', error: 'unused metadata lookup' })
+	}
+
+	getVersion(packageId: string, selector?: string) {
 		return selector === undefined ? this.select(packageId) : this.select(packageId, selector)
 	}
 
-	load(packageId: string, version: string) {
-		return this.acquire(packageId, version)
+	listNodes(): Promise<SourceResult<NodeMetadata[], 'package' | 'version'>> {
+		return Promise.resolve({ status: 'failure', error: 'unused metadata lookup' })
+	}
+
+	getNode(packageId: string, version: string, nodeName: string) {
+		return this.acquire(packageId, version, nodeName)
 	}
 }
 
-function sourceWith(resolve: Source['resolve'], load: Source['load']): Source {
-	return new CallbackSource(resolve, load)
+function sourceWith(select: Source['getVersion'], acquire: Source['getNode']): Source {
+	return new CallbackSource(select, acquire)
 }
 
-it('shares overlapping exact loads across exports and keeps own-key and cached-node behavior', async () => {
-	const first = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'first' }) })
-	const second = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'second' }) })
-	const exports = { first, second }
-	const gate = deferred<SourceLoadResult>()
-	let releaseSource: Promise<SourceLoadResult> | undefined
-	const load = vi.fn((_packageId: string, _version: string) => {
-		releaseSource = gate.promise
-		return gate.promise
-	})
-	const source = sourceWith(() => ({ status: 'success', version: 'v1' }), load)
-	const resolver = new NodeResolver({ sources: { catalog: source } })
-	const firstRequest = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'first' })
-	const secondRequest = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'second' })
+function nodeWith(value: string) {
+	return Node.from({ output: v.string(), run: () => ({ status: 'success', value }) })
+}
 
-	await Promise.resolve()
-	expect(load).toHaveBeenCalledExactlyOnceWith('pkg', 'v1')
-	expect(releaseSource).toBe(gate.promise)
-	gate.resolve({ status: 'success', package: { version: 'v1', nodes: exports } })
-	const [firstResult, secondResult] = await Promise.all([firstRequest, secondRequest])
-
-	expect(firstResult).toEqual({
-		status: 'success',
-		node: first,
-		reference: { source: 'catalog', package: 'pkg', node: 'first', version: 'v1' },
-	})
-	expect(secondResult).toEqual({
-		status: 'success',
-		node: second,
-		reference: { source: 'catalog', package: 'pkg', node: 'second', version: 'v1' },
-	})
-	if (firstResult.status !== 'success' || secondResult.status !== 'success') throw new Error('Expected both exports')
-	firstResult.reference.package = 'caller-mutated'
-	secondResult.reference.node = 'caller-mutated'
-	expect(firstResult.reference.node).toBe('first')
-	expect(secondResult.reference.package).toBe('pkg')
-	const cachedFirst = await resolver.load({ source: 'catalog', package: 'pkg', node: 'first', version: 'v1' })
-	const cachedSecond = await resolver.load({ source: 'catalog', package: 'pkg', node: 'second', version: 'v1' })
-	expect(cachedFirst).toEqual({ status: 'success', node: first })
-	expect(cachedSecond).toEqual({ status: 'success', node: second })
-	expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'toString' })).toEqual({
-		status: 'failure',
-		error: { code: 'not-found', target: 'node' },
-	})
-	expect(await resolver.load({ source: 'catalog', package: 'pkg', node: 'constructor', version: 'v1' })).toEqual({
-		status: 'failure',
-		error: { code: 'not-found', target: 'node' },
-	})
-	expect(load).toHaveBeenCalledExactlyOnceWith('pkg', 'v1')
-})
-
-it('keeps source, package, and version identities isolated during overlap', async () => {
-	const catalogNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'catalog' }) })
-	const mirrorNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'mirror' }) })
-	const otherPackageNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'other' }) })
-	const [catalogGate, mirrorGate, packageGate] = [
-		deferred<SourceLoadResult>(),
-		deferred<SourceLoadResult>(),
-		deferred<SourceLoadResult>(),
-	]
-	const calls: string[] = []
-	const resolver = new NodeResolver({
-		sources: {
-			catalog: sourceWith(
-				() => ({ status: 'success', version: 'v1' }),
-				(packageId) => {
-					calls.push(`catalog:${packageId}`)
-					return packageId === 'pkg' ? catalogGate.promise : packageGate.promise
-				},
-			),
-			mirror: sourceWith(
-				() => ({ status: 'success', version: 'v1' }),
-				(_packageId, version) => {
-					calls.push(`mirror:${version}`)
-					return mirrorGate.promise
-				},
-			),
-		},
-	})
-	const catalogRequest = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
-	const mirrorRequest = resolver.resolve({ source: 'mirror', package: 'pkg', node: 'entry' })
-	const otherPackageRequest = resolver.resolve({ source: 'catalog', package: 'other', node: 'entry' })
-	await Promise.resolve()
-	expect(calls).toEqual(['catalog:pkg', 'mirror:v1', 'catalog:other'])
-	catalogGate.resolve({ status: 'success', package: { version: 'v1', nodes: { entry: catalogNode } } })
-	mirrorGate.resolve({ status: 'success', package: { version: 'v1', nodes: { entry: mirrorNode } } })
-	packageGate.resolve({ status: 'success', package: { version: 'v1', nodes: { entry: otherPackageNode } } })
-	const [catalog, mirror, otherPackage] = await Promise.all([catalogRequest, mirrorRequest, otherPackageRequest])
-	expect(catalog).toMatchObject({
-		status: 'success',
-		node: catalogNode,
-		reference: { source: 'catalog', package: 'pkg' },
-	})
-	expect(mirror).toMatchObject({
-		status: 'success',
-		node: mirrorNode,
-		reference: { source: 'mirror', package: 'pkg' },
-	})
-	expect(otherPackage).toMatchObject({
-		status: 'success',
-		node: otherPackageNode,
-		reference: { source: 'catalog', package: 'other' },
-	})
-})
-
-it('resolves changing versions on every call and exact-loads the earlier pinned version', async () => {
-	const expectedNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'expected' }) })
-	const wrongNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'wrong' }) })
-	const versions = ['v1', 'v2']
-	let versionIndex = 0
-	const loads: string[] = []
-	const resolver = new NodeResolver({
-		sources: {
-			catalog: sourceWith(
-				() => ({ status: 'success', version: versions[versionIndex++]! }),
-				(_packageId, version) => {
-					loads.push(version)
-					return {
-						status: 'success',
-						package: { version, nodes: { entry: version === 'v1' ? expectedNode : wrongNode } },
-					}
-				},
-			),
-		},
-	})
-	const first = await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry', selector: 'stable' })
-	const second = await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry', selector: 'stable' })
-	const pinnedFirst = await resolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })
-	expect(first).toEqual({
-		status: 'success',
-		node: expectedNode,
-		reference: { source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' },
-	})
-	expect(second).toEqual({
-		status: 'success',
-		node: wrongNode,
-		reference: { source: 'catalog', package: 'pkg', node: 'entry', version: 'v2' },
-	})
-	expect(pinnedFirst).toEqual({ status: 'success', node: expectedNode })
-	expect(loads).toEqual(['v1', 'v2'])
-})
-
-it('uses the selected Source class receiver', async () => {
-	class CatalogSource extends Source {
-		private readonly version = 'v1'
-		private readonly node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'catalog' }) })
-		resolve(): SourceResolveResult {
-			return { status: 'success', version: this.version }
-		}
-		load(_packageId: string, version: string): SourceLoadResult {
-			return version === this.version
-				? { status: 'success', package: { version, nodes: { entry: this.node } } }
-				: { status: 'not-found' }
-		}
-	}
-	const resolver = new NodeResolver({ sources: { catalog: new CatalogSource() } })
-	const selected = await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
-	expect(selected).toMatchObject({ status: 'success', reference: { version: 'v1' } })
-	if (selected.status !== 'success') throw new Error('Expected class Source selection')
-	expect(
-		await selected.node.execute({
-			getInput: () => undefined,
-			getTurn: () => ({ type: 'start' }),
-			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
-		}),
-	).toEqual({ status: 'success', value: 'catalog' })
-})
-
-it('accepts synchronous and asynchronous Source implementations', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'entry' }) })
-	class MixedSource extends Source {
-		resolve() {
-			return Promise.resolve({ status: 'success' as const, version: 'v1' })
-		}
-
-		load(_packageId: string, version: string): SourceLoadResult {
-			return { status: 'success', package: { version, nodes: { entry: node } } }
-		}
-	}
-	const resolver = new NodeResolver({ sources: { catalog: new MixedSource() } })
-
-	expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toMatchObject({
-		status: 'success',
-		node,
-		reference: { version: 'v1' },
-	})
-})
-
-it('projects actual scalar Pipe messages and paths without exposing rejected values', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'unused' }) })
-	const resolver = new NodeResolver({
-		sources: {
-			catalog: sourceWith(
-				() => ({ status: 'success', version: 'v1' }),
-				() => ({ status: 'success', package: { version: 'v1', nodes: { entry: node } } }),
-			),
-		},
-	})
-	const invalidSource = await resolver.resolve({ source: 42, package: 'pkg', node: 'entry' } as never)
-	const invalidPackageId = await resolver.resolve({ source: 'catalog', package: 42, node: 'entry' } as never)
-	const invalidVersion = await resolver.load({
-		source: 'catalog',
-		package: 'pkg',
-		node: 'entry',
-		version: 42,
-	} as never)
-	expect(invalidSource).toEqual({
-		status: 'failure',
-		error: { code: 'validation', messages: [{ message: 'is not a string', path: 'source' }] },
-	})
-	expect(invalidPackageId).toEqual({
-		status: 'failure',
-		error: { code: 'validation', messages: [{ message: 'is not a string', path: 'package' }] },
-	})
-	expect(invalidVersion).toEqual({
-		status: 'failure',
-		error: { code: 'validation', messages: [{ message: 'is not a string', path: 'version' }] },
-	})
-})
-
-it('releases rejected loads for retry and reads back successful retry through resolve and load', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'retried' }) })
-	const rejected = deferred<SourceLoadResult>()
-	const retry = deferred<SourceLoadResult>()
-	let call = 0
-	const load = vi.fn((_packageId: string, _version: string) => (++call === 1 ? rejected.promise : retry.promise))
-	const resolver = new NodeResolver({
-		sources: { catalog: sourceWith(() => ({ status: 'success', version: 'v1' }), load) },
-	})
-	const failedFirst = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
-	const failedSecond = resolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })
-	await Promise.resolve()
-	expect(load).toHaveBeenCalledExactlyOnceWith('pkg', 'v1')
-	rejected.reject(new Error('secret provider detail'))
-	const [failureA, failureB] = await Promise.all([failedFirst, failedSecond])
-	expect(failureA).toEqual({ status: 'failure', error: { code: 'acquisition', message: 'Package load failed' } })
-	expect(failureB).toEqual({ status: 'failure', error: { code: 'acquisition', message: 'Package load failed' } })
-	const retryRequest = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
-	const retryPinned = resolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })
-	await Promise.resolve()
-	expect(load).toHaveBeenCalledTimes(2)
-	retry.resolve({ status: 'success', package: { version: 'v1', nodes: { entry: node } } })
-	const [retried, pinned] = await Promise.all([retryRequest, retryPinned])
-	expect(retried).toMatchObject({ status: 'success', node, reference: { version: 'v1' } })
-	expect(pinned).toEqual({ status: 'success', node })
-})
-
-it('releases not-found loads so a later exact acquisition can retry successfully', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'found' }) })
-	const missing = deferred<SourceLoadResult>()
-	const retry = deferred<SourceLoadResult>()
-	let call = 0
-	const load = vi.fn((_packageId: string, _version: string) => (++call === 1 ? missing.promise : retry.promise))
-	const resolver = new NodeResolver({
-		sources: { catalog: sourceWith(() => ({ status: 'success', version: 'v1' }), load) },
-	})
-	const first = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
-	const second = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
-	await Promise.resolve()
-	expect(load).toHaveBeenCalledExactlyOnceWith('pkg', 'v1')
-	missing.resolve({ status: 'not-found' })
-	const [missingA, missingB] = await Promise.all([first, second])
-	expect(missingA).toEqual({ status: 'failure', error: { code: 'not-found', target: 'package' } })
-	expect(missingB).toEqual({ status: 'failure', error: { code: 'not-found', target: 'package' } })
-	const retryRequest = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
-	await Promise.resolve()
-	expect(load).toHaveBeenCalledTimes(2)
-	retry.resolve({ status: 'success', package: { version: 'v1', nodes: { entry: node } } })
-	expect(await retryRequest).toMatchObject({ status: 'success', node, reference: { version: 'v1' } })
-	const cached = await resolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })
-	expect(cached).toEqual({ status: 'success', node })
-	expect(load).toHaveBeenCalledTimes(2)
-})
-
-it('keeps same-source Package loads isolated by selected version during overlap', async () => {
-	const v1Node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'v1' }) })
-	const v2Node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'v2' }) })
-	const v1Gate = deferred<SourceLoadResult>()
-	const v2Gate = deferred<SourceLoadResult>()
-	const load = vi.fn((_packageId: string, version: string) => (version === 'v1' ? v1Gate.promise : v2Gate.promise))
-	const source = sourceWith(
-		(_packageId, selector) => ({ status: 'success', version: selector === 'stable' ? 'v1' : 'v2' }),
-		load,
-	)
-	const resolver = new NodeResolver({ sources: { catalog: source } })
-	const v1Request = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry', selector: 'stable' })
-	const v2Request = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry', selector: 'preview' })
-
-	await Promise.resolve()
-	expect(load.mock.calls).toEqual([
-		['pkg', 'v1'],
-		['pkg', 'v2'],
-	])
-	v1Gate.resolve({ status: 'success', package: { version: 'v1', nodes: { entry: v1Node } } })
-	v2Gate.resolve({ status: 'success', package: { version: 'v2', nodes: { entry: v2Node } } })
-	const [v1Result, v2Result] = await Promise.all([v1Request, v2Request])
-	expect(v1Result).toMatchObject({ status: 'success', node: v1Node, reference: { version: 'v1' } })
-	expect(v2Result).toMatchObject({ status: 'success', node: v2Node, reference: { version: 'v2' } })
-	expect(await resolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })).toEqual({
-		status: 'success',
-		node: v1Node,
-	})
-	expect(await resolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v2' })).toEqual({
-		status: 'success',
-		node: v2Node,
-	})
-	expect(load).toHaveBeenCalledTimes(2)
-})
-
-it('uses a stable reference while Source selection awaits', async () => {
-	const selection = deferred<SourceResolveResult>()
-	const packageResult = deferred<SourceLoadResult>()
-	const selectedNode = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'selected' }) })
-	const selectionCalls: [string, string | undefined][] = []
-	const loadCalls: [string, string][] = []
-	const originalSource = sourceWith(
-		(packageId, selector) => {
-			selectionCalls.push([packageId, selector])
-			return selection.promise
-		},
-		(packageId, version) => {
-			loadCalls.push([packageId, version])
-			return packageResult.promise
-		},
-	)
-	const resolver = new NodeResolver({ sources: { catalog: originalSource } })
-	const reference = { source: 'catalog', package: 'pkg', node: 'entry', selector: ' stable ' }
-	const pending = resolver.resolve(reference)
-
-	selection.resolve({ status: 'success', version: 'v1' })
-	await Promise.resolve()
-	expect(selectionCalls).toEqual([['pkg', ' stable ']])
-	expect(loadCalls).toEqual([['pkg', 'v1']])
-	packageResult.resolve({ status: 'success', package: { version: 'v1', nodes: { entry: selectedNode } } })
-
-	expect(await pending).toEqual({
-		status: 'success',
-		node: selectedNode,
-		reference: { source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' },
-	})
-})
-
-it('forwards default and exact selectors unchanged to Source selection', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'entry' }) })
+it('shares one overlapping exact Node acquisition and caches it for resolve and load', async () => {
+	const node = nodeWith('entry')
+	const gate = deferred<SourceResult<ReturnType<typeof nodeWith>, 'package' | 'version' | 'node'>>()
 	const selections: [string, string | undefined][] = []
+	const acquire = vi.fn((_packageId: string, _version: string, _nodeName: string) => gate.promise)
 	const resolver = new NodeResolver({
 		sources: {
-			catalog: sourceWith(
-				(packageId, selector) => {
-					selections.push([packageId, selector])
-					return { status: 'success', version: 'v1' }
-				},
-				(_packageId, version) => ({ status: 'success', package: { version, nodes: { entry: node } } }),
-			),
+			catalog: sourceWith((packageId, selector) => {
+				selections.push([packageId, selector])
+				return Promise.resolve({ status: 'success', value: { version: 'v1', description: '' } })
+			}, acquire),
 		},
 	})
 
-	expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toMatchObject({
-		status: 'success',
-		reference: { version: 'v1' },
-	})
+	const firstRequest = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry', selector: 'stable' })
+	const secondRequest = resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry', selector: 'stable' })
+	const pinnedRequest = resolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })
+	for (let turn = 0; turn < 5; turn += 1) await Promise.resolve()
+	expect(selections).toEqual([
+		['pkg', 'stable'],
+		['pkg', 'stable'],
+	])
+	expect(acquire).toHaveBeenCalledExactlyOnceWith('pkg', 'v1', 'entry')
+	gate.resolve({ status: 'success', value: node })
+	const [first, second, pinned] = await Promise.all([firstRequest, secondRequest, pinnedRequest])
+	expect(first).toMatchObject({ status: 'success', node, reference: { version: 'v1' } })
+	expect(second).toMatchObject({ status: 'success', node, reference: { version: 'v1' } })
+	expect(pinned).toEqual({ status: 'success', node })
+	if (first.status !== 'success' || second.status !== 'success') throw new Error('Expected resolved Nodes')
+	expect(first.node).toBe(second.node)
+
+	expect(await resolver.load(first.reference)).toEqual({ status: 'success', node })
 	expect(
-		await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry', selector: ' Stable ' }),
+		await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry', selector: 'stable' }),
 	).toMatchObject({
 		status: 'success',
-		reference: { version: 'v1' },
+		node,
 	})
-	expect(selections).toEqual([
-		['pkg', undefined],
-		['pkg', ' Stable '],
-	])
+	expect(selections).toHaveLength(3)
+	expect(acquire).toHaveBeenCalledExactlyOnceWith('pkg', 'v1', 'entry')
 })
 
-it('projects missing acquisition targets and safe Source failures', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'unused' }) })
+it('keeps caller pins independent from each other and the exact Node cache', async () => {
+	const node = nodeWith('entry')
+	const acquire = vi.fn(() => Promise.resolve({ status: 'success' as const, value: node }))
 	const resolver = new NodeResolver({
 		sources: {
 			catalog: sourceWith(
-				() => ({ status: 'not-found' }),
-				() => ({ status: 'not-found' }),
+				() => Promise.resolve({ status: 'success', value: { version: 'v1', description: '' } }),
+				acquire,
 			),
-			missingNode: sourceWith(
-				() => ({ status: 'success', version: 'v1' }),
-				() => ({ status: 'success', package: { version: 'v1', nodes: { entry: node } } }),
+		},
+	})
+	const reference = { source: 'catalog', package: 'pkg', node: 'entry', selector: 'stable' }
+	const first = await resolver.resolve(reference)
+	const second = await resolver.resolve(reference)
+	if (first.status !== 'success' || second.status !== 'success') throw new Error('Expected pinned Node results')
+
+	first.reference.package = 'caller-mutated'
+	expect(second.reference).toEqual({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })
+	expect(await resolver.load(second.reference)).toEqual({ status: 'success', node })
+	expect(await resolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })).toEqual({
+		status: 'success',
+		node,
+	})
+	expect(acquire).toHaveBeenCalledExactlyOnceWith('pkg', 'v1', 'entry')
+})
+
+it('selects a moving version while preserving an earlier exact pin', async () => {
+	const firstNode = nodeWith('first')
+	const newerNode = nodeWith('newer')
+	const versions = ['v1', 'v2']
+	const selections = vi.fn(() =>
+		Promise.resolve({ status: 'success' as const, value: { version: versions.shift()!, description: '' } }),
+	)
+	const acquisitions: string[] = []
+	const resolver = new NodeResolver({
+		sources: {
+			catalog: sourceWith(selections, (_packageId, version) => {
+				acquisitions.push(version)
+				return Promise.resolve({ status: 'success', value: version === 'v1' ? firstNode : newerNode })
+			}),
+		},
+	})
+	const request = { source: 'catalog', package: 'pkg', node: 'entry', selector: 'stable' }
+	const first = await resolver.resolve(request)
+	const newer = await resolver.resolve(request)
+	if (first.status !== 'success' || newer.status !== 'success') throw new Error('Expected selected Nodes')
+
+	expect(first.reference.version).toBe('v1')
+	expect(newer.reference.version).toBe('v2')
+	expect(newer.node).toBe(newerNode)
+	expect(await resolver.load(first.reference)).toEqual({ status: 'success', node: firstNode })
+	expect(acquisitions).toEqual(['v1', 'v2'])
+	expect(selections).toHaveBeenCalledTimes(2)
+})
+
+it('isolates cache entries by source, package, exact version, and Node name', async () => {
+	const acquisitions: [string, string, string, string][] = []
+	const nodes = new Map<string, ReturnType<typeof nodeWith>>()
+	const gates = new Map<
+		string,
+		ReturnType<typeof deferred<SourceResult<ReturnType<typeof nodeWith>, 'package' | 'version' | 'node'>>>
+	>()
+	const makeSource = (sourceId: string): Source =>
+		sourceWith(
+			(_packageId, selector) =>
+				Promise.resolve({
+					status: 'success',
+					value: { version: selector === 'preview' ? 'v2' : 'v1', description: '' },
+				}),
+			(packageId, version, nodeName) => {
+				const key = JSON.stringify([sourceId, packageId, version, nodeName])
+				acquisitions.push([sourceId, packageId, version, nodeName])
+				let node = nodes.get(key)
+				if (!node) {
+					node = nodeWith(key)
+					nodes.set(key, node)
+				}
+				const gate = deferred<SourceResult<ReturnType<typeof nodeWith>, 'package' | 'version' | 'node'>>()
+				gates.set(key, gate)
+				return gate.promise
+			},
+		)
+	const resolver = new NodeResolver({ sources: { catalog: makeSource('catalog'), mirror: makeSource('mirror') } })
+
+	const requests = [
+		{ source: 'catalog', package: 'pkg', node: 'entry', selector: 'stable' },
+		{ source: 'catalog', package: 'pkg', node: 'other', selector: 'stable' },
+		{ source: 'catalog', package: 'other', node: 'entry', selector: 'stable' },
+		{ source: 'catalog', package: 'pkg', node: 'entry', selector: 'preview' },
+		{ source: 'mirror', package: 'pkg', node: 'entry', selector: 'stable' },
+	] as const
+	const pending = requests.map((request) => resolver.resolve(request))
+	for (let turn = 0; turn < 5; turn += 1) await Promise.resolve()
+	expect(acquisitions).toHaveLength(5)
+	for (const [source, packageId, version, nodeName] of acquisitions) {
+		const gate = gates.get(JSON.stringify([source, packageId, version, nodeName]))
+		if (!gate) throw new Error('Expected acquisition gate')
+		gate.resolve({ status: 'success', value: nodes.get(JSON.stringify([source, packageId, version, nodeName]))! })
+	}
+	const results = await Promise.all(pending)
+	for (const [index, request] of requests.entries()) {
+		const result = results[index]
+		if (!result || result.status !== 'success') throw new Error('Expected an acquired Node')
+		expect(result.node).toBe(
+			nodes.get(
+				JSON.stringify([
+					request.source,
+					request.package,
+					request.selector === 'preview' ? 'v2' : 'v1',
+					request.node,
+				]),
 			),
-			failed: sourceWith(
-				() => ({ status: 'failure', error: 'selection unavailable' }),
-				() => ({ status: 'failure', error: 'load unavailable' }),
+		)
+	}
+	expect(acquisitions).toEqual([
+		['catalog', 'pkg', 'v1', 'entry'],
+		['catalog', 'pkg', 'v1', 'other'],
+		['catalog', 'other', 'v1', 'entry'],
+		['catalog', 'pkg', 'v2', 'entry'],
+		['mirror', 'pkg', 'v1', 'entry'],
+	])
+
+	for (const request of requests) await resolver.resolve(request)
+	expect(acquisitions).toHaveLength(5)
+
+	await resolver.resolve(requests[0])
+	expect(acquisitions).toHaveLength(5)
+})
+
+it('does not let missing or failed Nodes poison another export in the same Package', async () => {
+	const entry = nodeWith('entry')
+	const acquire = vi.fn((_packageId: string, _version: string, nodeName: string) => {
+		if (nodeName === 'missing') return Promise.resolve({ status: 'not-found' as const, target: 'node' as const })
+		if (nodeName === 'failed')
+			return Promise.resolve({ status: 'failure' as const, error: 'temporary Node failure' })
+		return Promise.resolve({ status: 'success' as const, value: entry })
+	})
+	const resolver = new NodeResolver({
+		sources: {
+			catalog: sourceWith(
+				() => Promise.resolve({ status: 'success', value: { version: 'v1', description: '' } }),
+				acquire,
 			),
 		},
 	})
 
-	expect(await resolver.resolve({ source: 'unknown', package: 'pkg', node: 'entry' })).toEqual({
-		status: 'failure',
-		error: { code: 'not-found', target: 'source' },
-	})
-	expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toEqual({
-		status: 'failure',
-		error: { code: 'not-found', target: 'package' },
+	for (let attempt = 0; attempt < 2; attempt += 1) {
+		expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'missing' })).toEqual({
+			status: 'failure',
+			error: { code: 'not-found', target: 'node' },
+		})
+		expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'failed' })).toEqual({
+			status: 'failure',
+			error: { code: 'acquisition', message: 'temporary Node failure' },
+		})
+	}
+	expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toMatchObject({
+		status: 'success',
+		node: entry,
 	})
 	expect(await resolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })).toEqual({
-		status: 'failure',
-		error: { code: 'not-found', target: 'package' },
+		status: 'success',
+		node: entry,
 	})
-	expect(await resolver.resolve({ source: 'missingNode', package: 'pkg', node: 'absent' })).toEqual({
-		status: 'failure',
-		error: { code: 'not-found', target: 'node' },
-	})
-	expect(await resolver.resolve({ source: 'failed', package: 'pkg', node: 'entry' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'selection unavailable' },
-	})
-	expect(await resolver.load({ source: 'failed', package: 'pkg', node: 'entry', version: 'v1' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'load unavailable' },
-	})
+	expect(acquire.mock.calls.map(([, , nodeName]) => nodeName)).toEqual([
+		'missing',
+		'failed',
+		'missing',
+		'failed',
+		'entry',
+	])
 })
 
-it('does not select inherited Source registry entries', async () => {
-	const resolve = vi.fn(() => ({ status: 'success' as const, version: 'v1' }))
-	const load = vi.fn(() => ({ status: 'not-found' as const }))
-	const inheritedSource = sourceWith(resolve, load)
-	const sources = Object.create({ inherited: inheritedSource }) as Record<string, Source>
+it('retries every unsuccessful or invalid exact acquisition and caches only the valid Node', async () => {
+	const node = nodeWith('retried')
+	const scenarios = [
+		{
+			first: { status: 'not-found', target: 'package' },
+			error: { code: 'not-found', target: 'package' },
+		},
+		{
+			name: 'version absence',
+			first: { status: 'not-found', target: 'version' },
+			error: { code: 'not-found', target: 'version' },
+		},
+		{
+			name: 'Node absence',
+			first: { status: 'not-found', target: 'node' },
+			error: { code: 'not-found', target: 'node' },
+		},
+		{
+			name: 'Source failure',
+			first: { status: 'failure', error: 'safe provider detail' },
+			error: { code: 'acquisition', message: 'safe provider detail' },
+		},
+		{
+			name: 'malformed Node',
+			first: { status: 'success', value: 'not a Node' },
+			error: { code: 'acquisition', message: 'Invalid Node acquisition' },
+		},
+		{
+			name: 'wrong target',
+			first: { status: 'not-found', target: 'selector' },
+			error: { code: 'acquisition', message: 'Invalid Node acquisition' },
+		},
+		{
+			name: 'rejected acquisition',
+			first: new Error('private provider detail'),
+			error: { code: 'acquisition', message: 'Node acquisition failed' },
+		},
+	] as const
+
+	for (const scenario of scenarios) {
+		let attempts = 0
+		const acquire = vi.fn((_packageId: string, _version: string, _nodeName: string) => {
+			attempts += 1
+			if (attempts > 1) return Promise.resolve({ status: 'success' as const, value: node })
+			if (scenario.first instanceof Error) return Promise.reject(scenario.first)
+			return Promise.resolve(scenario.first as never)
+		})
+		const select = vi.fn(() =>
+			Promise.resolve({ status: 'success', value: { version: 'v1', description: '' } } as const),
+		)
+		const resolver = new NodeResolver({ sources: { catalog: sourceWith(select, acquire) } })
+
+		const first = await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
+		expect(first).toEqual({ status: 'failure', error: scenario.error })
+		expect(await resolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })).toEqual({
+			status: 'success',
+			node,
+		})
+		expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toMatchObject({
+			status: 'success',
+			node,
+		})
+		expect(acquire).toHaveBeenCalledTimes(2)
+		expect(select).toHaveBeenCalledTimes(2)
+	}
+})
+
+it('preserves the Source receiver, exact identifiers, selector, and pinned version', async () => {
+	const node = nodeWith('exact')
+	class CatalogSource extends Source {
+		readonly calls: unknown[][] = []
+
+		listPackages(): Promise<SourceResult<PackageMetadata[], never>> {
+			return Promise.resolve({ status: 'success', value: [] })
+		}
+		getPackage(): Promise<SourceResult<PackageMetadata, 'package'>> {
+			return Promise.resolve({ status: 'failure', error: 'unused' })
+		}
+		listVersions(): Promise<SourceResult<PackageVersionMetadata[], 'package'>> {
+			return Promise.resolve({ status: 'failure', error: 'unused' })
+		}
+		getVersion(packageId: string, selector?: string) {
+			this.calls.push(['version', packageId, selector])
+			return Promise.resolve({
+				status: 'success' as const,
+				value: { version: 'opaque@release/7', description: '' },
+			})
+		}
+		listNodes(): Promise<SourceResult<NodeMetadata[], 'package' | 'version'>> {
+			return Promise.resolve({ status: 'failure', error: 'unused' })
+		}
+		getNode(packageId: string, version: string, nodeName: string) {
+			this.calls.push(['node', packageId, version, nodeName])
+			return Promise.resolve({ status: 'success' as const, value: node })
+		}
+	}
+	const source = new CatalogSource()
+	const resolver = new NodeResolver({ sources: { ' catalog ': source } })
+	const selected = await resolver.resolve({
+		source: ' catalog ',
+		package: ' package ',
+		node: ' entry ',
+		selector: ' stable ',
+	})
+	expect(selected).toMatchObject({
+		status: 'success',
+		node,
+		reference: { source: ' catalog ', package: ' package ', node: ' entry ', version: 'opaque@release/7' },
+	})
+	if (selected.status !== 'success') throw new Error('Expected selected Node')
+	expect(await resolver.load(selected.reference)).toEqual({ status: 'success', node })
+	expect(source.calls).toEqual([
+		['version', ' package ', ' stable '],
+		['node', ' package ', 'opaque@release/7', ' entry '],
+	])
+})
+
+it('rejects inherited source and Node keys before they can be acquired', async () => {
+	const select = vi.fn(() =>
+		Promise.resolve({ status: 'success' as const, value: { version: 'v1', description: '' } }),
+	)
+	const acquire = vi.fn((_packageId: string, _version: string, _nodeName: string) =>
+		Promise.resolve({ status: 'not-found' as const, target: 'node' as const }),
+	)
+	const source = sourceWith(select, acquire)
+	const sources = Object.create({ inherited: source }) as Record<string, Source>
 	const resolver = new NodeResolver({ sources })
 
 	expect(await resolver.resolve({ source: 'inherited', package: 'pkg', node: 'entry' })).toEqual({
 		status: 'failure',
 		error: { code: 'not-found', target: 'source' },
 	})
-	expect(resolve).not.toHaveBeenCalled()
-	expect(load).not.toHaveBeenCalled()
+	expect(select).not.toHaveBeenCalled()
+	expect(acquire).not.toHaveBeenCalled()
+
+	const ownSource = sourceWith(select, (_packageId, _version, nodeName) => {
+		const entry = nodeWith('own')
+		return Promise.resolve(
+			Object.hasOwn({ entry }, nodeName)
+				? { status: 'success' as const, value: entry }
+				: { status: 'not-found' as const, target: 'node' as const },
+		)
+	})
+	const ownResolver = new NodeResolver({ sources: { catalog: ownSource } })
+	for (const nodeName of ['toString', 'constructor']) {
+		expect(await ownResolver.resolve({ source: 'catalog', package: 'pkg', node: nodeName })).toEqual({
+			status: 'failure',
+			error: { code: 'not-found', target: 'node' },
+		})
+		expect(await ownResolver.load({ source: 'catalog', package: 'pkg', node: nodeName, version: 'v1' })).toEqual({
+			status: 'failure',
+			error: { code: 'not-found', target: 'node' },
+		})
+	}
 })
 
-it('rejects mismatched reference forms before consulting a Source', async () => {
-	const resolve = vi.fn(() => ({ status: 'success' as const, version: 'v1' }))
-	const load = vi.fn(() => ({ status: 'not-found' as const }))
-	const resolver = new NodeResolver({ sources: { catalog: sourceWith(resolve, load) } })
+it('rejects malformed references before contacting a Source', async () => {
+	const select = vi.fn(() =>
+		Promise.resolve({ status: 'success' as const, value: { version: 'v1', description: '' } }),
+	)
+	const acquire = vi.fn((_packageId: string, _version: string, _nodeName: string) =>
+		Promise.resolve({ status: 'not-found' as const, target: 'node' as const }),
+	)
+	const resolver = new NodeResolver({ sources: { catalog: sourceWith(select, acquire) } })
 
-	const requestWithVersion = await resolver.resolve({
-		source: 'catalog',
-		package: 'pkg',
-		node: 'entry',
-		version: 'v1',
-	} as never)
+	const malformed = await resolver.resolve({ source: 42, package: 'pkg', node: 'entry' } as never)
 	const pinnedWithSelector = await resolver.load({
 		source: 'catalog',
 		package: 'pkg',
@@ -486,11 +445,11 @@ it('rejects mismatched reference forms before consulting a Source', async () => 
 		version: 'v1',
 		selector: 'stable',
 	} as never)
-	for (const result of [requestWithVersion, pinnedWithSelector]) {
-		if (result.status !== 'failure' || result.error.code !== 'validation') {
-			throw new Error('Expected mismatched reference validation')
-		}
-	}
+	expect(malformed).toMatchObject({ status: 'failure', error: { code: 'validation' } })
+	expect(pinnedWithSelector).toMatchObject({ status: 'failure', error: { code: 'validation' } })
+	expect(select).not.toHaveBeenCalled()
+	expect(acquire).not.toHaveBeenCalled()
+
 	const undefinedOptional = Object.create(null) as {
 		source: string
 		package: string
@@ -504,313 +463,152 @@ it('rejects mismatched reference forms before consulting a Source', async () => 
 	const referenceWithUndefinedSelector = await resolver.resolve(undefinedOptional)
 	expect(referenceWithUndefinedSelector).toEqual({
 		status: 'failure',
-		error: { code: 'not-found', target: 'package' },
+		error: { code: 'not-found', target: 'node' },
 	})
-	expect(resolve).toHaveBeenCalledTimes(1)
-	expect(resolve).toHaveBeenCalledWith('pkg')
-	expect(load).toHaveBeenCalledExactlyOnceWith('pkg', 'v1')
+	expect(select).toHaveBeenCalledExactlyOnceWith('pkg')
+	expect(acquire).toHaveBeenCalledExactlyOnceWith('pkg', 'v1', 'entry')
 })
 
-it('projects native reference Pipe messages and paths for malformed and blank fields', async () => {
-	const resolve = vi.fn(() => ({ status: 'success' as const, version: 'v1' }))
-	const load = vi.fn(() => ({ status: 'not-found' as const }))
-	const resolver = new NodeResolver({ sources: { catalog: sourceWith(resolve, load) } })
-	const missingReference = await resolver.resolve({ source: 'catalog', node: 'entry' } as never)
-	const extraReference = await resolver.resolve({
-		source: 'catalog',
-		package: 'pkg',
-		node: 'entry',
-		extra: true,
-	} as never)
-	const blankReference = await resolver.resolve({ source: 'catalog', package: ' ', node: 'entry' })
-	const blankPinned = await resolver.load({
-		source: 'catalog',
-		package: 'pkg',
-		node: 'entry',
-		version: ' ',
-	})
-
-	for (const result of [missingReference, extraReference, blankReference, blankPinned]) {
-		if (result.status !== 'failure' || result.error.code !== 'validation')
-			throw new Error('Expected reference validation')
-		for (const issue of result.error.messages) {
-			expect(Object.keys(issue).sort()).toEqual(issue.path === undefined ? ['message'] : ['message', 'path'])
-		}
-	}
-	expect(missingReference).toMatchObject({ error: { messages: [{ path: 'package' }] } })
-	expect(extraReference).toMatchObject({
-		status: 'failure',
-		error: { code: 'validation', messages: [{ message: 'Unexpected property', path: 'extra' }] },
-	})
-	expect(blankReference).toMatchObject({
-		error: { code: 'validation', messages: [{ path: 'package' }] },
-	})
-	expect(blankPinned).toMatchObject({
-		error: { code: 'validation', messages: [{ path: 'version' }] },
-	})
-	expect(resolve).not.toHaveBeenCalled()
-	expect(load).not.toHaveBeenCalled()
-})
-
-it('contains unexpected Source exceptions without exposing thrown details', async () => {
-	const resolver = new NodeResolver({
-		sources: {
-			throwsOnResolve: sourceWith(
-				() => {
-					throw new Error('private selection detail')
-				},
-				() => ({ status: 'not-found' }),
-			),
-			throwsOnLoad: sourceWith(
-				() => ({ status: 'success', version: 'v1' }),
-				() => {
-					throw new Error('private load detail')
-				},
-			),
-		},
-	})
-
-	expect(await resolver.resolve({ source: 'throwsOnResolve', package: 'pkg', node: 'entry' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Package selection failed' },
-	})
-	expect(await resolver.load({ source: 'throwsOnLoad', package: 'pkg', node: 'entry', version: 'v1' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Package load failed' },
-	})
-})
-
-it('projects malformed Source and Package protocol results to safe acquisition failures', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'unused' }) })
-	const resolver = new NodeResolver({
-		sources: {
-			malformedSelection: sourceWith(
-				() => ({ status: 'success', version: ' ' }),
-				() => ({ status: 'not-found' }),
-			),
-			malformedLoad: sourceWith(
-				() => ({ status: 'success', version: 'v1' }),
-				() => ({ status: 'future', package: { version: 'v1', nodes: { entry: node } } }) as never,
-			),
-		},
-	})
-
-	expect(await resolver.resolve({ source: 'malformedSelection', package: 'pkg', node: 'entry' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Package selection' },
-	})
-	expect(await resolver.resolve({ source: 'malformedLoad', package: 'pkg', node: 'entry' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Package' },
-	})
-})
-
-it('does not cache Source or protocol failures and retries later successful results', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'entry' }) })
-	let selectionAttempts = 0
-	let loadAttempts = 0
+it('projects native scalar validation messages and paths without rejected values', async () => {
 	const resolver = new NodeResolver({
 		sources: {
 			catalog: sourceWith(
-				() => {
-					selectionAttempts += 1
-					return selectionAttempts === 1
-						? { status: 'failure', error: 'try selection again' }
-						: { status: 'success', version: 'v1' }
-				},
-				(_packageId, version) => {
-					loadAttempts += 1
-					return loadAttempts === 1
-						? ({ status: 'success', package: { version, nodes: { forged: {} } } } as never)
-						: { status: 'success', package: { version, nodes: { entry: node } } }
-				},
+				() => Promise.resolve({ status: 'not-found', target: 'package' }),
+				() => Promise.resolve({ status: 'not-found', target: 'node' }),
 			),
 		},
 	})
+	const rejectedSource = { privateValue: 'source-secret' }
+	const rejectedPackage = { privateValue: 'package-secret' }
+	const rejectedVersion = { privateValue: 'version-secret' }
+	const invalidSource = await resolver.resolve({ source: rejectedSource, package: 'pkg', node: 'entry' } as never)
+	const invalidPackage = await resolver.resolve({
+		source: 'catalog',
+		package: rejectedPackage,
+		node: 'entry',
+	} as never)
+	const invalidVersion = await resolver.load({
+		source: 'catalog',
+		package: 'pkg',
+		node: 'entry',
+		version: rejectedVersion,
+	} as never)
 
-	expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toEqual({
+	expect(invalidSource).toEqual({
 		status: 'failure',
-		error: { code: 'acquisition', message: 'try selection again' },
+		error: { code: 'validation', messages: [{ message: 'is not a string', path: 'source' }] },
 	})
-	expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toEqual({
+	expect(invalidPackage).toEqual({
 		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Package' },
+		error: { code: 'validation', messages: [{ message: 'is not a string', path: 'package' }] },
 	})
-	expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toMatchObject({
-		status: 'success',
-		node,
-		reference: { version: 'v1' },
+	expect(invalidVersion).toEqual({
+		status: 'failure',
+		error: { code: 'validation', messages: [{ message: 'is not a string', path: 'version' }] },
 	})
-	expect([selectionAttempts, loadAttempts]).toEqual([3, 2])
+	for (const [result, secret] of [
+		[invalidSource, 'source-secret'],
+		[invalidPackage, 'package-secret'],
+		[invalidVersion, 'version-secret'],
+	] as const) {
+		expect(JSON.stringify(result)).not.toContain(secret)
+	}
 })
 
-it('rejects mismatched or partly invalid Packages without invoking Node phases', async () => {
-	let phaseCalls = 0
+it('rejects natively invalid Node acquisitions, clears inflight state, retries, and caches the valid Node', async () => {
+	let nodeEffects = 0
 	const node = Node.from({
-		output: v.string(),
+		input: v.string().pipe((value) => {
+			nodeEffects += 1
+			return value
+		}),
+		output: v.string().pipe((value) => {
+			nodeEffects += 1
+			return value
+		}),
 		run: () => {
-			phaseCalls += 1
+			nodeEffects += 1
 			return { status: 'success', value: 'unused' }
 		},
 	})
-	const validResolver = new NodeResolver({
-		sources: {
-			catalog: sourceWith(
-				() => ({ status: 'failure', error: 'unused selection' }),
-				(_packageId, version) => ({ status: 'success', package: { version, nodes: { entry: node } } }),
-			),
-		},
+	const malformed: unknown = {}
+	let attempts = 0
+	const gate = deferred<SourceResult<ReturnType<typeof nodeWith>, 'package' | 'version' | 'node'>>()
+	const acquire = vi.fn(() => {
+		attempts += 1
+		if (attempts === 1) return gate.promise
+		return Promise.resolve({ status: 'success' as const, value: node })
 	})
-	expect(await validResolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })).toEqual({
-		status: 'success',
-		node,
-	})
-	expect(phaseCalls).toBe(0)
-
-	const mismatchedResolver = new NodeResolver({
-		sources: {
-			catalog: sourceWith(
-				() => ({ status: 'failure', error: 'unused selection' }),
-				() => ({ status: 'success', package: { version: 'v2', nodes: { entry: node } } }),
-			),
-		},
-	})
-	expect(await mismatchedResolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Package' },
-	})
-
-	const partiallyInvalidResolver = new NodeResolver({
-		sources: {
-			catalog: sourceWith(
-				() => ({ status: 'failure', error: 'unused selection' }),
-				(_packageId, version) => ({
-					status: 'success',
-					package: { version, nodes: { entry: node, forged: {} as never } },
-				}),
-			),
-		},
-	})
-	expect(
-		await partiallyInvalidResolver.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' }),
-	).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Package' },
-	})
-	expect(phaseCalls).toBe(0)
-})
-
-it('keeps a valid Package cached after a selected export is missing', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'entry' }) })
-	const load = vi.fn((_packageId: string, version: string) => ({
-		status: 'success' as const,
-		package: { version, nodes: { entry: node } },
-	}))
 	const resolver = new NodeResolver({
 		sources: {
-			catalog: sourceWith(() => ({ status: 'success', version: 'v1' }), load),
+			catalog: sourceWith(
+				() => Promise.resolve({ status: 'success', value: { version: 'v1', description: '' } }),
+				acquire,
+			),
 		},
 	})
+	const reference = { source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' }
 
-	expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'missing' })).toEqual({
+	const firstRequest = resolver.load(reference)
+	const overlappingRequest = resolver.load(reference)
+	for (let turn = 0; turn < 3; turn += 1) await Promise.resolve()
+	expect(acquire).toHaveBeenCalledExactlyOnceWith('pkg', 'v1', 'entry')
+	gate.resolve({ status: 'success', value: malformed as ReturnType<typeof nodeWith> })
+	expect(await firstRequest).toEqual({
 		status: 'failure',
-		error: { code: 'not-found', target: 'node' },
+		error: { code: 'acquisition', message: 'Invalid Node acquisition' },
 	})
-	expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toMatchObject({
-		status: 'success',
-		node,
-		reference: { version: 'v1' },
+	expect(await overlappingRequest).toEqual({
+		status: 'failure',
+		error: { code: 'acquisition', message: 'Invalid Node acquisition' },
 	})
-	expect(load).toHaveBeenCalledExactlyOnceWith('pkg', 'v1')
+	expect(nodeEffects).toBe(0)
+	expect(await resolver.load(reference)).toEqual({ status: 'success', node })
+	expect(await resolver.load(reference)).toEqual({ status: 'success', node })
+	expect(acquire).toHaveBeenCalledTimes(2)
+	expect(nodeEffects).toBe(0)
 })
 
-it('rejects extra fields at shared Source and Package protocol envelopes', async () => {
-	const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'unused' }) })
-	const invalidSelectionResolver = new NodeResolver({
-		sources: {
-			catalog: sourceWith(
-				() => ({ status: 'success', version: 'v1', extra: true }) as never,
-				() => ({ status: 'success', package: { version: 'v1', nodes: { entry: node } } }),
-			),
-		},
-	})
-	expect(await invalidSelectionResolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Package selection' },
-	})
+it('maps version-selection not-found, failure, rejection, and malformed results safely', async () => {
+	const outcomes = [
+		[
+			{ status: 'not-found', target: 'package' },
+			{ code: 'not-found', target: 'package' },
+		],
+		[
+			{ status: 'not-found', target: 'version' },
+			{ code: 'not-found', target: 'version' },
+		],
+		[
+			{ status: 'failure', error: 'selection unavailable' },
+			{ code: 'acquisition', message: 'selection unavailable' },
+		],
+		[new Error('private selection detail'), { code: 'acquisition', message: 'Package version selection failed' }],
+		[
+			{ status: 'not-found', target: 'node' },
+			{ code: 'acquisition', message: 'Invalid Package version selection' },
+		],
+		[
+			{ status: 'success', value: { version: ' ', description: '' } },
+			{ code: 'acquisition', message: 'Invalid Package version selection' },
+		],
+	] as const
 
-	const invalidPackageEnvelopeResolver = new NodeResolver({
-		sources: {
-			catalog: sourceWith(
-				() => ({ status: 'success', version: 'v1' }),
-				() => ({ status: 'success', package: { version: 'v1', nodes: { entry: node } }, extra: true }) as never,
-			),
-		},
-	})
-	expect(await invalidPackageEnvelopeResolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Package' },
-	})
-
-	const invalidPackageResolver = new NodeResolver({
-		sources: {
-			catalog: sourceWith(
-				() => ({ status: 'success', version: 'v1' }),
-				() =>
-					({
-						status: 'success',
-						package: { version: 'v1', nodes: { entry: node }, extra: true },
-					}) as never,
-			),
-		},
-	})
-	expect(await invalidPackageResolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Package' },
-	})
-
-	const invalidReference = await invalidPackageResolver.resolve({
-		source: 'catalog',
-		package: 'pkg',
-		node: 'entry',
-		extra: true,
-	} as never)
-	if (invalidReference.status !== 'failure' || invalidReference.error.code !== 'validation') {
-		throw new Error('Expected malformed reference validation')
+	for (const [outcome, error] of outcomes) {
+		const resolver = new NodeResolver({
+			sources: {
+				catalog: sourceWith(
+					() => {
+						if (outcome instanceof Error) return Promise.reject(outcome)
+						return Promise.resolve(outcome as never)
+					},
+					() => Promise.resolve({ status: 'not-found', target: 'node' }),
+				),
+			},
+		})
+		expect(await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })).toEqual({
+			status: 'failure',
+			error,
+		})
 	}
-	expect(Object.keys(invalidReference.error.messages[0] ?? {}).sort()).toEqual(['message', 'path'])
-	const invalidPinnedReference = await invalidPackageResolver.load({
-		source: 'catalog',
-		package: 'pkg',
-		node: 'entry',
-		version: 'v1',
-		extra: true,
-	} as never)
-	if (invalidPinnedReference.status !== 'failure' || invalidPinnedReference.error.code !== 'validation') {
-		throw new Error('Expected malformed pinned reference validation')
-	}
-	expect(Object.keys(invalidPinnedReference.error.messages[0] ?? {}).sort()).toEqual(['message', 'path'])
-
-	const inheritedOnlyNode = Node.from({ output: v.undefined(), run: () => ({ status: 'success', value: undefined }) })
-	const inheritedResolver = new NodeResolver({
-		sources: {
-			catalog: sourceWith(
-				() => ({ status: 'success', version: 'v1' }),
-				() => ({
-					status: 'success',
-					package: { version: 'v1', nodes: { entry: inheritedOnlyNode } },
-				}),
-			),
-		},
-	})
-	expect(await inheritedResolver.resolve({ source: 'catalog', package: 'pkg', node: 'toString' })).toEqual({
-		status: 'failure',
-		error: { code: 'not-found', target: 'node' },
-	})
-	expect(
-		await inheritedResolver.load({ source: 'catalog', package: 'pkg', node: 'constructor', version: 'v1' }),
-	).toEqual({
-		status: 'failure',
-		error: { code: 'not-found', target: 'node' },
-	})
 })

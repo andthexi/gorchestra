@@ -1,5 +1,5 @@
 import { Node, NodeResolver, Source } from '@gorchestra/nodes'
-import type { EstablishedNode, SourceLoadResult, SourceResolveResult } from '@gorchestra/nodes'
+import type { LoadResult } from '@gorchestra/nodes'
 import { v } from 'valleyed'
 import { expect, it, vi } from 'vitest'
 
@@ -8,16 +8,46 @@ import { Engine } from '@gorchestra/engine'
 import { InMemoryStore } from '../store/in-memory/index.js'
 
 class PackageSource extends Source {
-	constructor(private readonly nodes: Record<string, EstablishedNode>) {
+	constructor(private readonly nodes: Record<string, Extract<LoadResult, { status: 'success' }>['node']>) {
 		super()
 	}
 
-	resolve(): SourceResolveResult {
-		return { status: 'success', version: 'v1' }
+	listPackages() {
+		return Promise.resolve({
+			status: 'success' as const,
+			value: [{ id: 'pkg', description: '', defaultVersion: 'v1' }],
+		})
 	}
 
-	load(): SourceLoadResult {
-		return { status: 'success', package: { version: 'v1', nodes: this.nodes } }
+	getPackage() {
+		return Promise.resolve({
+			status: 'success' as const,
+			value: { id: 'pkg', description: '', defaultVersion: 'v1' },
+		})
+	}
+
+	listVersions() {
+		return Promise.resolve({ status: 'success' as const, value: [{ version: 'v1', description: '' }] })
+	}
+
+	getVersion() {
+		return Promise.resolve({ status: 'success' as const, value: { version: 'v1', description: '' } })
+	}
+
+	listNodes() {
+		return Promise.resolve({
+			status: 'success' as const,
+			value: Object.keys(this.nodes).map((name) => ({ name, description: '' })),
+		})
+	}
+
+	getNode(_packageId: string, _version: string, name: string) {
+		const node = this.nodes[name]
+		return Promise.resolve(
+			node
+				? { status: 'success' as const, value: node }
+				: { status: 'not-found' as const, target: 'node' as const },
+		)
 	}
 }
 
@@ -26,7 +56,10 @@ class LocalEngine extends Engine {
 	protected subscribe = () => Promise.resolve(() => {})
 }
 
-function fixture(nodes: Record<string, EstablishedNode>, store = new InMemoryStore()) {
+function fixture(
+	nodes: Record<string, Extract<LoadResult, { status: 'success' }>['node']>,
+	store = new InMemoryStore(),
+) {
 	const engine = new LocalEngine({
 		store,
 		resolver: new NodeResolver({ sources: { catalog: new PackageSource(nodes) } }),

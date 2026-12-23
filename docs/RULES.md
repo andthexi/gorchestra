@@ -6,6 +6,10 @@ A module is the set of files that implement and test one functionality. For exam
 
 A module may stay in one source file only when it has no companion implementation files and its tests are embedded in that file. If a module has multiple files, or its tests are separate, organize it in a functionality-named directory containing its implementation and all related tests. Keep the package facade separate from internal modules.
 
+When a package itself is the single functionality module, keep its implementation and companion tests as descriptively named siblings under `src/`, with `src/index.ts` as the separate public facade. Do not add a redundant functionality directory inside that package. Packages containing multiple functionality modules retain functionality-named directories.
+
+Package-owned implementation and tests import their own package's modules through relative source paths, not through the package name. Imports from other packages and external consumer examples use those packages' public import surfaces. This keeps internal dependencies explicit without routing a package through its own facade. Existing explicitly scoped package-resolution verification contracts require a separate approved amendment before migration.
+
 ## Module implementation
 
 Prefer real class definitions for behavior-owning modules, encapsulating functionality and state behind the class (for example, `Node` and `NodeResolver`). Do not model a behavioral instance as a TypeScript type plus a separately returned object that is asserted to that type. Data-only types and interfaces remain appropriate; this is not a mandate to convert DTOs or unrelated modules into classes.

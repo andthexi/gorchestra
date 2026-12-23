@@ -1,7 +1,7 @@
 import { v } from 'valleyed'
 
-import { Node } from '@gorchestra/nodes'
-import type { ExecutionContext } from '@gorchestra/nodes'
+import { Node } from './index.js'
+import type { ExecutionContext } from './index.js'
 
 if (import.meta.vitest) {
 	const { it, expect } = import.meta.vitest

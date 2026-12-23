@@ -18,5 +18,10 @@
 		"noUnusedParameters": false
 	},
 	"files": [],
-	"references": [{ "path": "./libs/core" }, { "path": "./libs/nodes" }, { "path": "./libs/engine" }]
+	"references": [
+		{ "path": "./libs/core" },
+		{ "path": "./libs/nodes" },
+		{ "path": "./libs/engine" },
+		{ "path": "./libs/sources/inmemory" }
+	]
 }

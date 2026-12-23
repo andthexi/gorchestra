@@ -5,7 +5,7 @@ import type {
 	ChildOutcome,
 	ChildOutcomeError,
 	ChildRequest,
-	EstablishedNode,
+	LoadResult,
 	NodeReference,
 	NodeResolver,
 	JSONValue,
@@ -179,7 +179,7 @@ export abstract class Engine {
 
 	private settleClaim = async (
 		claim: ClaimContext,
-		node: EstablishedNode,
+		node: Extract<LoadResult, { status: 'success' }>['node'],
 		raw: RawStoreOutcome,
 	): Promise<Result<{ status: 'terminal' | 'paused' }, EngineError>> => {
 		const staged = await claim.scope.transaction(
