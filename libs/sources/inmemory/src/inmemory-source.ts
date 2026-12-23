@@ -63,29 +63,29 @@ type VersionEntry = PipeOutput<typeof versionEntryPipe>
 type NodeEntry = PipeOutput<typeof nodeEntryPipe>
 
 export class InMemorySource extends Source {
-	private readonly catalog: Catalog
+	readonly #catalog: Catalog
 
 	constructor(catalog: InMemorySourceCatalog) {
 		super()
 		const validated = validateCatalog(catalog)
 		if (validated instanceof PipeError) throw validated as unknown as Error
-		this.catalog = validated
+		this.#catalog = validated
 	}
 
 	listPackages(): Promise<SourceResult<PackageMetadata[], never>> {
 		return Promise.resolve({
 			status: 'success',
-			value: Object.keys(this.catalog).map((id) => ({
+			value: Object.keys(this.#catalog).map((id) => ({
 				id,
-				description: this.catalog[id]?.description ?? '',
-				defaultVersion: Object.keys(this.catalog[id]?.versions ?? {}).at(-1) ?? '',
+				description: this.#catalog[id]?.description ?? '',
+				defaultVersion: Object.keys(this.#catalog[id]?.versions ?? {}).at(-1) ?? '',
 			})),
 		})
 	}
 
 	getPackage(packageId: string): Promise<SourceResult<PackageMetadata, 'package'>> {
-		if (!Object.hasOwn(this.catalog, packageId)) return Promise.resolve({ status: 'not-found', target: 'package' })
-		const entry = this.catalog[packageId] as PackageEntry
+		if (!Object.hasOwn(this.#catalog, packageId)) return Promise.resolve({ status: 'not-found', target: 'package' })
+		const entry = this.#catalog[packageId] as PackageEntry
 		return Promise.resolve({
 			status: 'success',
 			value: {
@@ -97,8 +97,8 @@ export class InMemorySource extends Source {
 	}
 
 	listVersions(packageId: string): Promise<SourceResult<PackageVersionMetadata[], 'package'>> {
-		if (!Object.hasOwn(this.catalog, packageId)) return Promise.resolve({ status: 'not-found', target: 'package' })
-		const versions = (this.catalog[packageId] as PackageEntry).versions
+		if (!Object.hasOwn(this.#catalog, packageId)) return Promise.resolve({ status: 'not-found', target: 'package' })
+		const versions = (this.#catalog[packageId] as PackageEntry).versions
 		return Promise.resolve({
 			status: 'success',
 			value: Object.keys(versions).map((version) => ({
@@ -112,8 +112,8 @@ export class InMemorySource extends Source {
 		packageId: string,
 		selector?: string,
 	): Promise<SourceResult<PackageVersionMetadata, 'package' | 'version'>> {
-		if (!Object.hasOwn(this.catalog, packageId)) return Promise.resolve({ status: 'not-found', target: 'package' })
-		const versions = (this.catalog[packageId] as PackageEntry).versions
+		if (!Object.hasOwn(this.#catalog, packageId)) return Promise.resolve({ status: 'not-found', target: 'package' })
+		const versions = (this.#catalog[packageId] as PackageEntry).versions
 		const version = selector === undefined ? Object.keys(versions).at(-1) : selector
 		if (version === undefined || !Object.hasOwn(versions, version))
 			return Promise.resolve({ status: 'not-found', target: 'version' })
@@ -124,8 +124,8 @@ export class InMemorySource extends Source {
 	}
 
 	listNodes(packageId: string, version: string): Promise<SourceResult<NodeMetadata[], 'package' | 'version'>> {
-		if (!Object.hasOwn(this.catalog, packageId)) return Promise.resolve({ status: 'not-found', target: 'package' })
-		const versions = (this.catalog[packageId] as PackageEntry).versions
+		if (!Object.hasOwn(this.#catalog, packageId)) return Promise.resolve({ status: 'not-found', target: 'package' })
+		const versions = (this.#catalog[packageId] as PackageEntry).versions
 		if (!Object.hasOwn(versions, version)) return Promise.resolve({ status: 'not-found', target: 'version' })
 		const nodes = (versions[version] as VersionEntry).nodes
 		return Promise.resolve({
@@ -149,8 +149,8 @@ export class InMemorySource extends Source {
 			'package' | 'version' | 'node'
 		>
 	> {
-		if (!Object.hasOwn(this.catalog, packageId)) return Promise.resolve({ status: 'not-found', target: 'package' })
-		const versions = (this.catalog[packageId] as PackageEntry).versions
+		if (!Object.hasOwn(this.#catalog, packageId)) return Promise.resolve({ status: 'not-found', target: 'package' })
+		const versions = (this.#catalog[packageId] as PackageEntry).versions
 		if (!Object.hasOwn(versions, version)) return Promise.resolve({ status: 'not-found', target: 'version' })
 		const nodes = (versions[version] as VersionEntry).nodes
 		if (!Object.hasOwn(nodes, nodeName)) return Promise.resolve({ status: 'not-found', target: 'node' })

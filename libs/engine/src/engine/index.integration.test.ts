@@ -3,12 +3,12 @@ import type { LoadResult } from '@gorchestra/nodes'
 import { v } from 'valleyed'
 import { expect, it, vi } from 'vitest'
 
-import { Engine } from '@gorchestra/engine'
-
-import { InMemoryStore } from '../store/in-memory/index.js'
+import { createEngineTestHarness } from '../testing/engine-harness.js'
+import { InMemoryStore } from '../testing/in-memory-store/index.js'
+import { Engine } from './index.js'
 
 class PackageSource extends Source {
-	constructor(private readonly nodes: Record<string, Extract<LoadResult, { status: 'success' }>['node']>) {
+	constructor(readonly nodes: Record<string, Extract<LoadResult, { status: 'success' }>['node']>) {
 		super()
 	}
 
@@ -52,8 +52,27 @@ class PackageSource extends Source {
 }
 
 class LocalEngine extends Engine {
-	protected publish = () => Promise.resolve()
-	protected subscribe = () => Promise.resolve(() => {})
+	#testResolver: NodeResolver
+	get testResolver() {
+		return this.#testResolver
+	}
+	#harness: ReturnType<typeof createEngineTestHarness>
+	constructor(configuration: ConstructorParameters<typeof Engine>[0]) {
+		super(configuration)
+		this.#testResolver = configuration.resolver
+		this.#harness = createEngineTestHarness(
+			configuration.store,
+			configuration.resolver,
+			configuration.heartbeat,
+			() => Promise.resolve(),
+			() => Promise.resolve(() => {}),
+		)
+	}
+	protected publish = async () => {}
+	protected subscribe = (onWork: () => void) => this.#harness.subscribe(onWork)
+	override consume = async (): Promise<void> => this.#harness.consume().run()
+	stopTestConsumers = () => this.#harness.stopConsumers()
+	testHarness = () => this.#harness
 }
 
 function fixture(
@@ -65,23 +84,21 @@ function fixture(
 		resolver: new NodeResolver({ sources: { catalog: new PackageSource(nodes) } }),
 		heartbeat: { intervalMs: 30_000, timeoutMs: 60_000 },
 	})
-	return { engine, store }
+	return { engine, store, resolver: engine.testResolver, harness: engine.testHarness() }
 }
 
 const reference = { source: 'catalog', package: 'pkg', node: 'entry' }
 
-function runtime(engine: Engine) {
-	return engine as unknown as {
-		enterClaimedWork(operation: (claim: unknown) => Promise<unknown>): Promise<unknown>
-		runInitialRoot(claim: unknown): Promise<unknown>
-		reconcile(): Promise<void>
-		stopConsumers(): void
-		resolver: NodeResolver
-	}
+function runtimeHarness(engine: Engine, _store: InMemoryStore) {
+	return (engine as LocalEngine).testHarness()
 }
 
-async function attempt(engine: Engine) {
-	const internal = runtime(engine)
+function runtime(engine: Engine, _store: InMemoryStore, _resolver: NodeResolver) {
+	return runtimeHarness(engine, _store)
+}
+
+async function attempt(engine: Engine, store: InMemoryStore, _resolver: NodeResolver) {
+	const internal = runtimeHarness(engine, store)
 	return internal.enterClaimedWork((claim) => internal.runInitialRoot(claim))
 }
 
@@ -94,7 +111,7 @@ function deferred<Value = void>() {
 }
 
 async function consumeRound(engine: Engine, store: InMemoryStore, id: string, order: number) {
-	const consumer = engine.consume()
+	const consumer = runtimeHarness(engine, store).consume().run()
 	const completed = consumer.then(() => {
 		throw new Error('Consumer completed before Round settlement')
 	})
@@ -105,7 +122,7 @@ async function consumeRound(engine: Engine, store: InMemoryStore, id: string, or
 		])
 		return await store.getCallWithRounds(id)
 	} finally {
-		;(engine as unknown as { stopConsumers(): void }).stopConsumers()
+		;(engine as LocalEngine).stopTestConsumers()
 		await consumer
 	}
 }
@@ -222,10 +239,7 @@ it('rolls back scheduled settlement when wakeup registration fails', async () =>
 		await originalWakeup(...args)
 		throw new Error('wakeup precommit failure')
 	}
-	const runtime = engine as unknown as {
-		enterClaimedWork(operation: (claim: unknown) => Promise<unknown>): Promise<unknown>
-		runInitialRoot(claim: unknown): Promise<unknown>
-	}
+	const runtime = runtimeHarness(engine, store)
 	try {
 		expect(await runtime.enterClaimedWork((claim) => runtime.runInitialRoot(claim))).toMatchObject({
 			ok: true,
@@ -310,7 +324,7 @@ it('admits keyed children atomically and joins concurrent terminal siblings befo
 		expect(started).toBe(2)
 	} finally {
 		releaseChildren.resolve()
-		;(engine as unknown as { stopConsumers(): void }).stopConsumers()
+		engine.stopTestConsumers()
 		await Promise.all(consumers)
 	}
 })
@@ -358,10 +372,7 @@ it('recovers saved execution without authored replay after settlement failure', 
 		await originalSettlement(...args)
 		throw new Error('settlement rollback')
 	}
-	const runtime = engine as unknown as {
-		enterClaimedWork(operation: (claim: unknown) => Promise<unknown>): Promise<unknown>
-		runInitialRoot(claim: unknown): Promise<unknown>
-	}
+	const runtime = runtimeHarness(engine, store)
 	try {
 		const admitted = await engine.admit({ node: reference })
 		if (!admitted.ok) throw new Error('Expected admission')
@@ -397,10 +408,7 @@ it('interrupts prepared work without a saved return and never replays the author
 		await original(...args)
 		throw new Error('execution checkpoint rollback')
 	}
-	const runtime = engine as unknown as {
-		enterClaimedWork(operation: (claim: unknown) => Promise<unknown>): Promise<unknown>
-		runInitialRoot(claim: unknown): Promise<unknown>
-	}
+	const runtime = runtimeHarness(engine, store)
 	try {
 		const admitted = await engine.admit({ node: reference })
 		if (!admitted.ok) throw new Error('Expected admission')
@@ -438,7 +446,7 @@ it('rejects parent-wide duplicate keys before child Source I/O on a later Round'
 	}
 	const admitted = await engine.admit({ node: reference })
 	if (!admitted.ok) throw new Error('Expected admission')
-	const consumer = engine.consume()
+	const consumer = runtimeHarness(engine, store).consume().run()
 	try {
 		await vi.waitFor(async () => expect((await store.getCall(admitted.value.id))?.settled).toBeDefined())
 		expect((await store.getCall(admitted.value.id))?.settled?.outcome).toEqual({
@@ -448,7 +456,7 @@ it('rejects parent-wide duplicate keys before child Source I/O on a later Round'
 		expect(childSelections).toBe(1)
 		expect(await store.getChildCalls(admitted.value.id)).toHaveLength(1)
 	} finally {
-		;(engine as unknown as { stopConsumers(): void }).stopConsumers()
+		engine.stopTestConsumers()
 		await consumer
 		resolver.resolve = original
 	}
@@ -480,14 +488,17 @@ it('retains the original schedule across repeated recovery losses and never cons
 		const admitted = await engine.admit({ node: reference })
 		if (!admitted.ok) throw new Error('Expected admission')
 		const id = admitted.value.id
-		await attempt(engine)
+		await attempt(engine, store, engine.testResolver)
 		clock.mockReturnValue(61_000)
-		await runtime(engine).reconcile()
-		await attempt(engine)
+		await runtime(engine, store, engine.testResolver).reconcile()
+		await attempt(engine, store, engine.testResolver)
 		clock.mockReturnValue(121_000)
-		await Promise.all([runtime(engine).reconcile(), runtime(engine).reconcile()])
+		await Promise.all([
+			runtime(engine, store, engine.testResolver).reconcile(),
+			runtime(engine, store, engine.testResolver).reconcile(),
+		])
 		store.saveRoundSettled = save
-		await attempt(engine)
+		await attempt(engine, store, engine.testResolver)
 		const recovered = await store.getCallWithRounds(id)
 		expect(recovered?.rounds).toHaveLength(3)
 		expect(recovered?.rounds[0]?.executed?.at).toEqual(new Date(1_000))
@@ -497,11 +508,11 @@ it('retains the original schedule across repeated recovery losses and never cons
 		expect(await engine.resume(id, 2)).toEqual({ ok: true, value: false })
 		clock.mockReturnValue(201_000)
 		expect(await engine.resume(id, 2)).toEqual({ ok: true, value: true })
-		await attempt(engine)
+		await attempt(engine, store, engine.testResolver)
 		expect(await engine.resume(id, 2)).toEqual({ ok: true, value: false })
 		expect((await store.getCallWithRounds(id))?.rounds).toHaveLength(4)
 		expect(await engine.resume(id, 3)).toEqual({ ok: true, value: true })
-		await attempt(engine)
+		await attempt(engine, store, engine.testResolver)
 		expect((await store.getCall(id))?.settled?.outcome).toEqual({ status: 'success', value: 'done' })
 		expect(turns).toEqual(['start', 'resume', 'resume'])
 	} finally {
@@ -526,21 +537,21 @@ it('prepares unprepared replacement work once after an operational pinned-load f
 		},
 	})
 	const { engine, store } = fixture({ entry: node })
-	const resolver = runtime(engine).resolver
+	const resolver = runtime(engine, store, engine.testResolver).resolver
 	const load = resolver.load.bind(resolver)
 	try {
 		const admitted = await engine.admit({ node: reference, input: 'value' })
 		if (!admitted.ok) throw new Error('Expected admission')
 		resolver.load = () => Promise.reject(new Error('operational load failure'))
-		expect(await attempt(engine)).toMatchObject({
+		expect(await attempt(engine, store, engine.testResolver)).toMatchObject({
 			ok: true,
 			value: { value: { ok: false, error: { type: 'storage' } } },
 		})
 		expect((await store.getCall(admitted.value.id))?.prepared).toBeUndefined()
 		resolver.load = load
 		clock.mockReturnValue(61_000)
-		await runtime(engine).reconcile()
-		await attempt(engine)
+		await runtime(engine, store, engine.testResolver).reconcile()
+		await attempt(engine, store, engine.testResolver)
 		expect((await store.getCall(admitted.value.id))?.settled?.outcome).toEqual({
 			status: 'success',
 			value: 'VALUE',
@@ -595,13 +606,13 @@ it('rolls back the entire child family and recovers admission with replacement-R
 			if (creates === 2) throw new Error('second child rollback')
 			return id
 		}
-		await attempt(engine)
+		await attempt(engine, store, engine.testResolver)
 		expect(await store.getChildCalls(admitted.value.id)).toEqual([])
 		expect((await store.getCallWithRounds(admitted.value.id))?.rounds[0]?.settled).toBeUndefined()
 		store.createCall = create
 		clock.mockReturnValue(61_000)
-		await runtime(engine).reconcile()
-		await attempt(engine)
+		await runtime(engine, store, engine.testResolver).reconcile()
+		await attempt(engine, store, engine.testResolver)
 		const children = await store.getChildCalls(admitted.value.id)
 		expect(children.map((entry) => entry.tree)).toEqual(
 			['first', 'second'].map((key) => [{ id: admitted.value.id, from: 1, key }]),
@@ -611,7 +622,7 @@ it('rolls back the entire child family and recovers admission with replacement-R
 		)
 		expect(preparations).toBe(0)
 		expect(parentEffects).toBe(1)
-		await attempt(engine)
+		await attempt(engine, store, engine.testResolver)
 		expect(preparations).toBe(1)
 	} finally {
 		store.createCall = create
@@ -639,7 +650,7 @@ it('retains request order despite reversed resolution completion and gives final
 		}),
 	})
 	const { engine, store } = fixture({ entry: parent })
-	const resolver = runtime(engine).resolver
+	const resolver = runtime(engine, store, engine.testResolver).resolver
 	const resolve = resolver.resolve.bind(resolver)
 	const completions: string[] = []
 	resolver.resolve = async (request) => {
@@ -655,7 +666,7 @@ it('retains request order despite reversed resolution completion and gives final
 	try {
 		const admitted = await engine.admit({ node: reference })
 		if (!admitted.ok) throw new Error('Expected admission')
-		const pending = attempt(engine)
+		const pending = attempt(engine, store, engine.testResolver)
 		await Promise.race([
 			Promise.all([firstEntered.promise, secondCompleted.promise]),
 			pending.then(() => {
@@ -727,18 +738,18 @@ it.each(['executed', 'settled', 'resume'] as const)(
 				}
 				return value
 			}
-			const result = await attempt(engine)
+			const result = await attempt(engine, store, engine.testResolver)
 			if (boundary === 'resume') {
 				expect(await engine.resume(admitted.value.id, 0)).toEqual({ ok: false, error: { type: 'storage' } })
 				expect((await store.getCallWithRounds(admitted.value.id))?.rounds).toHaveLength(2)
 				expect(await engine.resume(admitted.value.id, 0)).toEqual({ ok: true, value: false })
-				await attempt(engine)
+				await attempt(engine, store, engine.testResolver)
 				expect(effects).toBe(2)
 			} else {
 				expect(result).toMatchObject({ ok: true, value: { value: { ok: false, error: { type: 'storage' } } } })
 				clock.mockReturnValue(61_000)
-				await runtime(engine).reconcile()
-				await attempt(engine)
+				await runtime(engine, store, engine.testResolver).reconcile()
+				await attempt(engine, store, engine.testResolver)
 				expect(effects).toBe(1)
 			}
 			expect((await store.getCall(admitted.value.id))?.settled?.outcome).toEqual({
@@ -800,12 +811,12 @@ it.each(['left', 'right'] as const)(
 		const { engine, store } = fixture({ entry: parent, child })
 		const admitted = await engine.admit({ node: reference })
 		if (!admitted.ok) throw new Error('Expected admission')
-		await attempt(engine)
+		await attempt(engine, store, engine.testResolver)
 		const children = await store.getChildCalls(admitted.value.id)
 		const firstId = children.find((entry) => entry.tree.at(-1)?.key === first)?.id
 		const otherId = children.find((entry) => entry.tree.at(-1)?.key === other)?.id
 		if (!firstId || !otherId) throw new Error('Missing admitted children')
-		const attempts = [attempt(engine), attempt(engine)]
+		const attempts = [attempt(engine, store, engine.testResolver), attempt(engine, store, engine.testResolver)]
 		const completedEarly = Promise.race(attempts).then(() => {
 			throw new Error('Child attempt ended before release')
 		})
@@ -835,7 +846,7 @@ it.each(['left', 'right'] as const)(
 				{ ok: true, value: false },
 			])
 			expect((await store.getCallWithRounds(admitted.value.id))?.rounds).toHaveLength(2)
-			await attempt(engine)
+			await attempt(engine, store, engine.testResolver)
 			expect((await store.getCall(admitted.value.id))?.settled?.outcome).toEqual({
 				status: 'success',
 				value: 'parent interprets failures',
@@ -881,16 +892,16 @@ it('keeps a paused child pending and joins its later terminal Round without filt
 	const { engine, store } = fixture({ entry: parent, child })
 	const admitted = await engine.admit({ node: reference })
 	if (!admitted.ok) throw new Error('Expected admission')
-	await attempt(engine)
-	await attempt(engine)
+	await attempt(engine, store, engine.testResolver)
+	await attempt(engine, store, engine.testResolver)
 	const childCall = (await store.getChildCalls(admitted.value.id))[0]
 	if (!childCall) throw new Error('Expected admitted child')
 	expect(childCall.settled).toBeUndefined()
 	expect(await engine.resume(admitted.value.id, 0)).toEqual({ ok: true, value: false })
 	expect(await engine.resume(childCall.id, 0)).toEqual({ ok: true, value: true })
-	await attempt(engine)
+	await attempt(engine, store, engine.testResolver)
 	expect((await store.getCallWithRounds(admitted.value.id))?.rounds).toHaveLength(2)
-	await attempt(engine)
+	await attempt(engine, store, engine.testResolver)
 	expect((await store.getCall(admitted.value.id))?.settled?.outcome).toEqual({ status: 'success', value: 'joined' })
 	expect(parentEffects).toBe(2)
 })
@@ -918,21 +929,21 @@ it('does not reuse consumed original execution when an ordinary resumed Round lo
 			await settle(...args)
 			throw new Error('initial settlement rollback')
 		}
-		await attempt(engine)
+		await attempt(engine, store, engine.testResolver)
 		store.saveRoundSettled = settle
 		clock.mockReturnValue(61_000)
-		await runtime(engine).reconcile()
-		await attempt(engine)
+		await runtime(engine, store, engine.testResolver).reconcile()
+		await attempt(engine, store, engine.testResolver)
 		expect(await engine.resume(admitted.value.id, 1)).toEqual({ ok: true, value: true })
 		store.saveRoundExecuted = async (...args) => {
 			await execute(...args)
 			throw new Error('resumed return rollback')
 		}
-		await attempt(engine)
+		await attempt(engine, store, engine.testResolver)
 		store.saveRoundExecuted = execute
 		clock.mockReturnValue(121_000)
-		await runtime(engine).reconcile()
-		await attempt(engine)
+		await runtime(engine, store, engine.testResolver).reconcile()
+		await attempt(engine, store, engine.testResolver)
 		expect((await store.getCall(admitted.value.id))?.settled?.outcome).toEqual({
 			status: 'failure',
 			error: { code: 'interrupted' },
@@ -952,14 +963,14 @@ it.each(['renewal', 'settlement', 'successor'] as const)(
 		const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
 		const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'done' }) })
 		const { engine, store } = fixture({ entry: node })
-		const resolver = runtime(engine).resolver
+		const resolver = runtime(engine, store, engine.testResolver).resolver
 		const load = resolver.load.bind(resolver)
 		const discover = store.getClaimedRounds
 		try {
 			const admitted = await engine.admit({ node: reference })
 			if (!admitted.ok) throw new Error('Expected admission')
 			resolver.load = () => Promise.reject(new Error('stop before preparation'))
-			await attempt(engine)
+			await attempt(engine, store, engine.testResolver)
 			resolver.load = load
 			clock.mockReturnValue(61_000)
 			const expired = await discover()
@@ -987,7 +998,10 @@ it.each(['renewal', 'settlement', 'successor'] as const)(
 			})
 			clock.mockReturnValue(61_000)
 			store.getClaimedRounds = () => Promise.resolve(expired)
-			await Promise.all([runtime(engine).reconcile(), runtime(engine).reconcile()])
+			await Promise.all([
+				runtime(engine, store, engine.testResolver).reconcile(),
+				runtime(engine, store, engine.testResolver).reconcile(),
+			])
 			expect((await store.getCallWithRounds(admitted.value.id))?.rounds).toHaveLength(
 				change === 'successor' ? 2 : 1,
 			)
@@ -1027,7 +1041,7 @@ it('reconciles on real cadence while physically busy without taking a second ass
 		if (args[3].status === 'success') nextSettled.resolve()
 		if (args[0] === first.value.id) firstSettled.resolve()
 	}
-	const consumer = engine.consume()
+	const consumer = runtimeHarness(engine, store).consume().run()
 	const finishedEarly = consumer.then(() => {
 		throw new Error('Busy consumer ended early')
 	})
@@ -1054,7 +1068,7 @@ it('reconciles on real cadence while physically busy without taking a second ass
 		expect(effects).toEqual(['busy', 'next'])
 	} finally {
 		release.resolve()
-		runtime(engine).stopConsumers()
+		engine.stopTestConsumers()
 		await consumer
 		store.saveCallSettled = save
 		clock.mockRestore()
@@ -1091,10 +1105,10 @@ it('retains child outcomes and key scope across two parent batches then settles 
 	const { engine, store } = fixture({ entry: parent, child })
 	const admitted = await engine.admit({ node: reference })
 	if (!admitted.ok) throw new Error('Expected admission')
-	await attempt(engine)
-	await attempt(engine)
-	await attempt(engine)
-	await attempt(engine)
+	await attempt(engine, store, engine.testResolver)
+	await attempt(engine, store, engine.testResolver)
+	await attempt(engine, store, engine.testResolver)
+	await attempt(engine, store, engine.testResolver)
 	const children = await store.getChildCalls(admitted.value.id)
 	expect(children.map((entry) => entry.tree)).toEqual([
 		[{ id: admitted.value.id, from: 0, key: 'first' }],
@@ -1103,7 +1117,7 @@ it('retains child outcomes and key scope across two parent batches then settles 
 	const getChildren = store.getChildCalls
 	store.getChildCalls = () => Promise.reject(new Error('wait must not inspect its own children'))
 	try {
-		await attempt(engine)
+		await attempt(engine, store, engine.testResolver)
 		expect((await store.getCallWithRounds(admitted.value.id))?.rounds[2]?.settled?.outcome).toEqual({
 			status: 'pause',
 			continuation: 'finished',
@@ -1142,7 +1156,7 @@ it('collects failed child resolutions in request order when Sources complete in 
 		}),
 	})
 	const { engine, store } = fixture({ entry: parent })
-	const resolver = runtime(engine).resolver
+	const resolver = runtime(engine, store, engine.testResolver).resolver
 	const resolve = resolver.resolve.bind(resolver)
 	resolver.resolve = async (request) => {
 		if (request.node === 'missing-first') {
@@ -1157,7 +1171,7 @@ it('collects failed child resolutions in request order when Sources complete in 
 	try {
 		const admitted = await engine.admit({ node: reference })
 		if (!admitted.ok) throw new Error('Expected admission')
-		pending = attempt(engine)
+		pending = attempt(engine, store, engine.testResolver)
 		await Promise.race([
 			Promise.all([firstEntered.promise, secondComplete.promise]),
 			pending.then(() => {
@@ -1209,20 +1223,20 @@ it.each(['prepare', 'load'] as const)(
 			},
 		})
 		const { engine, store } = fixture({ entry: parent, child })
-		const resolver = runtime(engine).resolver
+		const resolver = runtime(engine, store, engine.testResolver).resolver
 		const load = resolver.load.bind(resolver)
 		try {
 			const admitted = await engine.admit({ node: reference })
 			if (!admitted.ok) throw new Error('Expected admission')
-			await attempt(engine)
+			await attempt(engine, store, engine.testResolver)
 			if (phase === 'load')
 				resolver.load = async (request) =>
 					request.node === 'child'
 						? { status: 'failure', error: { code: 'not-found', target: 'node' } }
 						: load(request)
-			await attempt(engine)
+			await attempt(engine, store, engine.testResolver)
 			expect((await store.getCallWithRounds(admitted.value.id))?.rounds).toHaveLength(2)
-			await attempt(engine)
+			await attempt(engine, store, engine.testResolver)
 			expect((await store.getCall(admitted.value.id))?.settled?.outcome).toEqual({
 				status: 'success',
 				value: 'handled',

@@ -9,10 +9,7 @@
 		"test": "vitest run --config vitest.config.ts"
 	},
 	"dependencies": {
-		"@gorchestra/nodes": "workspace:*"
-	},
-	"devDependencies": {
-		"@gorchestra/core": "workspace:*",
+		"@gorchestra/nodes": "workspace:*",
 		"valleyed": "latest"
 	}
 }

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 
 import { describe, expect, it } from 'vitest'
 
-import type { Store } from '../index.js'
+import type { Store } from '../../types/index.js'
 import { InMemoryStore } from './index.js'
 
 type RawOutcome = Parameters<Store['saveRoundExecuted']>[3]

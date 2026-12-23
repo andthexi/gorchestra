@@ -1,7 +1,13 @@
 import { v } from 'valleyed'
 
 import { Node } from './index.js'
-import type { ExecutionContext } from './index.js'
+import type {
+	ExecutionContext,
+	RawNodeOutcome,
+	SettledNodeOutcome,
+	SettlementContext,
+	TerminalNodeOutcome,
+} from './types.js'
 
 if (import.meta.vitest) {
 	const { it, expect } = import.meta.vitest
@@ -88,11 +94,12 @@ if (import.meta.vitest) {
 		})
 		expect(businessEffects).toBe(0)
 	})
-	it('exposes prepare, execute and settle through the public package entry', async () => {
+	it('prepares, executes and settles Node phases without repeating authored behavior', async () => {
 		let businessEffects = 0
+		const output = v.string().pipe(Number)
 		const node = Node.from({
 			input: v.string().pipe((text) => text.length),
-			output: v.string().pipe(Number),
+			output,
 			run: (context) => {
 				businessEffects += 1
 				return { status: 'success', value: context.getInput().toFixed() }
@@ -119,12 +126,15 @@ if (import.meta.vitest) {
 			getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 		})
 		expect(pending).toBeInstanceOf(Promise)
-		const raw = await pending
+		const raw: RawNodeOutcome<typeof output, undefined, undefined> = await pending
 		expect(raw).toEqual({ status: 'success', value: '4' })
 		expect(businessEffects).toBe(1)
 
-		const processed = node.settle({ getOutput: () => raw })
+		const settlementContext: SettlementContext = { getOutput: () => raw }
+		const processed: SettledNodeOutcome<typeof output, undefined, undefined> = node.settle(settlementContext)
+		const terminal: TerminalNodeOutcome<typeof output, undefined> = processed
 		expect(processed).toEqual({ status: 'success', value: 4 })
+		expect(terminal).toEqual({ status: 'success', value: 4 })
 		expect(node.settle({ getOutput: () => raw })).toEqual({ status: 'success', value: 4 })
 		expect(businessEffects).toBe(1)
 	})

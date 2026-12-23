@@ -13,7 +13,7 @@ The `libs/` tree contains workspace packages that implement Gorchestra source su
 
 ## Local Contracts
 
-- Workspace packages may live at `libs/*` or `libs/*/*`; pnpm and root analysis discover both depths, while each TypeScript package is explicitly registered in root project references. Root owns shared declaration-only policy; each package owns its full input scope and isolated cache output/buildinfo.
+- Workspace packages may live at `libs/*` or `libs/*/*`; pnpm and root analysis discover both depths, while each TypeScript package is explicitly registered in root project references. Package references are not inherited; declare them only when that package's compiler graph needs them. Root owns shared declaration-only policy; each package owns its full input scope and isolated cache output/buildinfo.
 - Package tests should be configured in the package, not in root Vitest config.
 - Package source changes that alter durable domain language or decisions must be synchronized with relevant docs.
 

@@ -6,11 +6,17 @@ import { Node, NodeResolver, Source } from '@gorchestra/nodes'
 import { v } from 'valleyed'
 import { expect, it, vi } from 'vitest'
 
-import { InMemoryStore } from '../store/in-memory/index.js'
-import type { Call, EngineError, Store } from '../store/index.js'
-import { StoreRefusalError } from '../store/index.js'
-import type { ClaimScope } from './claim.js'
+import { ClaimAuthorityError } from '../claim-authority/index.js'
+import { createEngineTestHarness } from '../testing/engine-harness.js'
+import { InMemoryStore } from '../testing/in-memory-store/index.js'
+import type { CallWithRounds, Store, TerminalStoreOutcome } from '../types/index.js'
+import { acquireOldest, enterClaimedWork } from './claims/index.js'
+import { runInitialRoot } from './execution/index.js'
 import { Engine } from './index.js'
+import { inspectHistory } from './recovery/index.js'
+import { appendEligibleSuccessor } from './resumption/append-eligible-successor.js'
+import { failClaim, getChildOutcome, saveTerminal, settleClaim } from './settlement/index.js'
+import type { ClaimScopePort, ClaimContext } from './types.js'
 
 function deferred<Value = void>() {
 	let resolve!: (value: Value) => void
@@ -52,8 +58,8 @@ async function waitForStage<Stage>(stage: Promise<Stage>, ...operations: Promise
 
 class FixtureSource extends Source {
 	constructor(
-		private readonly node: ReturnType<typeof Node.from>,
-		private readonly onLoad: () => void | Promise<void> = () => {},
+		readonly node: ReturnType<typeof Node.from>,
+		readonly onLoad: () => void | Promise<void> = () => {},
 	) {
 		super()
 	}
@@ -95,18 +101,62 @@ class FixtureSource extends Source {
 }
 
 class TestEngine extends Engine {
+	#responsibility: ReturnType<typeof createEngineTestHarness>
+	#consumers = new Set<
+		ReturnType<typeof createEngineTestHarness>['consumers'] extends Set<infer State> ? State : never
+	>()
+	readonly fixtureStore: Store
+	readonly fixtureResolver: NodeResolver
+	readonly fixtureHeartbeat: { intervalMs: number; timeoutMs: number }
+
 	constructor(
 		configuration: ConstructorParameters<typeof Engine>[0],
 		onPublish: () => Promise<void> = async () => {},
-		private readonly onSubscribe: (onWork: () => void) => Promise<() => void | Promise<void>> = () =>
-			Promise.resolve(() => {}),
+		onSubscribe: (onWork: () => void) => Promise<() => void | Promise<void>> = () => Promise.resolve(() => {}),
 	) {
 		super(configuration)
+		this.fixtureStore = configuration.store
+		this.fixtureResolver = configuration.resolver
+		this.fixtureHeartbeat = configuration.heartbeat
 		this.publish = onPublish
+		this.#responsibility = createEngineTestHarness(
+			configuration.store,
+			configuration.resolver,
+			configuration.heartbeat,
+			onPublish,
+			onSubscribe,
+		)
+		const originalSubscribe = this.#responsibility.subscribe
+		this.#responsibility.subscribe = async (onWork) => {
+			const stop = await originalSubscribe(onWork)
+			const consumerState = [...this.#responsibility.consumers].at(-1)
+			if (consumerState) this.#consumers.add(consumerState)
+			return stop
+		}
 	}
 
 	protected publish: () => Promise<void> = async () => {}
-	protected subscribe = (onWork: () => void): Promise<() => void | Promise<void>> => this.onSubscribe(onWork)
+	protected subscribe = (onWork: () => void): Promise<() => void | Promise<void>> =>
+		this.#responsibility.subscribe(onWork)
+	override consume = async (): Promise<void> => {
+		const consumer = createConsumerTest(this)
+		this.#consumers.add(consumer.state)
+		try {
+			await consumer.run()
+		} finally {
+			this.#consumers.delete(consumer.state)
+		}
+	}
+	stopTestConsumers = () => {
+		for (const state of this.#consumers) state.stop()
+	}
+
+	get testResponsibility() {
+		return this.#responsibility
+	}
+
+	fixturePublish = () => this.publish()
+	fixtureSubscribe = (onWork: () => void) => this.subscribe(onWork)
 }
 
 function createNode(onRun: () => void = () => {}) {
@@ -147,18 +197,42 @@ async function createAdmittedRoot(
 	const admitted = await admissionEngine.admit({ node: rootReference, input })
 	if (!admitted.ok) throw new Error('Expected committed root admission')
 	const engine = createEngine(store, runnerResolver, undefined, heartbeat)
-	return { store, engine, id: admitted.value.id }
+	return {
+		store,
+		engine,
+		id: admitted.value.id,
+	}
 }
 
 async function enterActualInitialRoot(
-	engine: TestEngine,
-	onClaim?: (claim: Parameters<PrivateEngine['runInitialRoot']>[0]) => void,
+	store: Store,
+	resolver: NodeResolver,
+	heartbeat = { intervalMs: 30_000, timeoutMs: 60_000 },
+	onClaim?: (claim: ClaimContext) => void,
 ) {
-	const privateEngine = engine as unknown as PrivateEngine
-	return privateEngine.enterClaimedWork((claim) => {
+	return enterClaimedWork(store, heartbeat, (claim) => {
 		onClaim?.(claim)
-		return privateEngine.runInitialRoot(claim)
+		return runInitialRoot(claim, executionDependencies(store, resolver))
 	})
+}
+
+function executionDependencies(store: Store, resolver: NodeResolver) {
+	const appendSuccessor = (snapshot: CallWithRounds, order: number) => appendEligibleSuccessor(store, snapshot, order)
+	const save = (claim: ClaimContext, outcome: TerminalStoreOutcome) =>
+		saveTerminal(store, claim, outcome, appendSuccessor, inspectHistory)
+	const settle = (
+		claim: ClaimContext,
+		node: Parameters<typeof settleClaim>[3],
+		raw: Parameters<typeof settleClaim>[4],
+	) => settleClaim(store, resolver, claim, node, raw, appendSuccessor, inspectHistory)
+	return {
+		store,
+		resolver,
+		inspectHistory,
+		settleClaim: settle,
+		failClaim: (claim: ClaimContext, outcome: Parameters<typeof failClaim>[1]) => failClaim(claim, outcome, save),
+		getChildOutcome: (claim: ClaimContext, key: string) => getChildOutcome(store, claim, key, inspectHistory),
+	}
 }
 
 function expectTerminalPair(snapshot: Awaited<ReturnType<Store['getCallWithRounds']>>, outcome: unknown) {
@@ -174,47 +248,6 @@ function expectTerminalPair(snapshot: Awaited<ReturnType<Store['getCallWithRound
 	expect(round?.queued.at).toEqual(snapshot.call.admitted.at)
 }
 
-type PrivateConsumer = {
-	stopping: boolean
-	wakeGeneration: number
-	wake: (() => void) | undefined
-	timer: ReturnType<typeof setTimeout> | undefined
-	waiting: boolean
-	stop: () => void
-	attempt: Promise<unknown> | undefined
-}
-
-type PrivateEngine = {
-	consumers: Set<PrivateConsumer>
-	stopConsumers(): void
-	acquireOldest(): Promise<
-		| { ok: false; error: EngineError }
-		| {
-				ok: true
-				value:
-					| { status: 'empty' }
-					| {
-							status: 'acquired'
-							call: Call
-							roundOrder: number
-							token: string
-							scope: ClaimScope
-					  }
-		  }
-	>
-	enterClaimedWork<Value>(
-		operation: (claim: { call: Call; roundOrder: number; token: string; scope: ClaimScope }) => Promise<Value>,
-		onClose?: (failure: { type: 'storage' } | { type: 'claim-lost' } | undefined) => void,
-	): Promise<{
-		ok: boolean
-		value?: { status: string; value?: Value }
-	}>
-	runInitialRoot(claim: { call: Call; roundOrder: number; token: string; scope: ClaimScope }): Promise<{
-		ok: boolean
-		value?: { status: 'terminal' }
-		error?: EngineError
-	}>
-}
 it('commits root admission with the exact pinned reference and absent-versus-null input without authored work', async () => {
 	let executions = 0
 	const node = createNode(() => {
@@ -308,7 +341,9 @@ it('forwards the original work-entry rejection before stage and drains its commi
 	const fault = new Error('Fixture work rejected before stage')
 	const stage = deferred()
 	const clearedIntervals = vi.spyOn(globalThis, 'clearInterval')
-	const operation = observe((engine as unknown as PrivateEngine).enterClaimedWork(() => Promise.reject(fault)))
+	const operation = observe(
+		enterClaimedWork(engine.fixtureStore, engine.fixtureHeartbeat, () => Promise.reject(fault)),
+	)
 	try {
 		await expect(waitForStage(stage.promise, operation)).rejects.toBe(fault)
 		expect(await operation).toEqual({ status: 'rejected', error: fault })
@@ -353,7 +388,7 @@ it('forwards a failed acquisition Result when the real claim Date fails before i
 			throw error
 		}
 	}
-	const operation = observe((engine as unknown as PrivateEngine).acquireOldest())
+	const operation = observe(acquireOldest(engine.fixtureStore, engine.fixtureHeartbeat))
 	try {
 		await expect(waitForStage(staged.promise, operation)).rejects.toMatchObject({
 			cause: { ok: false, error: { type: 'storage' } },
@@ -450,7 +485,7 @@ it('retains committed admission success after publish rejection without re-admis
 	expect(await store.getQueuedRound()).toEqual({ callId: result.value.id, order: 0 })
 })
 
-it('runs only a committed acquisition winner through the private work-entry gate on one Engine and across two', async () => {
+it('runs only a committed acquisition winner through the claim work-entry gate on one Engine and across two', async () => {
 	for (const sameInstance of [true, false]) {
 		const store = new InMemoryStore()
 		let preparedCount = 0
@@ -473,7 +508,7 @@ it('runs only a committed acquisition winner through the private work-entry gate
 		if (!admitted.ok) throw new Error('Expected admission')
 		let winnerEntries = 0
 		let loserEntries = 0
-		const workA = (engineA as unknown as PrivateEngine).enterClaimedWork(async () => {
+		const workA = enterClaimedWork(engineA.fixtureStore, engineA.fixtureHeartbeat, async () => {
 			winnerEntries += 1
 			const prepared = node.prepare({ getInput: () => 'one' })
 			preparedCount += 1
@@ -486,17 +521,18 @@ it('runs only a committed acquisition winner through the private work-entry gate
 			if (outcome.status !== 'success') throw new Error('Expected one-step real Node success')
 			return outcome.value
 		})
-		const workB = (engineB as unknown as PrivateEngine).enterClaimedWork(() => {
+		const workB = enterClaimedWork(engineB.fixtureStore, engineB.fixtureHeartbeat, () => {
 			loserEntries += 1
 			return Promise.resolve('loser')
 		})
 		const outcomes = await Promise.all([workA, workB])
+		if (outcomes.some((outcome) => !outcome.ok)) throw new Error('Expected work entry results')
 		expect(winnerEntries).toBe(1)
 		expect(loserEntries).toBe(0)
 		expect(preparedCount).toBe(1)
 		expect(authoredEffects).toBe(1)
-		expect(outcomes.filter((outcome) => outcome.value?.status === 'entered')).toHaveLength(1)
-		expect(outcomes.filter((outcome) => outcome.value?.status === 'empty')).toHaveLength(1)
+		expect(outcomes.filter((outcome) => outcome.ok && outcome.value.status === 'entered')).toHaveLength(1)
+		expect(outcomes.filter((outcome) => outcome.ok && outcome.value.status === 'empty')).toHaveLength(1)
 		const snapshot = await store.getCallWithRounds(admitted.value.id)
 		expect(snapshot?.rounds[0]?.queued.at).toEqual(snapshot?.call.admitted.at)
 		expect(snapshot?.rounds[0]?.claimed?.heartbeat.at).toBeInstanceOf(Date)
@@ -529,7 +565,7 @@ it('does not enter work from tentative true until acquisition transaction commit
 	let entered = 0
 	const pending: Array<Promise<unknown>> = []
 	try {
-		const firstWork = (engineA as unknown as PrivateEngine).enterClaimedWork(async () => {
+		const firstWork = enterClaimedWork(engineA.fixtureStore, engineA.fixtureHeartbeat, async () => {
 			entered += 1
 			const prepared = node.prepare({ getInput: () => 'held' })
 			if (prepared.status !== 'success') throw new Error('Expected real preparation')
@@ -543,7 +579,9 @@ it('does not enter work from tentative true until acquisition transaction commit
 		pending.push(firstWork)
 		await waitForStage(staged.promise, observe(firstWork))
 		expect(entered).toBe(0)
-		const contender = (engineB as unknown as PrivateEngine).enterClaimedWork(() => Promise.resolve(++entered))
+		const contender = enterClaimedWork(engineB.fixtureStore, engineB.fixtureHeartbeat, () =>
+			Promise.resolve(++entered),
+		)
 		pending.push(contender)
 		await yieldTurn()
 		expect(entered).toBe(0)
@@ -574,7 +612,7 @@ it('serializes queued renewal and checkpoint, then closes before a pending renew
 	const engine = createEngine(store, createResolver(node))
 	const admission = await engine.admit({ node: { source: 'catalog', package: 'pkg', node: 'entry' }, input: 'x' })
 	if (!admission.ok) throw new Error('Expected admission')
-	const acquired = await (engine as unknown as PrivateEngine).acquireOldest()
+	const acquired = await acquireOldest(engine.fixtureStore, engine.fixtureHeartbeat)
 	if (!acquired.ok || acquired.value.status !== 'acquired') throw new Error('Expected committed claim')
 	const { scope, token, call, roundOrder } = acquired.value
 	const clearedIntervals = vi.spyOn(globalThis, 'clearInterval')
@@ -661,10 +699,10 @@ it('keeps Source resolution outside the claim queue while heartbeat renews throu
 	const originalNow = Date.now
 	let now = 1_000
 	Date.now = () => now
-	let acquiredScope: ClaimScope | undefined
+	let acquiredScope: ClaimScopePort | undefined
 	const pending: Array<Promise<unknown>> = []
 	try {
-		const acquired = await (engine as unknown as PrivateEngine).acquireOldest()
+		const acquired = await acquireOldest(engine.fixtureStore, engine.fixtureHeartbeat)
 		if (!acquired.ok || acquired.value.status !== 'acquired') throw new Error('Expected committed claim')
 		acquiredScope = acquired.value.scope
 		const selectedResolver = new NodeResolver({
@@ -726,7 +764,7 @@ it.each(['checkpoint', 'heartbeat'] as const)(
 		const releaseSlot = deferred()
 		const releaseWork = deferred()
 		const pending: Array<Promise<unknown>> = []
-		let scope: ClaimScope | undefined
+		let scope: ClaimScopePort | undefined
 		Date.now = () => now
 		try {
 			const authoredStarted = deferred()
@@ -747,7 +785,7 @@ it.each(['checkpoint', 'heartbeat'] as const)(
 				input: 'x',
 			})
 			if (!admission.ok) throw new Error('Expected admission')
-			const acquired = await (engine as unknown as PrivateEngine).acquireOldest()
+			const acquired = await acquireOldest(engine.fixtureStore, engine.fixtureHeartbeat)
 			if (!acquired.ok || acquired.value.status !== 'acquired') throw new Error('Expected committed claim')
 			scope = acquired.value.scope
 			const { call, roundOrder, token } = acquired.value
@@ -826,7 +864,7 @@ it('allows a distinct committed scope to enter Store while another scope holds i
 	const store = new InMemoryStore()
 	const originalTx = store.tx
 	const release = deferred()
-	const scopes: ClaimScope[] = []
+	const scopes: ClaimScopePort[] = []
 	const pending: Array<Promise<unknown>> = []
 	try {
 		const engineA = createEngine(store, createResolver(createNode()))
@@ -838,10 +876,10 @@ it('allows a distinct committed scope to enter Store while another scope holds i
 			})
 			if (!admitted.ok) throw new Error('Expected admission')
 		}
-		const a = await (engineA as unknown as PrivateEngine).acquireOldest()
+		const a = await acquireOldest(engineA.fixtureStore, engineA.fixtureHeartbeat)
 		if (!a.ok || a.value.status !== 'acquired') throw new Error('Expected first committed scope')
 		scopes.push(a.value.scope)
-		const b = await (engineB as unknown as PrivateEngine).acquireOldest()
+		const b = await acquireOldest(engineB.fixtureStore, engineB.fixtureHeartbeat)
 		if (!b.ok || b.value.status !== 'acquired') throw new Error('Expected second committed scope')
 		scopes.push(b.value.scope)
 		expect(a.value.call.id).not.toBe(b.value.call.id)
@@ -907,7 +945,7 @@ it('advances two independently committed claim scopes while both authored Nodes 
 	const releases: Array<ReturnType<typeof deferred<boolean>>> = [deferred<boolean>(), deferred<boolean>()]
 	const store = new InMemoryStore()
 	const originalHeartbeat = store.saveRoundHeartbeat
-	const scopes: ClaimScope[] = []
+	const scopes: ClaimScopePort[] = []
 	const pending: Array<Promise<unknown>> = []
 	try {
 		const started: Array<ReturnType<typeof deferred<boolean>>> = [deferred<boolean>(), deferred<boolean>()]
@@ -952,7 +990,7 @@ it('advances two independently committed claim scopes while both authored Nodes 
 		const attemptEngines = engines.map((engine, index) => {
 			const node = nodes[index]
 			if (!node) throw new Error('Missing fixture Node')
-			return (engine as unknown as PrivateEngine).enterClaimedWork(async ({ scope }) => {
+			return enterClaimedWork(engine.fixtureStore, engine.fixtureHeartbeat, async ({ scope }) => {
 				scopes.push(scope)
 				const prepared = node.prepare({ getInput: () => 'input' })
 				if (prepared.status !== 'success') throw new Error('Expected real preparation')
@@ -1007,7 +1045,7 @@ it('forwards either two-scope pre-signal acquisition failure and drains the held
 		const originalTx = store.tx
 		const releases = [deferred(), deferred()]
 		const started = [deferred(), deferred()]
-		const scopes: ClaimScope[] = []
+		const scopes: ClaimScopePort[] = []
 		const pending: Array<Promise<unknown>> = []
 		const effects = [0, 0]
 		const completed = [0, 0]
@@ -1072,7 +1110,7 @@ it('forwards either two-scope pre-signal acquisition failure and drains the held
 			const attempts = engines.map((engine, index) => {
 				const node = nodes[index]
 				if (!node) throw new Error('Missing fixture Node')
-				return (engine as unknown as PrivateEngine).enterClaimedWork(async ({ scope }) => {
+				return enterClaimedWork(engine.fixtureStore, engine.fixtureHeartbeat, async ({ scope }) => {
 					scopes.push(scope)
 					const prepared = node.prepare({ getInput: () => 'input' })
 					if (prepared.status !== 'success') throw new Error('Expected real preparation')
@@ -1155,7 +1193,7 @@ it('renews a real claim while fixture-owned Node work yields outside the local q
 	const originalHeartbeat = store.saveRoundHeartbeat
 	const releaseAuthored = deferred()
 	const pending: Array<Promise<unknown>> = []
-	let scope: ClaimScope | undefined
+	let scope: ClaimScopePort | undefined
 	let authoredYielded = false
 	Date.now = () => now
 	try {
@@ -1186,7 +1224,7 @@ it('renews a real claim while fixture-owned Node work yields outside the local q
 			return result.value
 		}
 		const entered = deferred()
-		const work = (engine as unknown as PrivateEngine).enterClaimedWork(async (claim) => {
+		const work = enterClaimedWork(engine.fixtureStore, engine.fixtureHeartbeat, async (claim) => {
 			scope = claim.scope
 			const prepared = node.prepare({ getInput: () => 'x' })
 			if (prepared.status !== 'success') throw new Error('Expected real Node preparation')
@@ -1211,7 +1249,9 @@ it('renews a real claim while fixture-owned Node work yields outside the local q
 		expect(snapshot?.rounds[0]?.claimed?.heartbeat.at.getTime()).toBeGreaterThan(1_000)
 		expect(snapshot?.rounds[0]?.queued.at).toEqual(snapshot?.call.admitted.at)
 		releaseAuthored.resolve()
-		expect((await work).value?.status).toBe('entered')
+		const workResult = await work
+		if (!workResult.ok) throw new Error('Expected entered work')
+		expect(workResult.value.status).toBe('entered')
 	} finally {
 		releaseAuthored.resolve()
 		try {
@@ -1243,7 +1283,7 @@ it('keeps a claim Date fault active through release and drains the failed acquis
 		saved = claimed
 		return claimed
 	}
-	const operation = observe((engine as unknown as PrivateEngine).acquireOldest())
+	const operation = observe(acquireOldest(engine.fixtureStore, engine.fixtureHeartbeat))
 	try {
 		await waitForStage(staged.promise, operation)
 		Date.now = () => {
@@ -1264,7 +1304,7 @@ it('keeps a claim Date fault active through release and drains the failed acquis
 		}
 	}
 	expect(await store.getCallWithRounds(admission.value.id)).toEqual(before)
-	const retry = await (engine as unknown as PrivateEngine).acquireOldest()
+	const retry = await acquireOldest(engine.fixtureStore, engine.fixtureHeartbeat)
 	if (!retry.ok || retry.value.status !== 'acquired') throw new Error('Expected released Store guard')
 	try {
 		expect((await store.getCallWithRounds(admission.value.id))?.rounds[0]?.claimed?.token).toBe(retry.value.token)
@@ -1280,13 +1320,13 @@ it('maps protected expiry to claim-lost, rolls back staged writes, and stops fur
 	const originalTx = store.tx
 	const release = deferred()
 	const pending: Array<Promise<unknown>> = []
-	let scope: ClaimScope | undefined
+	let scope: ClaimScopePort | undefined
 	Date.now = () => now
 	try {
 		const engine = createEngine(store, createResolver(createNode()))
 		const admission = await engine.admit({ node: { source: 'catalog', package: 'pkg', node: 'entry' }, input: 'x' })
 		if (!admission.ok) throw new Error('Expected admission')
-		const acquired = await (engine as unknown as PrivateEngine).acquireOldest()
+		const acquired = await acquireOldest(engine.fixtureStore, engine.fixtureHeartbeat)
 		if (!acquired.ok || acquired.value.status !== 'acquired') throw new Error('Expected claim')
 		scope = acquired.value.scope
 		const { call, roundOrder, token } = acquired.value
@@ -1318,7 +1358,7 @@ it('maps protected expiry to claim-lost, rolls back staged writes, and stops fur
 		release.resolve()
 		expect(await write).toEqual({ ok: false, error: { type: 'claim-lost' } })
 		expect(refusal).toMatchObject({
-			name: 'StoreRefusalError',
+			name: 'ClaimAuthorityError',
 			message: 'Store refused protected write: claim expired before transaction commit',
 		})
 		expect(await pendingRenewal).toEqual({ ok: false, error: { type: 'claim-lost' } })
@@ -1349,7 +1389,7 @@ it('forwards a protected checkpoint Date failure before stage and drains without
 	const engine = createEngine(store, createResolver(createNode()))
 	const admission = await engine.admit({ node: { source: 'catalog', package: 'pkg', node: 'entry' }, input: 'x' })
 	if (!admission.ok) throw new Error('Expected admission')
-	const acquired = await (engine as unknown as PrivateEngine).acquireOldest()
+	const acquired = await acquireOldest(engine.fixtureStore, engine.fixtureHeartbeat)
 	if (!acquired.ok || acquired.value.status !== 'acquired') throw new Error('Expected real claim')
 	const { scope, call, roundOrder, token } = acquired.value
 	const before = await store.getCallWithRounds(call.id)
@@ -1397,7 +1437,7 @@ it('maps a genuine transaction callback failure to storage and rolls back', asyn
 	const engine = createEngine(store, createResolver(createNode()))
 	const admission = await engine.admit({ node: { source: 'catalog', package: 'pkg', node: 'entry' }, input: 'x' })
 	if (!admission.ok) throw new Error('Expected admission')
-	const acquired = await (engine as unknown as PrivateEngine).acquireOldest()
+	const acquired = await acquireOldest(engine.fixtureStore, engine.fixtureHeartbeat)
 	if (!acquired.ok || acquired.value.status !== 'acquired') throw new Error('Expected claim')
 	const { scope, call, token } = acquired.value
 	try {
@@ -1413,17 +1453,17 @@ it('maps a genuine transaction callback failure to storage and rolls back', asyn
 	}
 })
 
-it('maps a genuine Store failure named StoreRefusalError to storage and rolls back its staged checkpoint', async () => {
+it('maps a genuine Store failure named ClaimAuthorityError to storage and rolls back its staged checkpoint', async () => {
 	const store = new InMemoryStore()
 	const engine = createEngine(store, createResolver(createNode()))
 	const admission = await engine.admit({ node: rootReference, input: 'x' })
 	if (!admission.ok) throw new Error('Expected admission')
-	const acquired = await (engine as unknown as PrivateEngine).acquireOldest()
+	const acquired = await acquireOldest(engine.fixtureStore, engine.fixtureHeartbeat)
 	if (!acquired.ok || acquired.value.status !== 'acquired') throw new Error('Expected real claim')
 	const { scope, call, roundOrder, token } = acquired.value
 	const before = await store.getCallWithRounds(call.id)
 	const failure = new Error('backend checkpoint failure')
-	failure.name = 'StoreRefusalError'
+	failure.name = 'ClaimAuthorityError'
 	try {
 		expect(
 			await scope.transaction(async () => {
@@ -1467,8 +1507,8 @@ it('executes the admitted pinned initial root through committed phases and reads
 	if (!admitted.ok) throw new Error('Expected committed admission')
 	const before = await store.getCallWithRounds(admitted.value.id)
 	if (!before) throw new Error('Expected committed Call and root Round')
-	const entered = await (engine as unknown as PrivateEngine).enterClaimedWork((claim) =>
-		(engine as unknown as PrivateEngine).runInitialRoot(claim),
+	const entered = await enterClaimedWork(engine.fixtureStore, engine.fixtureHeartbeat, (claim) =>
+		runInitialRoot(claim, executionDependencies(engine.fixtureStore, engine.fixtureResolver)),
 	)
 	expect(entered).toEqual({
 		ok: true,
@@ -1513,7 +1553,7 @@ it('terminally settles real prepare validation failure without later phase effec
 	const { store, engine, id } = await createAdmittedRoot(node, 42)
 	const settle = vi.spyOn(node, 'settle')
 	const before = await store.getCallWithRounds(id)
-	const entered = await enterActualInitialRoot(engine)
+	const entered = await enterActualInitialRoot(store, engine.fixtureResolver, engine.fixtureHeartbeat)
 	const expected = {
 		status: 'failure',
 		error: { code: 'validation', boundary: 'input', issues: [{ message: 'is not a string' }] },
@@ -1541,7 +1581,7 @@ it('settles an authored domain error through its real error Pipe and persists ma
 		run: () => ({ status: 'error', error: 'domain failure' }),
 	})
 	const { store, engine, id } = await createAdmittedRoot(node, 'input')
-	const entered = await enterActualInitialRoot(engine)
+	const entered = await enterActualInitialRoot(store, engine.fixtureResolver, engine.fixtureHeartbeat)
 	expect(entered).toMatchObject({
 		ok: true,
 		value: { status: 'entered', value: { ok: true, value: { status: 'terminal' } } },
@@ -1562,7 +1602,7 @@ it('settles an authored throw as a real Node execute failure after prepared and 
 		},
 	})
 	const { store, engine, id } = await createAdmittedRoot(node, 'input')
-	const entered = await enterActualInitialRoot(engine)
+	const entered = await enterActualInitialRoot(store, engine.fixtureResolver, engine.fixtureHeartbeat)
 	expect(entered).toMatchObject({
 		ok: true,
 		value: { status: 'entered', value: { ok: true, value: { status: 'terminal' } } },
@@ -1584,7 +1624,7 @@ it('settles output validation failure after preserving the raw authored outcome'
 		run: () => ({ status: 'success', value: 'rejected' }),
 	})
 	const { store, engine, id } = await createAdmittedRoot(node, 'input')
-	const entered = await enterActualInitialRoot(engine)
+	const entered = await enterActualInitialRoot(store, engine.fixtureResolver, engine.fixtureHeartbeat)
 	expect(entered).toMatchObject({
 		ok: true,
 		value: { status: 'entered', value: { ok: true, value: { status: 'terminal' } } },
@@ -1623,8 +1663,8 @@ it('settles pinned-load failure against the admitted reference without authored 
 			})(node),
 		},
 	})
-	const { store, engine, id } = await createAdmittedRoot(node, 'input', failureResolver)
-	const entered = await enterActualInitialRoot(engine)
+	const { store, id } = await createAdmittedRoot(node, 'input', failureResolver)
+	const entered = await enterActualInitialRoot(store, failureResolver)
 	expect(entered).toMatchObject({
 		ok: true,
 		value: { status: 'entered', value: { ok: true, value: { status: 'terminal' } } },
@@ -1675,7 +1715,7 @@ it('holds preparation staged until commit and authored work observes the committ
 	const originalSave = store.saveCallPrepared
 	const originalTx = store.tx
 	let inStoreTransaction = false
-	let scope: ClaimScope | undefined
+	let scope: ClaimScopePort | undefined
 	const originalPrepare = node.prepare.bind(node)
 	const prepareSpy = vi.spyOn(node, 'prepare').mockImplementation((context) => {
 		expect(inStoreTransaction).toBe(true)
@@ -1704,7 +1744,14 @@ it('holds preparation staged until commit and authored work observes the committ
 		return value
 	}
 	const observer = new AsyncResource('G1 preparation observer')
-	const operation = observe(enterActualInitialRoot(engine, (claim) => (scope = claim.scope)))
+	const operation = observe(
+		enterActualInitialRoot(
+			store,
+			engine.fixtureResolver,
+			engine.fixtureHeartbeat,
+			(claim) => (scope = claim.scope),
+		),
+	)
 	try {
 		await waitForStage(preparedStaged.promise, operation)
 		const externalRead = observer
@@ -1751,7 +1798,7 @@ it('keeps pinned Source loading and authored execution outside Store tx and Clai
 	const releaseSource = deferred()
 	const releaseRun = deferred()
 	const pending: Array<Promise<unknown>> = []
-	let scope: ClaimScope | undefined
+	let scope: ClaimScopePort | undefined
 	let authoredEffects = 0
 	const store = new InMemoryStore()
 	let admittedId = ''
@@ -1787,7 +1834,14 @@ it('keeps pinned Source loading and authored execution outside Store tx and Clai
 	if (!admission.ok) throw new Error('Expected committed admission')
 	admittedId = admission.value.id
 	const engine = createEngine(store, sourceResolver)
-	const operation = observe(enterActualInitialRoot(engine, (claim) => (scope = claim.scope)))
+	const operation = observe(
+		enterActualInitialRoot(
+			store,
+			engine.fixtureResolver,
+			engine.fixtureHeartbeat,
+			(claim) => (scope = claim.scope),
+		),
+	)
 	pending.push(operation)
 	try {
 		await waitForStage(sourceStarted.promise, operation)
@@ -1853,7 +1907,7 @@ it('commits executed before real Node.settle receives the raw outcome', async ()
 		}
 		return value
 	}
-	const operation = observe(enterActualInitialRoot(engine))
+	const operation = observe(enterActualInitialRoot(store, engine.fixtureResolver, engine.fixtureHeartbeat))
 	try {
 		await waitForStage(executedStaged.promise, operation)
 		const externalRead = observer
@@ -1911,7 +1965,7 @@ it('maps an actual protected prepare-commit expiry to claim-lost and rolls back 
 			return { status: 'success', value: 'unused' }
 		},
 	})
-	const { store, engine, id } = await createAdmittedRoot(node, 'input', createResolver(node), {
+	const { store, id } = await createAdmittedRoot(node, 'input', createResolver(node), {
 		intervalMs: 50_000,
 		timeoutMs: 60_000,
 	})
@@ -1926,7 +1980,7 @@ it('maps an actual protected prepare-commit expiry to claim-lost and rolls back 
 		await releasePreparation.promise
 	}
 	try {
-		operation = observe(enterActualInitialRoot(engine))
+		operation = observe(enterActualInitialRoot(store, createResolver(node)))
 		await waitForStage(preparedStaged.promise, operation)
 		now = 61_001
 		releasePreparation.resolve()
@@ -1976,7 +2030,7 @@ it('maps a named real Store precommit exception to storage and rolls back staged
 		preparedStaged.resolve()
 		throw failure
 	}
-	const operation = observe(enterActualInitialRoot(engine))
+	const operation = observe(enterActualInitialRoot(store, engine.fixtureResolver, engine.fixtureHeartbeat))
 	try {
 		await waitForStage(preparedStaged.promise, operation)
 		expect(await operation).toMatchObject({
@@ -2033,7 +2087,7 @@ it('keeps the matching terminal Call and Round invisible while their real transa
 		})
 	store.saveRoundSettled = async (...args) => originalSaveRoundSettled(...args)
 	store.saveCallSettled = async (...args) => originalSaveCallSettled(...args)
-	const operation = observe(enterActualInitialRoot(engine))
+	const operation = observe(enterActualInitialRoot(store, engine.fixtureResolver, engine.fixtureHeartbeat))
 	const observer = new AsyncResource('G1 terminal pair observer')
 	const reads: Array<Promise<unknown>> = []
 	let roundReadFinished = false
@@ -2112,8 +2166,12 @@ function watchTerminalCommits(store: InMemoryStore) {
 	}
 }
 
-function privateEngine(engine: TestEngine): PrivateEngine {
-	return engine as unknown as PrivateEngine
+function createConsumerTest(engine: TestEngine) {
+	return engineResponsibility(engine).consume()
+}
+
+function engineResponsibility(engine: TestEngine) {
+	return engine.testResponsibility
 }
 
 it('keeps the actual consume loop alive through hints and consumes the next root after publish rejection', async () => {
@@ -2166,7 +2224,7 @@ it('keeps the actual consume loop alive through hints and consumes the next root
 		return candidate
 	}
 	const terminals = watchTerminalCommits(store)
-	const consumer = engine.consume()
+	const consumer = createConsumerTest(engine).run()
 	try {
 		await active.promise
 		await vi.waitFor(() => expect(emptyScanReached).toBe(true))
@@ -2198,7 +2256,7 @@ it('keeps the actual consume loop alive through hints and consumes the next root
 		await vi.waitFor(() => expect(publications).toBe(2))
 	} finally {
 		releaseFirstRun.resolve()
-		privateEngine(engine).stopConsumers()
+		engineResponsibility(engine).stopConsumers()
 		try {
 			await consumer
 		} finally {
@@ -2327,8 +2385,8 @@ it('uses real competing consumes to select one claim and prevents a busy winner 
 		releaseClaim.resolve()
 		releaseLoad.resolve()
 		releaseFirstRun.resolve()
-		privateEngine(engineA).stopConsumers()
-		privateEngine(engineB).stopConsumers()
+		engineResponsibility(engineA).stopConsumers()
+		engineResponsibility(engineB).stopConsumers()
 		try {
 			await Promise.allSettled(pending)
 		} finally {
@@ -2368,10 +2426,10 @@ it('keeps two consume calls on one Engine isolated and scans after timed subscri
 		return originalScan()
 	}
 	const terminals = watchTerminalCommits(store)
-	const pending = [engine.consume(), engine.consume()]
+	const pending = [createConsumerTest(engine).run(), createConsumerTest(engine).run()]
 	try {
 		await firstScan.promise
-		const states = [...privateEngine(engine).consumers]
+		const states = [...engineResponsibility(engine).consumers]
 		expect(states).toHaveLength(2)
 		const generations = states.map((state) => state.wakeGeneration)
 		const firstWaking = callbacks.filter((signal) => {
@@ -2397,7 +2455,7 @@ it('keeps two consume calls on one Engine isolated and scans after timed subscri
 		expect(scans).toBeGreaterThanOrEqual(2)
 		expect(effects).toEqual(['without-hint'])
 	} finally {
-		privateEngine(engine).stopConsumers()
+		engineResponsibility(engine).stopConsumers()
 		try {
 			await Promise.allSettled(pending)
 		} finally {
@@ -2424,12 +2482,12 @@ it('drains an idle consume and rejects on a single failed unsubscribe without re
 			}),
 		)
 	})
-	const consumer = engine.consume()
+	const consumer = createConsumerTest(engine).run()
 	const observed = observe(consumer)
 	try {
 		await active.promise
-		const state = [...privateEngine(engine).consumers][0]
-		if (!state) throw new Error('Expected idle private consumer state')
+		const state = [...engineResponsibility(engine).consumers][0]
+		if (!state) throw new Error('Expected idle test consumer state')
 		state.stop()
 		await vi.waitFor(() => expect(unsubscribeCalls).toBe(0))
 		releaseUnsubscribe.resolve()
@@ -2438,10 +2496,10 @@ it('drains an idle consume and rejects on a single failed unsubscribe without re
 		expect(unsubscribeCalls).toBe(1)
 		expect(state.timer).toBeUndefined()
 		expect(state.wake).toBeUndefined()
-		expect(privateEngine(engine).consumers.size).toBe(0)
+		expect(engineResponsibility(engine).consumers.size).toBe(0)
 	} finally {
 		releaseUnsubscribe.resolve()
-		privateEngine(engine).stopConsumers()
+		engineResponsibility(engine).stopConsumers()
 		await Promise.allSettled([consumer, observed])
 	}
 })
@@ -2473,7 +2531,7 @@ it('wakes an actual consumer when a root arrives across its empty-scan wait boun
 		return candidate
 	}
 	const terminals = watchTerminalCommits(store)
-	const consumer = engine.consume()
+	const consumer = createConsumerTest(engine).run()
 	let terminal: Promise<Awaited<ReturnType<typeof store.getCallWithRounds>>> | undefined
 	try {
 		await active.promise
@@ -2491,7 +2549,7 @@ it('wakes an actual consumer when a root arrives across its empty-scan wait boun
 		expect(effects).toBe(1)
 	} finally {
 		releaseEmptyScan.resolve()
-		privateEngine(engine).stopConsumers()
+		engineResponsibility(engine).stopConsumers()
 		try {
 			await consumer
 		} finally {
@@ -2537,12 +2595,12 @@ it('drains actual attempt and subscription cleanup independently on managed cons
 	})
 	const admission = await createEngine(store, createResolver(node)).admit({ node: rootReference, input: 'drain' })
 	if (!admission.ok) throw new Error('Expected committed root')
-	const consumer = engine.consume()
+	const consumer = createConsumerTest(engine).run()
 	const observed = observe(consumer)
 	try {
 		await active.promise
 		await runStarted.promise
-		const state = [...privateEngine(engine).consumers][0]
+		const state = [...engineResponsibility(engine).consumers][0]
 		if (!state) throw new Error('Expected active consumer lifecycle')
 		state.stop()
 		expect(state.attempt).toBeInstanceOf(Promise)
@@ -2554,14 +2612,14 @@ it('drains actual attempt and subscription cleanup independently on managed cons
 		await expect(observed).resolves.toEqual({ status: 'rejected', error: cleanupError })
 		expect(cleanupCalls.value).toBe(1)
 		expect(clearedHeartbeat).toBeGreaterThan(0)
-		expect(privateEngine(engine).consumers.size).toBe(0)
+		expect(engineResponsibility(engine).consumers.size).toBe(0)
 		expect(await store.getCallWithRounds(admission.value.id)).toMatchObject({
 			call: { settled: { outcome: { status: 'failure', error: { code: 'execution', phase: 'execute' } } } },
 		})
 	} finally {
 		releaseRun.resolve()
 		releaseCleanup.resolve()
-		privateEngine(engine).stopConsumers()
+		engineResponsibility(engine).stopConsumers()
 		await Promise.allSettled([consumer, observed])
 		clearSpy.mockRestore()
 	}
@@ -2580,12 +2638,12 @@ it('resolves a managed idle exit without leaving its actual timer or subscriptio
 			unsubscribeCalls += 1
 		})
 	})
-	const consumer = engine.consume()
+	const consumer = createConsumerTest(engine).run()
 	const observed = observe(consumer)
 	try {
 		await active.promise
 		releaseInitialization.resolve()
-		const state = [...privateEngine(engine).consumers][0]
+		const state = [...engineResponsibility(engine).consumers][0]
 		if (!state) throw new Error('Expected actual idle consumer state')
 		const firstScanGeneration = state.wakeGeneration
 		const secondScanGeneration = state.wakeGeneration
@@ -2599,10 +2657,10 @@ it('resolves a managed idle exit without leaving its actual timer or subscriptio
 		expect(state.timer).toBeUndefined()
 		expect(state.wake).toBeUndefined()
 		expect(state.attempt).toBeUndefined()
-		expect(privateEngine(engine).consumers.size).toBe(0)
+		expect(engineResponsibility(engine).consumers.size).toBe(0)
 	} finally {
 		releaseInitialization.resolve()
-		privateEngine(engine).stopConsumers()
+		engineResponsibility(engine).stopConsumers()
 		await Promise.allSettled([consumer, observed])
 	}
 })
@@ -2635,18 +2693,20 @@ it('returns child terminal outcomes directly and propagates a refused child read
 			tree: [{ id: parentCall.id, from: 0, key: 'child' }],
 		}),
 	)
-	const parentClaim = await privateEngine(parentEngine).acquireOldest()
+	const parentClaim = await acquireOldest(parentEngine.fixtureStore, parentEngine.fixtureHeartbeat)
 	if (!parentClaim.ok || parentClaim.value.status !== 'acquired' || parentClaim.value.call.id !== parentCall.id)
 		throw new Error('Expected to hold the parent claim before child execution')
-	const childEngine = createEngine(store, createResolver(childNode))
 	try {
-		const childExecution = await enterActualInitialRoot(childEngine)
+		const childEngine = createEngine(store, createResolver(childNode))
+		const childExecution = await engineResponsibility(childEngine).enterClaimedWork((claim) =>
+			engineResponsibility(childEngine).runInitialRoot(claim),
+		)
 		expect(childExecution).toMatchObject({
 			ok: true,
 			value: { status: 'entered', value: { ok: true, value: { status: 'terminal' } } },
 		})
 		expectTerminalPair(await store.getCallWithRounds(childId), { status: 'success', value: 'child terminal' })
-		const parentResult = await privateEngine(parentEngine).runInitialRoot(parentClaim.value)
+		const parentResult = await engineResponsibility(parentEngine).runInitialRoot(parentClaim.value)
 		expect(parentResult).toEqual({ ok: true, value: { status: 'terminal' } })
 		expect(observedOutcomes).toEqual([{ ok: true, value: { status: 'success', value: 'child terminal' } }])
 	} finally {
@@ -2654,7 +2714,7 @@ it('returns child terminal outcomes directly and propagates a refused child read
 	}
 
 	const refusalObserved: unknown[] = []
-	let refusedScope: ClaimScope | undefined
+	let refusedScope: ClaimScopePort | undefined
 	const refusalNode = Node.from({
 		input: v.string(),
 		output: v.string(),
@@ -2667,12 +2727,16 @@ it('returns child terminal outcomes directly and propagates a refused child read
 	const refusalAdmission = await refusalEngine.admit({ node: rootReference, input: 'parent' })
 	if (!refusalAdmission.ok) throw new Error('Expected refusal fixture admission')
 	const originalIsDue = store.isDue
-	store.isDue = () => Promise.reject(new StoreRefusalError('live-claim validation'))
+	store.isDue = () => Promise.reject(new ClaimAuthorityError('live-claim validation'))
 	try {
-		const refusalExecution = await enterActualInitialRoot(refusalEngine, (claim) => (refusedScope = claim.scope))
+		const acquiredRefusal = await engineResponsibility(refusalEngine).acquireOldest()
+		if (!acquiredRefusal.ok || acquiredRefusal.value.status !== 'acquired')
+			throw new Error('Expected real refusal claim')
+		refusedScope = acquiredRefusal.value.scope
+		const refusalExecution = await engineResponsibility(refusalEngine).runInitialRoot(acquiredRefusal.value)
 		expect(refusalExecution).toMatchObject({
-			ok: true,
-			value: { status: 'entered', value: { ok: false, error: { type: 'claim-lost' } } },
+			ok: false,
+			error: { type: 'claim-lost' },
 		})
 		expect(refusalObserved).toEqual([{ ok: false, error: { type: 'claim-lost' } }])
 		let laterOperationEntered = false
@@ -2711,9 +2775,9 @@ it('closes the ClaimScope after an explicit expired-child guard and rejects queu
 	const originalIsDue = store.isDue
 	const originalHeartbeat = store.saveRoundHeartbeat
 	let heartbeatWrites = 0
-	let scope: ClaimScope | undefined
+	let scope: ClaimScopePort | undefined
 	let operation: Promise<Observed<Awaited<ReturnType<typeof enterActualInitialRoot>>>> | undefined
-	let queuedHeartbeat: ReturnType<ClaimScope['heartbeat']> | undefined
+	let queuedHeartbeat: ReturnType<ClaimScopePort['heartbeat']> | undefined
 	Date.now = () => now
 	try {
 		const admission = await engine.admit({ node: rootReference, input: 'input' })
@@ -2729,7 +2793,14 @@ it('closes the ClaimScope after an explicit expired-child guard and rejects queu
 			heartbeatWrites += 1
 			return originalHeartbeat(...args)
 		}
-		operation = observe(enterActualInitialRoot(engine, (claim) => (scope = claim.scope)))
+		operation = observe(
+			enterActualInitialRoot(
+				store,
+				createResolver(node),
+				{ intervalMs: 30_000, timeoutMs: 60_000 },
+				(claim) => (scope = claim.scope),
+			),
+		)
 		await waitForStage(guardReached.promise, operation)
 		expect(observedExpiry).toEqual([true])
 		if (!scope) throw new Error('Expected the actual initial-root ClaimScope')
@@ -2790,8 +2861,8 @@ it('forwards a handled consumer-attempt failure before an unreachable stage and 
 		active.resolve()
 		return Promise.resolve(() => {})
 	})
-	const runtime = privateEngine(engine)
-	const originalEnter = runtime.enterClaimedWork.bind(engine)
+	const runtime = engineResponsibility(engine)
+	const originalEnter = runtime.enterClaimedWork.bind(runtime)
 	let observeFailedAttempt = false
 	let observedAttempt: Promise<Observed<unknown>> | undefined
 	const attemptStarted = deferred<void>()
@@ -2820,7 +2891,7 @@ it('forwards a handled consumer-attempt failure before an unreachable stage and 
 		return originalScan()
 	}
 	const terminals = watchTerminalCommits(store)
-	const consumer = engine.consume()
+	const consumer = createConsumerTest(engine).run()
 	const observedConsumer = observe(consumer)
 	try {
 		await active.promise
@@ -2900,7 +2971,7 @@ it('keeps the actual consumer live after precommit storage rollback and processe
 		}
 	}
 	const terminals = watchTerminalCommits(store)
-	const consumer = engine.consume()
+	const consumer = createConsumerTest(engine).run()
 	try {
 		await active.promise
 		const first = await createEngine(store, createResolver(node)).admit({ node: rootReference, input: 'rollback' })
@@ -2908,7 +2979,7 @@ it('keeps the actual consumer live after precommit storage rollback and processe
 		failedCallId = first.value.id
 		callbacks[0]?.()
 		await failedPreparation.promise
-		await vi.waitFor(() => expect([...privateEngine(engine).consumers][0]?.waiting).toBe(true))
+		await vi.waitFor(() => expect([...engineResponsibility(engine).consumers][0]?.waiting).toBe(true))
 		const rolledBack = await store.getCallWithRounds(first.value.id)
 		expect(rolledBack?.call.prepared).toBeUndefined()
 		expect(rolledBack?.call.settled).toBeUndefined()
@@ -2928,7 +2999,7 @@ it('keeps the actual consumer live after precommit storage rollback and processe
 		expect(afterRetry?.rounds[0]?.settled).toBeUndefined()
 	} finally {
 		store.saveCallPrepared = originalSave
-		privateEngine(engine).stopConsumers()
+		engineResponsibility(engine).stopConsumers()
 		try {
 			await consumer
 		} finally {
@@ -3009,8 +3080,8 @@ it.each([1, 2, 3])('keeps same-Engine consumers competing for one root (%i)', as
 		if (consumer) subscriptions.set(consumer, signal)
 		return Promise.resolve(() => {})
 	})
-	const runtime = privateEngine(engine)
-	const originalEnter = runtime.enterClaimedWork.bind(engine)
+	const runtime = engineResponsibility(engine)
+	const originalEnter = runtime.enterClaimedWork.bind(runtime)
 	runtime.enterClaimedWork = (operation, onClose) => {
 		const attempt = originalEnter(operation, onClose)
 		const consumer = consumerContext.getStore()
@@ -3115,8 +3186,8 @@ it.each([1, 2, 3])('keeps same-Engine consumers competing for one root (%i)', as
 			return acquired
 		})
 	}
-	const firstConsumer = consumerContext.run('consumer-1', () => engine.consume())
-	const secondConsumer = consumerContext.run('consumer-2', () => engine.consume())
+	const firstConsumer = consumerContext.run('consumer-1', () => createConsumerTest(engine).run())
+	const secondConsumer = consumerContext.run('consumer-2', () => createConsumerTest(engine).run())
 	const firstConsumerOutcome = observe(firstConsumer)
 	const secondConsumerOutcome = observe(secondConsumer)
 	const waitForConsumerStage = <Value>(
@@ -3167,11 +3238,11 @@ it.each([1, 2, 3])('keeps same-Engine consumers competing for one root (%i)', as
 		})
 		await waitForConsumerStage(loserScannedEmpty.promise)
 		await vi.waitFor(() => {
-			const states = [...privateEngine(engine).consumers]
+			const states = [...engineResponsibility(engine).consumers]
 			expect(states.filter((state) => state.attempt instanceof Promise)).toHaveLength(1)
 			expect(states.filter((state) => state.waiting)).toHaveLength(1)
 		})
-		const consumerStates = [...privateEngine(engine).consumers]
+		const consumerStates = [...engineResponsibility(engine).consumers]
 		const busyState = consumerStates.find((state) => state.attempt instanceof Promise)
 		if (!busyState?.attempt) throw new Error('Expected one actual consume attempt held at Source.load')
 		const busyAttempt = busyState.attempt
@@ -3257,7 +3328,7 @@ it.each([1, 2, 3])('keeps same-Engine consumers competing for one root (%i)', as
 			releaseSecondClaimCommit.resolve()
 			releaseWinnerSecondDiscovery.resolve()
 			releaseSecondRun.resolve()
-			privateEngine(engine).stopConsumers()
+			engineResponsibility(engine).stopConsumers()
 		} finally {
 			try {
 				await Promise.allSettled([...allAttempts, firstConsumer, secondConsumer])
@@ -3314,14 +3385,14 @@ it('delays subscription retry until timed scan and handles the next root after c
 		return candidate
 	}
 	const terminals = watchTerminalCommits(store)
-	const consumer = engine.consume()
+	const consumer = createConsumerTest(engine).run()
 	try {
 		await firstEmptyScan.promise
 		releaseFirstScan.resolve()
 		await yieldTurn()
 		expect(subscribeAttempts).toBe(1)
 		expect(scans).toBe(1)
-		expect([...privateEngine(engine).consumers][0]?.waiting).toBe(true)
+		expect([...engineResponsibility(engine).consumers][0]?.waiting).toBe(true)
 		const first = await createEngine(store, createResolver(node)).admit({ node: rootReference, input: 'timed' })
 		if (!first.ok) throw new Error('Expected first admitted root without a notification')
 		firstRootId = first.value.id
@@ -3347,7 +3418,7 @@ it('delays subscription retry until timed scan and handles the next root after c
 	} finally {
 		releaseFirstScan.resolve()
 		releaseIdleScan.resolve()
-		privateEngine(engine).stopConsumers()
+		engineResponsibility(engine).stopConsumers()
 		try {
 			await consumer
 		} finally {
@@ -3389,7 +3460,7 @@ it('commits a prepare failure before claim release and drains a queued real hear
 	}
 	const terminals = watchTerminalCommits(store)
 	const terminal = terminals.watch(admission.value.id)
-	const consumer = engine.consume()
+	const consumer = createConsumerTest(engine).run()
 	try {
 		await active.promise
 		await terminalStaged.promise
@@ -3400,12 +3471,12 @@ it('commits a prepare failure before claim release and drains a queued real hear
 			status: 'failure',
 			error: { code: 'validation', boundary: 'input', issues: [{ message: 'is not a string' }] },
 		})
-		await vi.waitFor(() => expect([...privateEngine(engine).consumers][0]?.waiting).toBe(true))
+		await vi.waitFor(() => expect([...engineResponsibility(engine).consumers][0]?.waiting).toBe(true))
 		expect(heartbeatWrites).toBe(0)
-		expect([...privateEngine(engine).consumers]).toHaveLength(1)
+		expect([...engineResponsibility(engine).consumers]).toHaveLength(1)
 	} finally {
 		releaseTerminal.resolve()
-		privateEngine(engine).stopConsumers()
+		engineResponsibility(engine).stopConsumers()
 		try {
 			await consumer
 		} finally {

@@ -10,8 +10,5 @@
 	},
 	"dependencies": {
 		"valleyed": "latest"
-	},
-	"devDependencies": {
-		"@gorchestra/core": "workspace:*"
 	}
 }

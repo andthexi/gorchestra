@@ -9,7 +9,7 @@
 ## Work guidance
 
 - Keep provider behavior within the accepted Source contract; expose only implemented package behavior.
-- Register TypeScript packages in the root project references and include package-local Vitest config in the package TypeScript project.
+- Register TypeScript packages in root `tsconfig.json`; package-level references are not inherited and should exist only when needed for that compiler graph. Include package-local Vitest config in the package TypeScript project.
 
 ## Child DOX Index
 

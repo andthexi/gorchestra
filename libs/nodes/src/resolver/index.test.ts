@@ -17,11 +17,13 @@ function deferred<Value>() {
 }
 
 class CallbackSource extends Source {
-	constructor(
-		private readonly select: Source['getVersion'],
-		private readonly acquire: Source['getNode'],
-	) {
+	readonly #select: Source['getVersion']
+	readonly #acquire: Source['getNode']
+
+	constructor(select: Source['getVersion'], acquire: Source['getNode']) {
 		super()
+		this.#select = select
+		this.#acquire = acquire
 	}
 
 	listPackages(): Promise<SourceResult<PackageMetadata[], never>> {
@@ -37,7 +39,7 @@ class CallbackSource extends Source {
 	}
 
 	getVersion(packageId: string, selector?: string) {
-		return selector === undefined ? this.select(packageId) : this.select(packageId, selector)
+		return selector === undefined ? this.#select(packageId) : this.#select(packageId, selector)
 	}
 
 	listNodes(): Promise<SourceResult<NodeMetadata[], 'package' | 'version'>> {
@@ -45,7 +47,7 @@ class CallbackSource extends Source {
 	}
 
 	getNode(packageId: string, version: string, nodeName: string) {
-		return this.acquire(packageId, version, nodeName)
+		return this.#acquire(packageId, version, nodeName)
 	}
 }
 

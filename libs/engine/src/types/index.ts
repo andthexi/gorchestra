@@ -68,19 +68,6 @@ export type EngineError =
 
 export type { ChildOutcomeError }
 
-export class StoreRefusalError extends Error {
-	#refusal = true
-
-	constructor(reason: string) {
-		super(`Store refused protected write: ${reason}`)
-		this.name = 'StoreRefusalError'
-	}
-
-	static is(error: unknown): error is StoreRefusalError {
-		return typeof error === 'object' && error !== null && #refusal in error
-	}
-}
-
 export interface Store {
 	tx<T>(callback: () => Promise<T>): Promise<T>
 	createCall(data: CreateCallData): Promise<string>
