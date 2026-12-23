@@ -1,8 +1,8 @@
 import { Schema, type Infer } from '@gorchestra/schema'
-import { s } from '@gorchestra/schema-language'
+import { language } from '@gorchestra/schema-language'
 import { expectTypeOf, it } from 'vitest'
 
-import { Node } from '@gorchestra/nodes'
+import { Node } from './index.js'
 import type {
 	ExecutionContext,
 	FailureDetails,
@@ -11,7 +11,9 @@ import type {
 	ProcessedNodeOutcome,
 	RawNodeOutcome,
 	ValidationError,
-} from '@gorchestra/nodes'
+} from './index.js'
+
+const s = language.compile()
 
 if (import.meta.vitest) {
 	const { expect } = import.meta.vitest

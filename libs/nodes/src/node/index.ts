@@ -9,7 +9,7 @@ import {
 	type JSONValue,
 } from '../protocol'
 
-export type { ChildRequest } from '../protocol'
+export type { ChildRequest } from '../protocol/index.js'
 
 export type ContractSchema = Schema<unknown, unknown>
 type ValidatedSchema<SchemaType extends ContractSchema> =

@@ -7,6 +7,6 @@
 
 ## Local contracts
 
-- Follow repository package conventions: source exports, package-local Vitest config, and one root-extended TypeScript project containing owned source, tests, and tool config.
+- Follow repository package conventions: source exports, package-local Vitest config, and one root-extended TypeScript project containing owned source, tests, and tool config. Internal implementation and tests import source modules through relative paths.
 - Keep Valleyed declared as `latest`; the workspace override owns its resolved version.
-- Add no package-level TypeScript project references or compiler-output policy changes.
+- Root owns declaration-only emit policy. Keep package declarations and build metadata under its own `node_modules/.cache`; do not add package-local emit policy beyond `noEmitOnError`, output location, or buildinfo path.

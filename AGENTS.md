@@ -76,6 +76,8 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 - Keep shared `@types/node` declarations aligned with the supported Node major declared in `pnpm-workspace.yaml`, regardless of the runtime used for tooling.
 - CI sets up the pinned Node and pnpm versions and invokes root `pnpm` commands directly on the runner. Keep dependency installation explicit and script-free; do not reintroduce a Docker wrapper or claim network/filesystem isolation for these checks.
 - For repo-wide source/config changes, run from repo root: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format`, and `pnpm fallow:audit --base <target-ref>`.
+- Root `tsconfig.json` owns declaration-only emit policy. Each library package owns distinct package-local declaration output and build metadata under `node_modules/.cache`. Keep Core, Nodes and InMemorySource in the full root project-reference typecheck and output qualification, including source, runtime-test source, TypeScript tool configs and required imported JSON inputs. Package exports remain authored TypeScript; generated outputs must not appear beside authored files or be imported, staged or committed.
+- For this Source PR's approved runtime acceptance, run complete Nodes and InMemorySource package suites through the Core-excluded aggregate prescribed by the accepted plan. All Core runtime tests are excluded from that local Source gate; shared static/build/security/dependency checks and required exact-head CI are not waived. Repository-wide quality commands and CI policy otherwise remain unchanged.
 
 ## Child DOX Index
 
@@ -84,3 +86,4 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 - `docs/RULES.md` — canonical project-wide source-module and testing conventions.
 - `libs/AGENTS.md` — workspace package contracts and package child index.
 - `docs/nodes/AGENTS.md` — accepted Nodes language and architectural decisions at `libs/nodes`; start at [context](docs/nodes/CONTEXT.md) and relevant [ADRs](docs/nodes/adr/).
+- `docs/sources/AGENTS.md` — concrete Source-provider documentation; start at the [InMemorySource context](docs/sources/inmemory/CONTEXT.md) and its package usage in `libs/sources/inmemory/README.md`.

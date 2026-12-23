@@ -5,27 +5,33 @@ This context defines the accepted language and relationships for reusable Nodes 
 ## Language
 
 **Node**:
-A reusable unit of authored executable behavior with a defined input, outcome and optional continuation or child requests. A Node is established and exported by a Package; its phase behavior is separate from host-owned admission and retained execution evidence.
+A reusable unit of authored executable behavior with a defined input, outcome and optional continuation or child requests. A Package exports Nodes; Node phase behavior is separate from host-owned admission and retained execution evidence.
 
 **Package**:
-A named, versioned collection of established Nodes made available together. A Package is selected and loaded through an explicit Source.
+A named collection whose version metadata and Nodes are provided by an explicit Source.
+
+**Package Version**:
+One exact Source-owned identity within a Package, with plain descriptive metadata. It may contain no Nodes.
 
 **Source**:
-An explicit provider boundary for selecting a Package version and retrieving that exact version. A Source owns its selection and version vocabulary.
+An explicit provider of Package, version and Node metadata and of executable Nodes. Only version selection interprets a Source-defined selector; exact Node acquisition preserves the selected version identity. Browsing metadata does not execute Node behavior.
 
 **Node Reference**:
 A request naming a Source, Package and Node, with an optional Source-defined selector. It identifies a requested selection, not a resolved version.
 
 **Pinned Node Reference**:
-A Node Reference whose selected version is captured explicitly. It preserves the identity needed to request that exact Package version later.
+A reference naming the explicit Source, Package, Node and selected exact version used for later acquisition without repeating version selection.
+
+**Node Metadata**:
+A Node's lookup name and description, separate from its executable instance.
 
 **Schema**:
 A reusable value validator. Node input, output, domain-error, and continuation contracts use Schemas without transforming the submitted value; raw and processed payloads retain the same value type. The generic framework and Gorchestra's shared Types and Rules are separate packages.
 
 ## Relationships
 
-- **Package → Node**: A Package exports the established Nodes that supply executable behavior; usages and AST descriptions do not construct alternate Node implementations.
-- **Source → Package**: A Source selects a Package version for a request and retrieves a Package by exact version; selection provenance remains explicit.
+- **Package → Node**: A Package exports Nodes that supply executable behavior; usages and AST descriptions do not construct alternate Node implementations.
+- **Source → Package Version → Node**: A Source provides Package and version metadata, interprets selectors when selecting a version, and retrieves a Node at an exact version and name. Metadata browsing remains separate from Node execution.
 - **Node → host**: A Node owns its local preparation, execution and outcome processing behavior. The host supplies structural contexts and owns admission, retained evidence and coordination of child requests.
 - **Node Reference → Pinned Node Reference**: Resolving a request captures the selected version as a separate pinned identity; later exact loading uses that captured identity rather than repeating selection.
 - **Node → Schema**: A Node declares Schemas for its four value contracts. Valleyed remains in use for protocol, acquisition, child-request, and outcome-envelope validation.

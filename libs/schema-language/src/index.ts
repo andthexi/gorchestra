@@ -1,1 +1,1 @@
-export { commonLanguage, commonTypes, s } from './common'
+export { language } from './language.js'

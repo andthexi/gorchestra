@@ -14,9 +14,9 @@ import { dirname, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import ts from 'typescript'
-import { expect, expectTypeOf, it } from 'vitest'
+import { expect, it, expectTypeOf } from 'vitest'
 
-import { Argument, Language, Rule, Schema, Type, type Infer } from '@gorchestra/schema'
+import { Argument, Language, Rule, Schema, Type, type Infer } from './index.js'
 
 type TupleValue<Elements extends readonly Schema<unknown, unknown>[]> = {
 	-readonly [Index in keyof Elements]: Infer<Elements[Index]>
@@ -49,11 +49,6 @@ const compatibleOutput = Type.composite({
 	validate: (_value: number) => true,
 	factory: (create) => () => create<number>(() => true),
 })
-const incompatibleCompositeSource = `Type.composite({ validate: (_value: number) => true, factory: create => () => create<string>(() => true) })`
-const compatibleCompositeSource = `Type.composite({ validate: (_value: number) => true, factory: create => () => create<number>(() => true) })`
-void incompatibleCompositeSource
-void compatibleCompositeSource
-
 const boxType = Type.composite({
 	arguments: [Argument.schema()],
 	validate: (_value: { value: unknown }) => true,
@@ -408,6 +403,17 @@ it('emits declarations and typechecks a strict consumer against source and emitt
 	try {
 		const packageOptions = readCompilerOptions(resolve(packageRoot, 'tsconfig.json'))
 		const rootOptions = readCompilerOptions(resolve(repositoryRoot, 'tsconfig.json'))
+		const importMetaTypes = ts.resolveModuleName(
+			'vitest/importMeta',
+			resolve(packageRoot, 'src/index.ts'),
+			packageOptions,
+			ts.sys,
+		).resolvedModule?.resolvedFileName
+		if (importMetaTypes === undefined) throw new Error('Unable to resolve Vitest importMeta declarations')
+		const vitestTypes = resolve(dirname(importMetaTypes), 'dist/index.d.ts')
+		const typeSupportFile = resolve(temporaryRoot, 'type-support.d.ts')
+		const typeSupport = `declare global { interface ImportMeta { readonly vitest?: typeof import('${vitestTypes}') } }\nexport {}\n`
+		writeFileSync(typeSupportFile, typeSupport)
 		const emittedRoot = resolve(temporaryRoot, 'declarations')
 		const sourceConsumerRoot = resolve(temporaryRoot, 'consumer/source')
 		const declarationConsumerRoot = resolve(temporaryRoot, 'consumer/declarations')
@@ -442,7 +448,7 @@ Type.composite({ rules: { min: minimum }, validate: (_value: string) => true, fa
 // @ts-expect-error composite factories must return a Schema
 Type.composite({ validate: (_value: number) => true, factory: _create => () => ({}) })`
 		writeFileSync(sourceConsumerFile, consumer)
-		const sourceProbeOptions: ts.CompilerOptions = {
+		const sourceConsumerOptions: ts.CompilerOptions = {
 			...rootOptions,
 			composite: false,
 			declaration: false,
@@ -450,17 +456,19 @@ Type.composite({ validate: (_value: number) => true, factory: _create => () => (
 			emitDeclarationOnly: false,
 			incremental: false,
 			noEmit: true,
-			types: [],
+			types: ['node', 'vitest/importMeta'],
 			paths: {},
+			baseUrl: packageRoot,
+			ignoreDeprecations: '6.0',
 		}
-		delete sourceProbeOptions.rootDir
-		delete sourceProbeOptions.tsBuildInfoFile
+		delete sourceConsumerOptions.rootDir
+		delete sourceConsumerOptions.tsBuildInfoFile
 		const positiveTypeConsumer = `${typeProofConsumer}
 Type.composite({ validate: (_value: number) => true, factory: create => () => create<number>(() => true) })`
 		const positiveFile = resolve(sourceConsumerRoot, 'positive.ts')
 		writeFileSync(positiveFile, positiveTypeConsumer)
 		const positiveDiagnostics = diagnostics(
-			ts.createProgram({ rootNames: [positiveFile], options: sourceProbeOptions }),
+			ts.createProgram({ rootNames: [typeSupportFile, positiveFile], options: sourceConsumerOptions }),
 		)
 		expect(positiveDiagnostics, positiveDiagnostics.join('\\n')).toEqual([])
 		const negativeTypeConsumer = `${typeProofConsumer}
@@ -468,7 +476,7 @@ Type.composite({ rules: { min: minimum }, validate: (_value: string) => true, fa
 		const negativeFile = resolve(sourceConsumerRoot, 'negative.ts')
 		writeFileSync(negativeFile, negativeTypeConsumer)
 		const negativeDiagnostics = diagnostics(
-			ts.createProgram({ rootNames: [negativeFile], options: sourceProbeOptions }),
+			ts.createProgram({ rootNames: [typeSupportFile, negativeFile], options: sourceConsumerOptions }),
 		)
 		expect(negativeDiagnostics).toHaveLength(1)
 		expect(negativeDiagnostics[0]).toContain("Property 'min' is missing in type")
@@ -479,7 +487,10 @@ Type.composite({ rules: { min: minimum }, validate: (_value: string) => true, fa
 Type.composite({ rules: { min: minimum }, validate: (_value: string) => true, factory: create => () => create<string>(() => true) })`,
 		)
 		const generatedMethodControlDiagnostics = diagnostics(
-			ts.createProgram({ rootNames: [generatedMethodControlFile], options: sourceProbeOptions }),
+			ts.createProgram({
+				rootNames: [typeSupportFile, generatedMethodControlFile],
+				options: sourceConsumerOptions,
+			}),
 		)
 		expect(generatedMethodControlDiagnostics, generatedMethodControlDiagnostics.join('\\n')).toEqual([])
 		const incompatibleFactoryFile = resolve(sourceConsumerRoot, 'incompatible-factory.ts')
@@ -489,7 +500,7 @@ Type.composite({ rules: { min: minimum }, validate: (_value: string) => true, fa
 Type.composite({ validate: (_value: number) => true, factory: create => () => create<string>(() => true) })`,
 		)
 		const incompatibleFactoryDiagnostics = diagnostics(
-			ts.createProgram({ rootNames: [incompatibleFactoryFile], options: sourceProbeOptions }),
+			ts.createProgram({ rootNames: [typeSupportFile, incompatibleFactoryFile], options: sourceConsumerOptions }),
 		)
 		expect(incompatibleFactoryDiagnostics).toHaveLength(1)
 		expect(incompatibleFactoryDiagnostics[0]).toContain("Type 'string' is not assignable to type 'number'")
@@ -527,7 +538,13 @@ Type.composite({ validate: (_value: number) => true, factory: create => () => cr
 				sha256: sha256(readFileSync(fileName, 'utf8')),
 			}))
 			.sort((left, right) => left.path.localeCompare(right.path))
-		expect(declarationFiles.map(({ path }) => path)).toEqual(['src/framework/index.d.ts', 'src/index.d.ts'])
+		const sourceModuleNames = new Set(
+			emitter
+				.getSourceFiles()
+				.filter(({ fileName }) => fileName.startsWith(resolve(packageRoot, 'src') + '/'))
+				.map(({ fileName }) => relative(packageRoot, fileName).replace(/\.ts$/u, '.d.ts').split(sep).join('/')),
+		)
+		expect(declarationFiles.map(({ path }) => path).sort()).toEqual([...sourceModuleNames].sort())
 		expect(declarationFiles.every(({ sha256: hash }) => /^[0-9a-f]{64}$/.test(hash))).toBe(true)
 		writeFileSync(
 			resolve(emittedRoot, 'package.json'),
@@ -544,18 +561,27 @@ Type.composite({ validate: (_value: number) => true, factory: create => () => cr
 			declarationMap: false,
 			emitDeclarationOnly: false,
 			incremental: false,
-			noEmit: true,
 			types: [],
+			paths: {},
+			moduleResolution: ts.ModuleResolutionKind.Bundler,
+			customConditions: [],
+			noEmit: true,
+			baseUrl: packageRoot,
+			ignoreDeprecations: '6.0',
 		}
 		delete consumerOptions.rootDir
 		delete consumerOptions.tsBuildInfoFile
-		const sourceConsumer = ts.createProgram({ rootNames: [sourceConsumerFile], options: consumerOptions })
+		const sourceConsumer = ts.createProgram({
+			rootNames: [typeSupportFile, sourceConsumerFile],
+			options: consumerOptions,
+		})
 		const declarationConsumer = ts.createProgram({
-			rootNames: [declarationConsumerFile],
+			rootNames: [typeSupportFile, declarationConsumerFile],
 			options: consumerOptions,
 		})
 		const sourceDiagnostics = diagnostics(sourceConsumer)
 		const declarationDiagnostics = diagnostics(declarationConsumer)
+		expect(sourceDiagnostics).toEqual([])
 		expect(declarationDiagnostics, declarationDiagnostics.join('\n')).toEqual([])
 
 		const sourceResolution = moduleResolution('@gorchestra/schema', sourceConsumerFile, consumerOptions)

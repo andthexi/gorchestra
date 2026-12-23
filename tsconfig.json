@@ -3,6 +3,8 @@
 	"extends": "xi-configs/tsconfig/node-library-ts-source",
 	"compilerOptions": {
 		"types": ["node", "vitest/importMeta"],
+		"noEmit": false,
+		"emitDeclarationOnly": true,
 		"exactOptionalPropertyTypes": true,
 		"noUncheckedIndexedAccess": true,
 		"noImplicitOverride": true,
@@ -19,6 +21,7 @@
 		{ "path": "./libs/core" },
 		{ "path": "./libs/nodes" },
 		{ "path": "./libs/schema" },
-		{ "path": "./libs/schema-language" }
+		{ "path": "./libs/schema-language" },
+		{ "path": "./libs/sources/inmemory" }
 	]
 }

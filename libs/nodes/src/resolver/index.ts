@@ -1,52 +1,52 @@
-import { v, PipeError } from 'valleyed'
+import { v } from 'valleyed'
+import type { PipeError } from 'valleyed'
 
-import type { ContractSchema, Node as NodeType } from '../node'
-import { Node } from '../node/index.js'
-import { strictObjectPipe, nonblankStringPipe, nodeReferencePipe, pinnedNodeReferencePipe } from '../protocol'
-import type { NodeReference, PinnedNodeReference } from '../protocol'
+import type { ContractSchema, Node } from '../node/index.js'
+import { nodeReferencePipe, pinnedNodeReferencePipe } from '../protocol/index.js'
+import type { NodeReference, PinnedNodeReference } from '../protocol/index.js'
+import { getNodeResultPipe, getVersionResultPipe } from '../source/index.js'
+import type { Source } from '../source/index.js'
 
-export type EstablishedNode = NodeType<
+type AcquiredNode = Node<
 	ContractSchema | undefined,
 	ContractSchema,
 	ContractSchema | undefined,
 	ContractSchema | undefined
 >
-export type SourceLoadResult =
-	{ status: 'success'; package: Package } | { status: 'not-found' } | { status: 'failure'; error: string }
-export type SourceResolveResult =
-	{ status: 'success'; version: string } | { status: 'not-found' } | { status: 'failure'; error: string }
-
-export abstract class Source {
-	abstract resolve(packageId: string, selector?: string): SourceResolveResult | Promise<SourceResolveResult>
-	abstract load(packageId: string, version: string): SourceLoadResult | Promise<SourceLoadResult>
-}
-
-export type Package = {
-	version: string
-	nodes: Record<string, EstablishedNode>
-}
 
 export type ResolutionError =
 	| { code: 'validation'; messages: { message: string; path?: string }[] }
-	| { code: 'not-found'; target: 'source' | 'package' | 'node' }
+	| { code: 'not-found'; target: 'source' | 'package' | 'version' | 'node' }
 	| { code: 'acquisition'; message: string }
 
-export type LoadResult = { status: 'success'; node: EstablishedNode } | { status: 'failure'; error: ResolutionError }
-export type ResolveResult =
-	| { status: 'success'; node: EstablishedNode; reference: PinnedNodeReference }
+export type LoadResult =
+	| {
+			status: 'success'
+			node: Node<
+				ContractSchema | undefined,
+				ContractSchema,
+				ContractSchema | undefined,
+				ContractSchema | undefined
+			>
+	  }
 	| { status: 'failure'; error: ResolutionError }
-
-type CacheKey = { source: string; package: string; version: string }
-type PackageLoad = { status: 'success'; value: Package } | { status: 'failure'; error: ResolutionError }
-
-const instanceNodePipe = v.instanceOf<EstablishedNode>(
-	Node as unknown as Parameters<typeof v.instanceOf<EstablishedNode>>[0],
-)
+export type ResolveResult =
+	| {
+			status: 'success'
+			node: Node<
+				ContractSchema | undefined,
+				ContractSchema,
+				ContractSchema | undefined,
+				ContractSchema | undefined
+			>
+			reference: PinnedNodeReference
+	  }
+	| { status: 'failure'; error: ResolutionError }
 
 export class NodeResolver {
 	private readonly sources: Readonly<Record<string, Source>>
-	private readonly packages: Map<string, PackageLoad> = new Map()
-	private readonly inFlightPackages: Map<string, Promise<PackageLoad>> = new Map()
+	private readonly nodes: Map<string, AcquiredNode> = new Map()
+	private readonly inFlightNodes: Map<string, Promise<LoadResult>> = new Map()
 
 	constructor(config: { sources: Record<string, Source> }) {
 		this.sources = config.sources
@@ -66,35 +66,47 @@ export class NodeResolver {
 		try {
 			selection =
 				reference.selector === undefined
-					? await source.resolve(reference.package)
-					: await source.resolve(reference.package, reference.selector)
+					? await source.getVersion(reference.package)
+					: await source.getVersion(reference.package, reference.selector)
 		} catch {
-			return { status: 'failure', error: { code: 'acquisition', message: 'Package selection failed' } }
+			return acquisitionFailure('Package version selection failed')
 		}
 
-		const parsedSelection = parseSourceResolveResult(selection)
-		switch (parsedSelection.status) {
-			case 'not-found':
-				return { status: 'failure', error: { code: 'not-found', target: 'package' } }
-			case 'failure':
-				return acquisitionFailure(parsedSelection.message)
-			case 'success':
-				break
+		let version: string
+		try {
+			const parsedSelection = v.validate(getVersionResultPipe, selection)
+			if (!parsedSelection.valid) return acquisitionFailure('Invalid Package version selection')
+			switch (parsedSelection.value.status) {
+				case 'not-found':
+					return { status: 'failure', error: { code: 'not-found', target: parsedSelection.value.target } }
+				case 'failure':
+					return acquisitionFailure(parsedSelection.value.error)
+				case 'success':
+					version = parsedSelection.value.value.version
+					break
+				default:
+					throw new Error('Unsupported Source version selection result')
+			}
+		} catch {
+			return acquisitionFailure('Invalid Package version selection')
 		}
 
-		const key = { source: reference.source, package: reference.package, version: parsedSelection.version }
-		const loaded = await this.loadPackage(source, key)
+		const loaded = await this.loadNode(source, {
+			source: reference.source,
+			package: reference.package,
+			node: reference.node,
+			version,
+		})
 		if (loaded.status === 'failure') return loaded
-		const node = Object.hasOwn(loaded.value.nodes, reference.node) ? loaded.value.nodes[reference.node] : undefined
-		if (!node) return { status: 'failure', error: { code: 'not-found', target: 'node' } }
+
 		return {
 			status: 'success',
-			node,
+			node: loaded.node,
 			reference: {
 				source: reference.source,
 				package: reference.package,
 				node: reference.node,
-				version: parsedSelection.version,
+				version,
 			},
 		}
 	}
@@ -108,103 +120,59 @@ export class NodeResolver {
 			}
 		const source = Object.hasOwn(this.sources, reference.source) ? this.sources[reference.source] : undefined
 		if (!source) return { status: 'failure', error: { code: 'not-found', target: 'source' } }
-		const key = { source: reference.source, package: reference.package, version: reference.version }
-		const loaded = await this.loadPackage(source, key)
-		if (loaded.status === 'failure') return loaded
-		const node = Object.hasOwn(loaded.value.nodes, reference.node) ? loaded.value.nodes[reference.node] : undefined
-		if (!node) return { status: 'failure', error: { code: 'not-found', target: 'node' } }
-		return { status: 'success', node }
+
+		return this.loadNode(source, reference)
 	}
 
-	private async loadPackage(source: Source, key: CacheKey): Promise<PackageLoad> {
-		const cacheId = JSON.stringify([key.source, key.package, key.version])
-		const cached = this.packages.get(cacheId)
-		if (cached) return cached
+	private loadNode(source: Source, reference: PinnedNodeReference): Promise<LoadResult> {
+		const cacheId = JSON.stringify([reference.source, reference.package, reference.version, reference.node])
+		const cached = this.nodes.get(cacheId)
+		if (cached) return Promise.resolve({ status: 'success', node: cached })
 
-		let loading = this.inFlightPackages.get(cacheId)
-		if (!loading) {
-			loading = this.beginPackageLoad(source, key, cacheId)
-			this.inFlightPackages.set(cacheId, loading)
-		}
+		const pending = this.inFlightNodes.get(cacheId)
+		if (pending) return pending
 
-		return loading
-	}
+		const acquisition = Promise.resolve().then(async (): Promise<LoadResult> => {
+			let acquired: unknown
+			try {
+				acquired = await source.getNode(reference.package, reference.version, reference.node)
+			} catch {
+				return acquisitionFailure('Node acquisition failed')
+			}
 
-	private beginPackageLoad(source: Source, key: CacheKey, cacheId: string): Promise<PackageLoad> {
-		const pending = this.loadPackageFromSource(source, key, cacheId).finally(() => {
-			if (this.inFlightPackages.get(cacheId) === pending) this.inFlightPackages.delete(cacheId)
+			try {
+				const parsedAcquisition = v.validate(getNodeResultPipe, acquired)
+				if (!parsedAcquisition.valid) return acquisitionFailure('Invalid Node acquisition')
+				switch (parsedAcquisition.value.status) {
+					case 'not-found':
+						return {
+							status: 'failure',
+							error: { code: 'not-found', target: parsedAcquisition.value.target },
+						}
+					case 'failure':
+						return acquisitionFailure(parsedAcquisition.value.error)
+					case 'success': {
+						const node = parsedAcquisition.value.value
+						this.nodes.set(cacheId, node)
+						return { status: 'success', node }
+					}
+					default:
+						throw new Error('Unsupported Source Node acquisition result')
+				}
+			} catch {
+				return acquisitionFailure('Invalid Node acquisition')
+			}
 		})
-		return pending
-	}
-
-	private async loadPackageFromSource(source: Source, key: CacheKey, cacheId: string): Promise<PackageLoad> {
-		let result: unknown
-		try {
-			result = await source.load(key.package, key.version)
-		} catch {
-			return { status: 'failure', error: { code: 'acquisition', message: 'Package load failed' } }
-		}
-		return this.validateLoadedPackage(result, key, cacheId)
-	}
-
-	private validateLoadedPackage(result: unknown, key: CacheKey, cacheId: string): PackageLoad {
-		try {
-			const notFound = v.validate(sourceLoadNotFoundPipe, result)
-			if (notFound.valid) return { status: 'failure', error: { code: 'not-found', target: 'package' } }
-			const failed = v.validate(sourceFailurePipe, result)
-			if (failed.valid) return acquisitionFailure(failed.value.error)
-			const loaded = v.validate(sourceLoadSuccessPipe, result)
-			if (!loaded.valid) return acquisitionFailure('Invalid Package')
-			return this.validatePackageEnvelope(loaded.value.package, key, cacheId)
-		} catch {
-			return acquisitionFailure('Invalid Package')
-		}
-	}
-
-	private validatePackageEnvelope(packageValue: unknown, key: CacheKey, cacheId: string): PackageLoad {
-		const parsed = compiledPackagePipe(packageValue)
-		if (parsed instanceof PipeError) return acquisitionFailure('Invalid Package')
-		if (parsed.version !== key.version) return acquisitionFailure('Invalid Package')
-		const loaded: PackageLoad = { status: 'success', value: packageValue as Package }
-		this.packages.set(cacheId, loaded)
-		return loaded
+		const pendingResult = acquisition.finally(() => {
+			if (this.inFlightNodes.get(cacheId) === pendingResult) this.inFlightNodes.delete(cacheId)
+		})
+		this.inFlightNodes.set(cacheId, pendingResult)
+		return pendingResult
 	}
 }
-const sourceFailurePipe = strictObjectPipe({ status: v.eq('failure'), error: v.string() })
-const sourceResolveNotFoundPipe = strictObjectPipe({ status: v.eq('not-found') })
-const sourceLoadNotFoundPipe = strictObjectPipe({ status: v.eq('not-found') })
-const sourceLoadSuccessPipe = strictObjectPipe({ status: v.eq('success'), package: v.any<unknown>() })
-const sourceResolveFailurePipe = strictObjectPipe({ status: v.eq('failure'), error: v.string() })
-const sourceResolveSuccessPipe = strictObjectPipe({
-	status: v.eq('success'),
-	version: nonblankStringPipe,
-})
-
-const packagePipe = strictObjectPipe({
-	version: nonblankStringPipe,
-	nodes: v.record(nonblankStringPipe, instanceNodePipe),
-})
-const compiledPackagePipe = v.compile(packagePipe, { allErrors: true })
 
 function projectPipeErrors(error: PipeError): { message: string; path?: string }[] {
 	return error.messages.map(({ message, path }) => (path === undefined ? { message } : { message, path }))
-}
-
-function parseSourceResolveResult(
-	value: unknown,
-): { status: 'success'; version: string } | { status: 'not-found' } | { status: 'failure'; message: string } {
-	try {
-		const notFound = v.validate(sourceResolveNotFoundPipe, value)
-		if (notFound.valid) return { status: 'not-found' }
-		const failed = v.validate(sourceResolveFailurePipe, value)
-		if (failed.valid) return { status: 'failure', message: failed.value.error }
-		const selected = v.validate(sourceResolveSuccessPipe, value)
-		return selected.valid
-			? { status: 'success', version: selected.value.version }
-			: { status: 'failure', message: 'Invalid Package selection' }
-	} catch {
-		return { status: 'failure', message: 'Invalid Package selection' }
-	}
 }
 
 function acquisitionFailure(message: string): { status: 'failure'; error: ResolutionError } {

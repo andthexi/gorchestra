@@ -4,7 +4,10 @@
 	"compilerOptions": {
 		"composite": true,
 		"rootDir": ".",
+		"noEmitOnError": true,
+		"outDir": "./node_modules/.cache/tsc",
 		"tsBuildInfoFile": "./node_modules/.cache/tsbuildinfo/nodes.tsbuildinfo"
 	},
-	"include": ["src/**/*.ts", "vitest.config.ts"]
+	"include": ["src/**/*.ts", "vitest.config.ts"],
+	"references": [{ "path": "../schema" }, { "path": "../schema-language" }]
 }

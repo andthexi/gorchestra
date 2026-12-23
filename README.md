@@ -1,17 +1,18 @@
 # Gorchestra
 
-Gorchestra is a goal-oriented delivery orchestration project. This repository contains reusable Core, Schema, and Nodes packages; no application entrypoint or Consumer app is implemented.
+Gorchestra is a goal-oriented delivery orchestration project. This repository contains the reusable Core orchestration package, the reusable Nodes package, a concrete in-memory Source provider, and generic and Gorchestra-specific Schema packages; no application entrypoint or Consumer app is implemented.
 
 ## Workspace layout
 
-This repo is a private pnpm workspace. The root `package.json` owns shared TypeScript, lint, formatting, and tests. `pnpm-workspace.yaml` includes packages under `libs/*`.
+This repo is a private pnpm workspace. The root `package.json` owns shared TypeScript, lint, formatting, and tests. `pnpm-workspace.yaml` includes packages under `libs/*` and `libs/*/*`. Root owns declaration-only emit policy; each TypeScript package owns its full input scope and isolated cache outputs.
 
 Current workspace packages:
 
 - `libs/core` (`@gorchestra/core`) — the Portfolio-level implementation package, exported directly from TypeScript source. It provides native storage opening, explicit setup/migration, shared cleanup, attributed Project/Secret/Asset operations, Core-owned Secret protection, derived Secret usages, Memory hierarchy and immutable Revision operations, plus encrypted Portfolio export and atomic import. See [package status](libs/core/README.md) and [domain context](docs/core/CONTEXT.md).
-- `libs/schema` (`@gorchestra/schema`) — generic validation-only schema framework with no built-in Gorchestra Type or Rule catalog. See [package usage](libs/schema/README.md) and [Schema context](docs/schema/CONTEXT.md).
+- `libs/schema` (`@gorchestra/schema`) — generic validation-only Schema framework with no built-in Gorchestra Type or Rule catalog. See [package usage](libs/schema/README.md) and [Schema context](docs/schema/CONTEXT.md).
 - `libs/schema-language` (`@gorchestra/schema-language`) — shared concrete Gorchestra Types and Rules built on the generic framework. See [package usage](libs/schema-language/README.md) and [Schema context](docs/schema/CONTEXT.md).
-- `libs/nodes` (`@gorchestra/nodes`) — private ESM package for Package-exported executable Nodes and explicit Source acquisition. Four Node value contracts use reusable Schemas; Valleyed remains for protocol validation. Production Source adapters and Engine machinery are excluded. See [package usage](libs/nodes/README.md), [domain context](docs/nodes/CONTEXT.md) and [architectural decisions](docs/nodes/adr/).
+- `libs/nodes` (`@gorchestra/nodes`) — reusable Package-exported Nodes and the shared Source contract. Four Node value contracts use Schemas; Valleyed remains for protocol validation. See [package usage](libs/nodes/README.md), [domain context](docs/nodes/CONTEXT.md) and [architectural decisions](docs/nodes/adr/).
+- `libs/sources/inmemory` (`@gorchestra/source-inmemory`) — a concrete Nodes Source provider backed by a caller-supplied in-memory catalog. See [package usage](libs/sources/inmemory/README.md) and [provider context](docs/sources/inmemory/CONTEXT.md).
 
 ## Core documentation
 
@@ -40,7 +41,7 @@ pnpm fallow:audit --base origin/main
 
 The audit base above is an example: supply the branch or commit you intend to compare against. CI supplies the PR target's commit from the event, not a fixed branch or the source branch's upstream.
 
-Use the Node and pnpm versions pinned in `pnpm-workspace.yaml` and `package.json`. Root quality gates cover the monorepo: ESLint and Prettier check maintained repository files, TypeScript builds the root project-reference graph, pnpm runs package tests sequentially, and Fallow uses the root configuration. No application startup or package preparation is needed. `lint-staged` lints staged JavaScript/TypeScript and formats supported staged files regardless of directory. `prepare` installs Git hooks when explicitly invoked or lifecycle scripts are enabled. `verifyDepsBeforeRun: error` rejects missing or out-of-sync dependencies instead of installing implicitly.
+Use the Node and pnpm versions pinned in `pnpm-workspace.yaml` and `package.json`. Root quality gates cover the monorepo: ESLint and Prettier check maintained repository files, TypeScript builds the root project-reference graph, pnpm runs package tests sequentially, and Fallow uses the root configuration. Root owns declaration-only emit policy; each TypeScript package owns its full input scope and isolated declaration/cache output. No application startup or package preparation is needed. `lint-staged` lints staged JavaScript/TypeScript and formats supported staged files regardless of directory. `prepare` installs Git hooks when explicitly invoked or lifecycle scripts are enabled. `verifyDepsBeforeRun: error` rejects missing or out-of-sync dependencies instead of installing implicitly.
 
 The normal scoped foundation test command is:
 

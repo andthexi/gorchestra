@@ -21,6 +21,7 @@ The `docs/nodes/` tree records accepted Nodes language, relationships and archit
 ## Work Guidance
 
 - Keep package status and usage in [`libs/nodes/README.md`](../../libs/nodes/README.md); link to source for exact contracts rather than copying implementation details here.
+- Concrete Source-provider context and usage live under [`docs/sources/`](../sources/AGENTS.md) and in each provider package; the in-memory provider is [`@gorchestra/source-inmemory`](../../libs/sources/inmemory/README.md).
 - Keep accepted design distinct from implemented behavior. Do not document behavior as implemented without source-backed evidence.
 
 ## Verification
