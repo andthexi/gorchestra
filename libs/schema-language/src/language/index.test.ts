@@ -81,7 +81,7 @@ it('validates nested object, list, tuple, and box values without mutating submit
 	expect(invalid).toEqual(invalidBefore)
 })
 
-it('round-trips common language definitions, metadata, and repeated min applications through exact JSON restore', () => {
+it('round-trips common language definitions, metadata, and repeated min applications through exact JSON restore', async () => {
 	const schema = s
 		.object({
 			name: s.string().min(2, 'Short').min(4, 'Too short').metadata({ label: 'Person name' }),
@@ -117,19 +117,19 @@ it('round-trips common language definitions, metadata, and repeated min applicat
 		label: 'Profile',
 	})
 	expect(restored.describe()).toEqual(description)
-	expect(restored.validate({ name: 'Alice', tags: ['x'], pair: ['x', 1] })).toEqual({
+	expect(await restored.validateAsync({ name: 'Alice', tags: ['x'], pair: ['x', 1] })).toEqual({
 		valid: true,
 		value: { name: 'Alice', tags: ['x'], pair: ['x', 1] },
 	})
-	expect(restored.validate({ name: 'A', tags: ['x'], pair: ['x', 1] })).toEqual({
+	expect(await restored.validateAsync({ name: 'A', tags: ['x'], pair: ['x', 1] })).toEqual({
 		valid: false,
 		errors: [{ path: ['name'], messages: ['Short', 'Too short'] }],
 	})
-	expect(restored.validate({ name: 'Alice', tags: [], pair: ['x', 1] })).toEqual({
+	expect(await restored.validateAsync({ name: 'Alice', tags: [], pair: ['x', 1] })).toEqual({
 		valid: false,
 		errors: [{ path: ['tags'], messages: ['Too short'] }],
 	})
-	expect(restored.validate({ name: 'Alice', tags: ['x'], pair: ['x'] })).toEqual({
+	expect(await restored.validateAsync({ name: 'Alice', tags: ['x'], pair: ['x'] })).toEqual({
 		valid: false,
 		errors: [{ path: ['pair'], messages: ['Must be a tuple of exactly 2 elements'] }],
 	})
@@ -137,7 +137,7 @@ it('round-trips common language definitions, metadata, and repeated min applicat
 })
 
 it('composes a public Schema from @gorchestra/schema with language factories', () => {
-	const packageSchema = Schema.from<{ readonly code: string }>((value) => {
+	const packageSchema = Schema.from<{ readonly code: string }>('packageSchema', (value) => {
 		const candidate = value as { readonly code?: unknown } | null
 		return candidate !== null && typeof candidate === 'object' && typeof candidate.code === 'string'
 			? { valid: true, value: candidate as { readonly code: string } }

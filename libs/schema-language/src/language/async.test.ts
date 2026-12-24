@@ -4,6 +4,7 @@ import { expect, it } from 'vitest'
 import { language, s } from './index.js'
 
 const asyncText = SchemaInstance.from<string, true>(
+	'asyncText',
 	(value) =>
 		Promise.resolve(
 			typeof value === 'string'

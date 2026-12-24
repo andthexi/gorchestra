@@ -1,5 +1,5 @@
-import { Argument, Schema, Type } from '@gorchestra/schema'
-import type { Schema as SchemaInstance, ValidationError, Validator } from '@gorchestra/schema'
+import { Argument, Language, Schema as SchemaInstance, Type } from '@gorchestra/schema'
+import type { ValidationError, Validator } from '@gorchestra/schema'
 
 import { collectChildren, prefixError } from './shared.js'
 
@@ -37,12 +37,12 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates a boxed value and prefixes child errors', () => {
-		const child = Schema.from<string>((value) =>
+		const child = SchemaInstance.from<string>('child', (value) =>
 			typeof value === 'string'
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
-		const box = boxType.compile(child)
+		const box = Language.from({ box: boxType }).compile().box(child)
 		expect(box.validate({ value: 2 })).toEqual({
 			valid: false,
 			errors: [{ path: ['value'], messages: ['Must be text'] }],

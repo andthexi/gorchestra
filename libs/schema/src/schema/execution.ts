@@ -7,7 +7,7 @@ import type {
 	ValidationResult,
 } from '../shared.js'
 import type { Schema } from './index.js'
-import { schemaState } from './state.js'
+import { readSchemaState } from './shared.js'
 import type { SchemaState } from './state.js'
 
 class ErrorCollector {
@@ -31,7 +31,7 @@ class ErrorCollector {
 }
 
 function stateFor(schema: object): SchemaState {
-	return check<SchemaState>(schemaState.get(schema), (input) => input !== undefined, 'Invalid Schema state')
+	return readSchemaState(schema)
 }
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
@@ -150,8 +150,9 @@ export async function validateSchemaAsync<Value, Rules, Async extends boolean>(
 ): Promise<SchemaValidation<Value>> {
 	const state = stateFor(schema)
 	if (!state.async) return validateSchemaSync(schema, value)
-	const returned: unknown = state.validator(value, createExecution(state.ownAsync || state.childAsync))
-	if (!state.ownAsync && !state.childAsync && isPromiseLike(returned)) {
+	const executionMode = state.ownAsync || state.childAsync
+	const returned: unknown = state.validator(value, createExecution(executionMode))
+	if (!executionMode && isPromiseLike(returned)) {
 		discardUnexpectedThenable(returned)
 		throw new Error('Synchronous Schema validator returned a thenable')
 	}

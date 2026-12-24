@@ -3,6 +3,28 @@ import type { ArgumentDescription } from '../shared.js'
 import type { Arguments } from './index.js'
 import { checkedDescriptor } from './shared.js'
 
+export type ArgumentAsync<Value> =
+	Value extends Schema<unknown, unknown, infer Async>
+		? Async
+		: Value extends readonly unknown[]
+			? true extends { [Key in keyof Value]: [ArgumentAsync<Value[Key]>] extends [true] ? true : false }[number]
+				? true
+				: AnyAsync<ArgumentAsync<Value[number]>>
+			: Value extends Record<string, unknown>
+				? true extends {
+						[Key in keyof Value]: [ArgumentAsync<Value[Key]>] extends [true] ? true : false
+					}[keyof Value]
+					? true
+					: AnyAsync<ArgumentAsync<Value[keyof Value]>>
+				: false
+export type AnyAsync<Async> = [Async] extends [never]
+	? false
+	: [Async] extends [false]
+		? false
+		: [Async] extends [true]
+			? true
+			: boolean
+
 export function argumentCapability(values: readonly unknown[], descriptors: Arguments): boolean {
 	return descriptors.some((descriptor, index) =>
 		argumentValueCapability(values[index], checkedDescriptor(descriptor)),

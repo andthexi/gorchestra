@@ -1,8 +1,11 @@
+import type { AnyAsync, ArgumentAsync } from '../argument/capability.js'
 import type { Rule } from '../rule/index.js'
 import type { Schema } from './index.js'
 
 export type CompiledAsync<Compile extends (...args: never[]) => unknown> =
 	ReturnType<Compile> extends Schema<unknown, unknown, infer Async> ? Async : false
+export type AppliedAsync<Base extends boolean, Compile extends (...args: never[]) => unknown> =
+	Base | CompiledAsync<Compile>
 export type SchemaWithRules<
 	Instance extends Schema<unknown, unknown, boolean>,
 	Rules,
@@ -10,12 +13,18 @@ export type SchemaWithRules<
 > = Instance & GeneratedRuleMethods<Instance, Rules, Async>
 export type GeneratedRuleMethods<Instance extends Schema<unknown, unknown, boolean>, Rules, Async extends boolean> = {
 	[Key in keyof Rules]: Rules[Key] extends Rule<infer Compile>
-		? (
-				...args: Parameters<Compile>
+		? <const Supplied extends Parameters<Compile>>(
+				...args: Supplied
 			) => AuthoredSchema<
 				Instance extends Schema<infer Value, unknown, boolean> ? Value : never,
 				Rules,
-				Async extends true ? true : CompiledAsync<Compile>
+				Async extends true
+					? true
+					: CompiledAsync<Compile> extends true
+						? true
+						: AnyAsync<ArgumentAsync<Supplied>> extends true
+							? true
+							: AnyAsync<Async | CompiledAsync<Compile> | ArgumentAsync<Supplied>>
 			>
 		: never
 }

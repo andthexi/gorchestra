@@ -2,6 +2,7 @@ import { s } from '@gorchestra/schema-language'
 import { expect, it, vi } from 'vitest'
 
 import { Node } from '../node/index.js'
+import type { NodeReference, PinnedNodeReference } from '../protocol/index.js'
 import { Source } from '../source/index.js'
 import type { NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from '../source/index.js'
 import { NodeResolver } from './index.js'
@@ -430,45 +431,81 @@ it('rejects inherited source and Node keys before they can be acquired', async (
 	}
 })
 
-it('rejects malformed references before contacting a Source', async () => {
-	const select = vi.fn(() =>
-		Promise.resolve({ status: 'success' as const, value: { version: 'v1', description: '' } }),
+it('validates typed reference identifiers without normalizing or structurally checking references', async () => {
+	const node = nodeWith('entry')
+	const select = vi.fn((_packageId: string, _selector?: string) =>
+		Promise.resolve({ status: 'success' as const, value: { version: ' opaque@release/7 ', description: '' } }),
 	)
 	const acquire = vi.fn((_packageId: string, _version: string, _nodeName: string) =>
-		Promise.resolve({ status: 'not-found' as const, target: 'node' as const }),
+		Promise.resolve({ status: 'success' as const, value: node }),
 	)
-	const resolver = new NodeResolver({ sources: { catalog: sourceWith(select, acquire) } })
+	const resolver = new NodeResolver({ sources: { ' catalog ': sourceWith(select, acquire) } })
 
-	const malformed = await resolver.resolve({ source: 42, package: 'pkg', node: 'entry' } as never)
-	const pinnedWithSelector = await resolver.load({
-		source: 'catalog',
-		package: 'pkg',
-		node: 'entry',
-		version: 'v1',
-		selector: 'stable',
-	} as never)
-	expect(malformed).toMatchObject({ status: 'failure', error: { code: 'validation' } })
-	expect(pinnedWithSelector).toMatchObject({ status: 'failure', error: { code: 'validation' } })
+	const invalidReference = await resolver.resolve({ source: ' ', package: '	', node: '', selector: '  ' })
+	const invalidPinnedReference = await resolver.load({
+		source: ' catalog ',
+		package: '',
+		node: '  ',
+		version: '\n',
+	})
+	expect(invalidReference).toEqual({
+		status: 'failure',
+		error: {
+			code: 'validation',
+			messages: [
+				{ message: 'Must not be blank', path: 'source' },
+				{ message: 'Must not be blank', path: 'package' },
+				{ message: 'Must not be blank', path: 'node' },
+				{ message: 'Must not be blank', path: 'selector' },
+			],
+		},
+	})
+	expect(invalidPinnedReference).toEqual({
+		status: 'failure',
+		error: {
+			code: 'validation',
+			messages: [
+				{ message: 'Must not be blank', path: 'package' },
+				{ message: 'Must not be blank', path: 'node' },
+				{ message: 'Must not be blank', path: 'version' },
+			],
+		},
+	})
 	expect(select).not.toHaveBeenCalled()
 	expect(acquire).not.toHaveBeenCalled()
 
-	const undefinedOptional = Object.create(null) as {
-		source: string
-		package: string
-		node: string
-		selector?: string | undefined
-	}
-	undefinedOptional.source = 'catalog'
-	undefinedOptional.package = 'pkg'
-	undefinedOptional.node = 'entry'
-	undefinedOptional.selector = undefined
-	const referenceWithUndefinedSelector = await resolver.resolve(undefinedOptional)
-	expect(referenceWithUndefinedSelector).toEqual({
-		status: 'failure',
-		error: { code: 'not-found', target: 'node' },
+	const reference = Object.assign(Object.create({ inherited: true }), {
+		source: ' catalog ',
+		package: ' package ',
+		node: ' entry ',
+		selector: undefined,
+		extra: true,
+	}) as NodeReference
+	const resolved = await resolver.resolve(reference)
+	expect(resolved).toEqual({
+		status: 'success',
+		node,
+		reference: {
+			source: ' catalog ',
+			package: ' package ',
+			node: ' entry ',
+			version: ' opaque@release/7 ',
+		},
 	})
-	expect(select).toHaveBeenCalledExactlyOnceWith('pkg')
-	expect(acquire).toHaveBeenCalledExactlyOnceWith('pkg', 'v1', 'entry')
+
+	const pinnedReference = Object.assign(Object.create({ inherited: true }), {
+		source: ' catalog ',
+		package: ' package ',
+		node: ' entry ',
+		version: ' pinned version ',
+		extra: true,
+	}) as PinnedNodeReference
+	expect(await resolver.load(pinnedReference)).toEqual({ status: 'success', node })
+	expect(select).toHaveBeenCalledExactlyOnceWith(' package ')
+	expect(acquire.mock.calls).toEqual([
+		[' package ', ' opaque@release/7 ', ' entry '],
+		[' package ', ' pinned version ', ' entry '],
+	])
 })
 
 it('projects native scalar validation messages and paths without rejected values', async () => {

@@ -1,4 +1,4 @@
-import { Argument, Schema as SchemaInstance, Type } from '@gorchestra/schema'
+import { Argument, Language, Schema as SchemaInstance, Type } from '@gorchestra/schema'
 import type { Infer, SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
@@ -54,12 +54,14 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates tuple positions and exact heterogeneous length', () => {
-		const element = SchemaInstance.from<string>((value) =>
+		const element = SchemaInstance.from<string>('element', (value) =>
 			typeof value === 'string'
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
-		const tuple = tupleType.compile([element] as const)
+		const tuple = Language.from({ tuple: tupleType })
+			.compile()
+			.tuple([element] as const)
 		expect(tuple.validate([2])).toEqual({ valid: false, errors: [{ path: [0], messages: ['Must be text'] }] })
 		expect(tuple.validate(['ok', 'extra'])).toMatchObject({ valid: false })
 	})

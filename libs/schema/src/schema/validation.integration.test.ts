@@ -17,7 +17,7 @@ it('runs async Rules through validateAsync and refuses sync execution before inv
 		},
 	})
 	const schema = bindSchema(
-		Schema.from<string>(() => ({ valid: true, value: 'unused' })),
+		Schema.from<string>('base', () => ({ valid: true, value: 'unused' })),
 		{ asyncRule },
 		{ type: 'text', arguments: [], descriptors: [] },
 	).asyncRule('!')
@@ -34,7 +34,10 @@ it('runs async Rules through validateAsync and refuses sync execution before inv
 
 it('preserves original value identity when a Schema validator returns a new payload', () => {
 	const submitted = { text: 'original' }
-	const schema = Schema.from<typeof submitted>((_value) => ({ valid: true, value: { text: 'transformed' } }))
+	const schema = Schema.from<typeof submitted>('submitted', (_value) => ({
+		valid: true,
+		value: { text: 'transformed' },
+	}))
 	const result = schema.validate(submitted)
 
 	expect(result).toEqual({ valid: true, value: submitted })
@@ -71,7 +74,7 @@ it('compiles each Rule once and runs every Rule while grouping messages by path'
 		},
 	})
 	const bound = bindSchema(
-		Schema.from<unknown>(() => ({ valid: true, value: 'accepted' })),
+		Schema.from<unknown>('accepted', () => ({ valid: true, value: 'accepted' })),
 		{ first, second },
 		{ type: 'value', arguments: [], descriptors: [] },
 	)
@@ -111,7 +114,10 @@ it('skips Rules after base failure and propagates validator exceptions unchanged
 			}) satisfies Validator<unknown>,
 	})
 	const rejecting = bindSchema(
-		Schema.from<unknown>(() => ({ valid: false, errors: [{ path: ['child'], messages: ['invalid'] }] })),
+		Schema.from<unknown>('rejecting', () => ({
+			valid: false,
+			errors: [{ path: ['child'], messages: ['invalid'] }],
+		})),
 		{ rule },
 		{ type: 'value', arguments: [], descriptors: [] },
 	).rule()
@@ -122,7 +128,7 @@ it('skips Rules after base failure and propagates validator exceptions unchanged
 	expect(validations).toBe(0)
 
 	const thrown = new Error('authored exception')
-	const throws = Schema.from<unknown>(() => {
+	const throws = Schema.from<unknown>('throws', () => {
 		throw thrown
 	})
 	let caught: unknown

@@ -1,4 +1,4 @@
-import { Argument, Schema as SchemaInstance, Type } from '@gorchestra/schema'
+import { Argument, Language, Schema as SchemaInstance, Type } from '@gorchestra/schema'
 import type { SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
@@ -35,12 +35,12 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates each item and retains its indexed error path', () => {
-		const element = SchemaInstance.from<string>((value) =>
+		const element = SchemaInstance.from<string>('element', (value) =>
 			typeof value === 'string'
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
-		const list = listType.compile(element)
+		const list = Language.from({ list: listType }).compile().list(element)
 		expect(list.validate(['ok', 2])).toEqual({
 			valid: false,
 			errors: [{ path: [1], messages: ['Must be text'] }],

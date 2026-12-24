@@ -9,11 +9,55 @@ import { Schema } from '../schema/index.js'
 import { bindSchema } from '../schema/shared.js'
 import { Rule } from './index.js'
 
-const base = Schema.from<string>((value) =>
+const base = Schema.from<string>('base', (value) =>
 	typeof value === 'string'
 		? { valid: true, value }
 		: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 )
+
+it('infers async Schema arguments on applied Rules before executing callbacks', async () => {
+	let calls = 0
+	const rule = Rule.from({
+		arguments: [Argument.schema(), Argument.optional(Argument.record(Argument.list(Argument.schema())))],
+		compile:
+			(
+				_child: Schema<unknown, unknown, boolean>,
+				_nested?: Record<string, readonly Schema<unknown, unknown, boolean>[]>,
+			) =>
+			(value) => {
+				calls += 1
+				return { valid: true, value }
+			},
+	})
+	const child = Schema.from<string, true>('child', (value) => ({ valid: true, value: String(value) }), true)
+	const authored = bindSchema(base, { rule }, { type: 'base', arguments: [], descriptors: [] })
+	const direct = authored.rule(child)
+	const nested = authored.rule(base, { children: [child] })
+	const sync = authored.rule(base)
+	expectTypeOf<typeof direct.async>().toEqualTypeOf<true>()
+	expectTypeOf<typeof nested.async>().toEqualTypeOf<true>()
+	expectTypeOf<typeof sync.async>().toEqualTypeOf<false>()
+	const uncertainBase: Schema<string, Record<never, never>, boolean> = child
+	const uncertain = bindSchema(uncertainBase, { rule }, { type: 'base', arguments: [], descriptors: [] }).rule(base)
+	expectTypeOf<typeof uncertain.async>().toEqualTypeOf<boolean>()
+	expect(() => {
+		// @ts-expect-error Indeterminate base capability cannot use synchronous validation.
+		uncertain.validate('input')
+	}).toThrow(/asynchronous/i)
+	expect(sync.validate('input')).toEqual({ valid: true, value: 'input' })
+	calls = 0
+	expect(() => {
+		// @ts-expect-error Async Schema arguments forbid synchronous validation.
+		direct.validate('input')
+	}).toThrow(/asynchronous/i)
+	expect(() => {
+		// @ts-expect-error Nested async Schema arguments forbid synchronous validation.
+		nested.validate('input')
+	}).toThrow(/asynchronous/i)
+	expect(calls).toBe(0)
+	expect(await direct.validateAsync('input')).toEqual({ valid: true, value: 'input' })
+	expect(calls).toBe(1)
+})
 
 it('supports immediate results, promises, and conditional returns for an async Rule', async () => {
 	const immediate = Rule.from({
@@ -33,18 +77,24 @@ it('supports immediate results, promises, and conditional returns for an async R
 				: { valid: true as const, value },
 	})
 
-	expect(immediate.compile().async).toBe(true)
-	expect(promised.compile().async).toBe(true)
-	expect(conditional.compile(true).async).toBe(true)
-	expect(await immediate.compile().validateAsync('input')).toEqual({ valid: true, value: 'input' })
-	expect(await promised.compile().validateAsync('input')).toEqual({ valid: true, value: 'input' })
-	expect(await conditional.compile(true).validateAsync('input')).toEqual({
+	const compiled = bindSchema(
+		base,
+		{ immediate, promised, conditional },
+		{ type: 'base', arguments: [], descriptors: [] },
+	)
+	const immediateSchema = compiled.immediate()
+	const promisedSchema = compiled.promised()
+	const conditionalSchema = compiled.conditional(true)
+	expect(immediateSchema.async).toBe(true)
+	expect(promisedSchema.async).toBe(true)
+	expect(conditionalSchema.async).toBe(true)
+	expect(await immediateSchema.validateAsync('input')).toEqual({ valid: true, value: 'input' })
+	expect(await promisedSchema.validateAsync('input')).toEqual({ valid: true, value: 'input' })
+	expect(await conditionalSchema.validateAsync('input')).toEqual({
 		valid: false,
 		errors: [{ path: [], messages: ['Rejected'] }],
 	})
-	expectTypeOf<typeof conditional.compile>().toEqualTypeOf<
-		(reject: boolean) => Schema<unknown, Record<never, never>, true>
-	>()
+	expectTypeOf<typeof conditionalSchema.async>().toEqualTypeOf<true>()
 })
 
 it('rejects undeclared async validators while retaining synchronous inference', () => {
@@ -60,8 +110,9 @@ it('rejects undeclared async validators while retaining synchronous inference', 
 	})
 
 	const sync = Rule.from({ compile: () => (value) => ({ valid: true, value }) })
-	expectTypeOf<typeof sync.compile>().toEqualTypeOf<() => Schema<unknown>>()
-	expect(sync.compile().async).toBe(false)
+	const syncSchema = bindSchema(base, { sync }, { type: 'base', arguments: [], descriptors: [] }).sync()
+	expectTypeOf<typeof syncSchema.async>().toEqualTypeOf<false>()
+	expect(syncSchema.async).toBe(false)
 })
 
 it('refuses sync execution before async Rule I/O and reads the file once asynchronously', async () => {
@@ -106,7 +157,7 @@ it('preserves the original Schema input despite validator-returned values', asyn
 		async: true,
 		compile: () => async (_value) => ({ valid: true, value: await Promise.resolve({ name: 'transformed' }) }),
 	})
-	const source = Schema.from<typeof input>(() => ({ valid: true, value: input }))
+	const source = Schema.from<typeof input>('source', () => ({ valid: true, value: input }))
 	const schema = bindSchema(source, { transformed }, { type: 'record', arguments: [], descriptors: [] }).transformed()
 
 	const result = await schema.validateAsync(input)
@@ -123,7 +174,7 @@ it('keeps statically synchronous bases sync while promotion blocks execution bef
 			return Promise.resolve({ valid: true as const, value })
 		},
 	})
-	const baseline = Schema.from<unknown, false>(() => ({ valid: true, value: undefined }))
+	const baseline = Schema.from<unknown>('baseline', () => ({ valid: true, value: undefined }))
 	const checked = bindSchema(baseline, { invalid }, { type: 'unknown', arguments: [], descriptors: [] }).invalid()
 
 	expect(checked.async).toBe(true)

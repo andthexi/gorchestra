@@ -1,47 +1,70 @@
 import { check } from '../argument/shared.js'
-import type { Metadata, SchemaDescription, SchemaValidation, ValidationExecution, Validator } from '../shared.js'
+import type {
+	ExecutionResult,
+	Metadata,
+	SchemaDescription,
+	SchemaValidation,
+	ValidationExecution,
+	ValidationResult,
+	Validator,
+} from '../shared.js'
 import { validateSchemaAsync, validateSchemaSync } from './execution.js'
-import { registerSchema } from './identity.js'
-import { describeSchemaState, withSchemaMetadata } from './shared.js'
-import { schemaState } from './state.js'
+import { describeSchemaState, registerSchemaAccess, withSchemaMetadata } from './shared.js'
+import type { SchemaState } from './state.js'
 import type { AuthoredSchema } from './types.js'
 
 export class Schema<Value, Rules = Record<never, never>, Async extends boolean = false> {
 	declare readonly valueType: Value
+	#state: SchemaState
+
+	static {
+		registerSchemaAccess({
+			read: (schema) => (schema as Schema<unknown, unknown, boolean>).#state,
+			write: (schema, state) => {
+				;(schema as Schema<unknown, unknown, boolean>).#state = state
+			},
+		})
+	}
 
 	protected constructor(
-		validator: (value: unknown, execution?: ValidationExecution<boolean>) => unknown,
+		type: string,
+		validator: Validator<Value, boolean, boolean>,
 		ownAsync = false,
 		childAsync = false,
 	) {
 		check(validator, (input) => typeof input === 'function', 'Schema validator must be a function')
-		registerSchema(this)
-		schemaState.set(this, {
-			validator,
+		this.#state = {
+			type,
+			validator: validator,
 			ownAsync,
 			childAsync,
 			async: ownAsync || childAsync,
 			rules: {},
 			applications: [],
 			metadata: {},
-		})
+		}
 	}
 
-	static from<Value, Async extends boolean = false>(
-		validator: Validator<Value, Async>,
-		...flags: [Async] extends [false] ? [async?: false, childAsync?: false] : [async: Async, childAsync?: boolean]
-	): Schema<Value, Record<never, never>, Async> {
-		return new Schema<Value, Record<never, never>, Async>(
-			validator as (value: unknown, execution?: ValidationExecution<boolean>) => unknown,
+	static from<Value, OwnAsync extends boolean = false, ChildAsync extends boolean = false>(
+		type: string,
+		validator: (
+			value: unknown,
+			execution: ValidationExecution<OwnAsync | ChildAsync>,
+		) => ExecutionResult<ValidationResult<Value>, OwnAsync | ChildAsync>,
+		...flags: [OwnAsync] extends [false]
+			? [ownAsync?: false, childAsync?: ChildAsync]
+			: [ownAsync: OwnAsync, childAsync?: ChildAsync]
+	): Schema<Value, Record<never, never>, true extends OwnAsync ? OwnAsync : ChildAsync> {
+		return new this<Value, Record<never, never>, true extends OwnAsync ? OwnAsync : ChildAsync>(
+			type,
+			validator,
 			flags[0] === true,
 			flags[1] === true,
 		)
 	}
 
 	get async(): Async {
-		const state = schemaState.get(this)
-		if (state === undefined) throw new Error('Invalid Schema state')
-		return state.async as Async
+		return this.#state.async as Async
 	}
 
 	validate: [Async] extends [false] ? (value: unknown) => SchemaValidation<Value> : never = ((value: unknown) =>

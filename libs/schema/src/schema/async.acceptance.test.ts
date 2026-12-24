@@ -58,17 +58,25 @@ it('retains applied capability, metadata, ordered failures, and restored async b
 it('propagates original throws and rejections and never retries validators', async () => {
 	const thrown = new Error('original')
 	let calls = 0
-	const rejecting = Schema.from<string, true>(() => {
-		calls += 1
-		return Promise.reject(thrown)
-	}, true)
+	const rejecting = Schema.from<string, true>(
+		'rejecting',
+		() => {
+			calls += 1
+			return Promise.reject(thrown)
+		},
+		true,
+	)
 	await expect(rejecting.validateAsync('value')).rejects.toBe(thrown)
 	expect(calls).toBe(1)
-	const throwing = Schema.from<string, true>(() => {
-		throw thrown
-	}, true)
+	const throwing = Schema.from<string, true>(
+		'throwing',
+		() => {
+			throw thrown
+		},
+		true,
+	)
 	await expect(throwing.validateAsync('value')).rejects.toBe(thrown)
-	const dishonest = Schema.from<string>((() => {
+	const dishonest = Schema.from<string>('dishonest', (() => {
 		calls += 1
 		return Promise.resolve({ valid: true, value: 'x' })
 	}) as never)
@@ -77,16 +85,20 @@ it('propagates original throws and rejections and never retries validators', asy
 	await expect(dishonest.validateAsync('value')).rejects.toThrow(/thenable/)
 	expect(calls).toBe(3)
 	const promise = Promise.resolve({ valid: true as const, value: 'value' })
-	const thenable = Schema.from<string, true>(() => ({ then: promise.then.bind(promise) }), true)
+	const thenable = Schema.from<string, true>('thenable', () => ({ then: promise.then.bind(promise) }), true)
 	expect(await thenable.validateAsync('value')).toEqual({ valid: true, value: 'value' })
 })
 
 it('discovers Schema children through list, record, and optional descriptors without running them', async () => {
 	let calls = 0
-	const child = Schema.from<string, true>(() => {
-		calls += 1
-		return { valid: true, value: 'ok' }
-	}, true)
+	const child = Schema.from<string, true>(
+		'child',
+		() => {
+			calls += 1
+			return { valid: true, value: 'ok' }
+		},
+		true,
+	)
 	type Inspect = (
 		children: Record<string, readonly Schema<unknown, unknown, boolean>[]>,
 		optional?: Schema<unknown, unknown, boolean>,
@@ -123,8 +135,8 @@ it('requires own async declarations for inferred Types and preserves synchronous
 	// @ts-expect-error An undeclared async Type callback is invalid.
 	Type.from({ compile: () => async (value) => ({ valid: true, value: await Promise.resolve(value) }) })
 	// @ts-expect-error Explicit async Schema construction requires a flag.
-	Schema.from<string, true>(async () => ({ valid: true, value: await Promise.resolve('ok') }))
-	const sync = Schema.from<string>(() => ({ valid: true, value: 'ok' }))
+	Schema.from<string, true>('async', async () => ({ valid: true, value: await Promise.resolve('ok') }))
+	const sync = Schema.from<string>('sync', () => ({ valid: true, value: 'ok' }))
 	expect(sync.validate('value')).toEqual({ valid: true, value: 'value' })
 	expect(sync.validateAsync('value')).toBeInstanceOf(Promise)
 })
@@ -154,10 +166,10 @@ it('declares a composite Type’s own async work independently of synchronous Sc
 				return execution.run(child, value)
 			},
 	})
-	const child = Schema.from<string>((value) =>
+	const child = Schema.from<string>('child', (value) =>
 		typeof value === 'string' ? { valid: true, value } : { valid: false, errors: [] },
 	)
-	const schema = type.compile(child)
+	const schema = Language.from({ type }).compile().type(child)
 	expectTypeOf<typeof schema.async>().toEqualTypeOf<true>()
 	expect(() => {
 		// @ts-expect-error Own async work forbids synchronous execution even with sync children.

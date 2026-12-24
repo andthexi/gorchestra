@@ -4,9 +4,6 @@ import type { Arguments } from '../argument/index.js'
 import {
 	checkedDescriptor,
 	normalizedArguments,
-	normalizeArgument,
-	validDescriptorList,
-	assertArgumentDescription,
 	check,
 	hasOnlyKeys,
 	isRecord,
@@ -15,12 +12,18 @@ import {
 import type { Compiler } from '../rule/index.js'
 import { runtimeRule } from '../rule/shared.js'
 import type { Schema } from '../schema/index.js'
-import { applySchemaRule, bindSchema } from '../schema/shared.js'
-import type { RuleLike } from '../schema/state.js'
+import {
+	applySchemaRule,
+	bindSchema,
+	preflightArgument,
+	restoreMetadata,
+	takeCompiledArguments,
+} from '../schema/shared.js'
+import type { RuleLike, RuntimeRules } from '../schema/state.js'
 import type { AuthoredSchema } from '../schema/types.js'
-import type { ArgumentDescription, Metadata, RuleDescription } from '../shared.js'
-import { Type } from '../type/index.js'
-import { runtimeTypeArguments, runtimeTypeRules, takeCompiledArguments } from '../type/shared.js'
+import type { ArgumentDescription, RuleDescription } from '../shared.js'
+import type { Type } from '../type/index.js'
+import { compileType, runtimeTypeArguments, runtimeTypeRules } from '../type/shared.js'
 
 const ruleDescriptionPipe = v.object({ type: v.string(), arguments: v.optional(v.array(v.any<unknown>())) })
 const schemaDescriptionPipe = v.fromJson(
@@ -38,7 +41,6 @@ function validateArgumentValueForRestore(
 	descriptor: ArgumentDescription,
 	visitSchema: (value: unknown) => void,
 ): void {
-	assertArgumentDescription(descriptor)
 	switch (descriptor.type) {
 		case 'optional':
 			if (value !== undefined) validateArgumentValueForRestore(value, descriptor.argument, visitSchema)
@@ -61,7 +63,7 @@ function validateArgumentValueForRestore(
 		case 'string':
 		case 'number':
 		case 'boolean':
-			normalizeArgument(value, descriptor)
+			preflightArgument(value, descriptor)
 			return
 		default:
 			throw new Error('Invalid Argument descriptor')
@@ -75,40 +77,23 @@ function validatePositionalArguments(
 	visit: (value: unknown, descriptor: ArgumentDescription) => void,
 ): void {
 	const args = check<readonly unknown[]>(supplied, Array.isArray, `${label} arguments must be a list`)
-	check(descriptors, validDescriptorList, `Invalid ${label} descriptors`)
-	check(args, (input) => Array.isArray(input) && input.length <= descriptors.length, `Too many ${label} arguments`)
-	let length = args.length
-	while (
-		length > 0 &&
-		args[length - 1] === undefined &&
-		checkedDescriptor(descriptors[length - 1]).type === 'optional'
-	)
-		length -= 1
-	for (let index = 0; index < descriptors.length; index += 1) {
-		const descriptor = checkedDescriptor(descriptors[index])
-		if (index < length) visit(args[index], descriptor)
-		else
-			check(
-				descriptor,
-				(input) => (input as ArgumentDescription).type === 'optional',
-				`Missing required ${label} argument`,
-			)
+	check(args, () => args.length <= descriptors.length, `Too many ${label} arguments`)
+	for (let index = args.length; index < descriptors.length; index += 1)
+		check(
+			checkedDescriptor(descriptors[index]!),
+			(input) => (input as ArgumentDescription).type === 'optional',
+			`Missing required ${label} argument`,
+		)
+	for (let index = 0; index < Math.min(args.length, descriptors.length); index += 1) {
+		const descriptor = checkedDescriptor(descriptors[index]!)
+		visit(args[index], descriptor)
 	}
 }
 
-export type RegisteredType = {
-	compile: Compiler
-	describe(): RuleDescription & { rules?: Record<string, RuleDescription> }
-}
-
+export type RegisteredType = Type<Compiler, RuntimeRules>
 export class Language<const Types extends Record<string, RegisteredType>> {
 	readonly #types: Types
 	protected constructor(types: Types) {
-		check(
-			types,
-			(input) => isRecord(input) && Object.values(input).every((type) => type instanceof Type),
-			'Invalid Language Type map',
-		)
 		this.#types = types
 	}
 
@@ -116,12 +101,14 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 		return new Language(types)
 	}
 
-	compile(): { [Key in keyof Types]: Types[Key]['compile'] } {
+	compile(): {
+		[Key in keyof Types]: Types[Key] extends Type<infer Factory, RuntimeRules> ? Factory : never
+	} {
 		return Object.fromEntries(
 			Object.entries(this.#types).map(([name, type]) => [
 				name,
 				(...supplied: unknown[]) => {
-					const source = Reflect.apply(type.compile, type, supplied) as Schema<unknown>
+					const source = compileType(type, name, supplied)
 					const arguments_ = takeCompiledArguments(source)
 					return bindSchema(source, runtimeTypeRules(type), {
 						type: name,
@@ -130,7 +117,9 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 					})
 				},
 			]),
-		) as unknown as { [Key in keyof Types]: Types[Key]['compile'] }
+		) as unknown as {
+			[Key in keyof Types]: Types[Key] extends Type<infer Factory, RuntimeRules> ? Factory : never
+		}
 	}
 
 	describe(): { types: Record<string, RuleDescription & { rules?: Record<string, RuleDescription> }> } {
@@ -182,26 +171,26 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 		}
 	}
 
-	restore(description: unknown): Schema<unknown> {
+	restore(description: unknown): Schema<unknown, unknown, boolean> {
 		this.#preflightNode(description)
 		return this.#restoreNode(description)
 	}
 
-	#restoreNode(description: unknown): Schema<unknown> {
+	#restoreNode(description: unknown): Schema<unknown, unknown, boolean> {
 		const node = description as Record<string, unknown>
 		const name = node.type as keyof Types & string
 		const definition = check<RegisteredType>(this.#types[name], (input) => input !== undefined, 'Unknown Type')
 		const supplied = (Object.hasOwn(node, 'arguments') ? node.arguments : []) as readonly unknown[]
 		const decoded = supplied.map((value, index) =>
-			this.#decodeArgument(value, checkedDescriptor(runtimeTypeArguments(definition)[index])),
+			this.#decodeArgument(value, checkedDescriptor(runtimeTypeArguments(definition)[index]!)),
 		)
-		const source = Reflect.apply(definition.compile, definition, decoded) as Schema<unknown>
+		const source = compileType(definition, name, decoded)
 		const arguments_ = takeCompiledArguments(source)
 		let schema = bindSchema(source, runtimeTypeRules(definition), {
 			type: name,
 			arguments: arguments_,
 			descriptors: runtimeTypeArguments(definition),
-		}) as AuthoredSchema<unknown, unknown>
+		}) as AuthoredSchema<unknown, unknown, boolean>
 		const rules = runtimeTypeRules(definition)
 		const applications = (Object.hasOwn(node, 'rules') ? node.rules : []) as readonly Record<string, unknown>[]
 		for (const application of applications) {
@@ -214,20 +203,19 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 				Object.hasOwn(application, 'arguments') ? application.arguments : []
 			) as readonly unknown[]
 			const decodedArguments = suppliedArguments.map((value, index) =>
-				this.#decodeArgument(value, checkedDescriptor(runtimeRule(rule).arguments[index])),
+				this.#decodeArgument(value, checkedDescriptor(runtimeRule(rule).arguments[index]!)),
 			)
-			const args = normalizedArguments(decodedArguments, runtimeRule(rule).arguments, 'Rule')
-			schema = applySchemaRule(schema, application.type as string, args)
+			const args = normalizedArguments(decodedArguments, runtimeRule(rule).arguments)
+			schema = applySchemaRule(schema, application.type as string, rule as never, args)
 		}
-		const metadata: Metadata = {
+		const metadata = restoreMetadata({
 			...(Object.hasOwn(node, 'label') ? { label: node.label as string } : {}),
 			...(Object.hasOwn(node, 'description') ? { description: node.description as string } : {}),
-		}
+		})
 		return Object.keys(metadata).length === 0 ? schema : schema.metadata(metadata)
 	}
 
 	#decodeArgument(value: unknown, descriptor: ArgumentDescription): unknown {
-		assertArgumentDescription(descriptor)
 		switch (descriptor.type) {
 			case 'optional':
 				return value === undefined ? undefined : this.#decodeArgument(value, descriptor.argument)
