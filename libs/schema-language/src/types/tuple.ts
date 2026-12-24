@@ -1,5 +1,5 @@
 import { Argument, Language, Schema, Type } from '@gorchestra/schema'
-import type { Infer, SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
+import type { CompiledSchema, Infer, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 import { arrayIndexValue, arrayWithOutputs } from '../shared/array-output.js'
@@ -8,14 +8,13 @@ import type { ArrayDescriptors } from '../shared/array-output.js'
 export const tupleType = Type.from<
 	<const Elements extends readonly Schema<unknown, unknown>[]>(
 		elements: Elements,
-	) => SchemaWithRules<
+	) => CompiledSchema<
 		Schema<
 			{
 				-readonly [Index in keyof Elements]: Infer<Elements[Index]>
 			},
 			{ min: typeof minimumLength }
-		>,
-		{ min: typeof minimumLength }
+		>
 	>,
 	{ min: typeof minimumLength }
 >({
@@ -74,7 +73,7 @@ if (import.meta.vitest) {
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
-		const tuple = Language.from({ tuple: tupleType })
+		const tuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
 			.compile()
 			.tuple([element] as const)
 		expect(tuple.validate([2])).toEqual({ valid: false, errors: [{ path: [0], messages: ['Must be text'] }] })
@@ -89,7 +88,7 @@ if (import.meta.vitest) {
 	})
 
 	it('returns new arrays for empty tuples', () => {
-		const tuple = Language.from({ tuple: tupleType })
+		const tuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
 			.compile()
 			.tuple([] as const)
 		const input: unknown[] = []
@@ -104,7 +103,7 @@ if (import.meta.vitest) {
 			valid: true,
 			value: value === undefined ? 'default' : typeof value === 'string' ? value : 'other',
 		}))
-		const tuple = Language.from({ tuple: tupleType })
+		const tuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
 			.compile()
 			.tuple([optional] as const)
 		const sparse: unknown[] = []
@@ -118,7 +117,7 @@ if (import.meta.vitest) {
 		}
 		expect(Object.hasOwn(sparse, 0)).toBe(false)
 
-		const rejecting = Language.from({ tuple: tupleType })
+		const rejecting = Language.from({ types: { tuple: tupleType }, codecs: {} })
 			.compile()
 			.tuple([
 				Schema.from<string>('required', (value) =>

@@ -2,10 +2,10 @@
 
 ## Ownership and status
 
-- `libs/schema-language` is the private ESM `@gorchestra/schema-language` package for shared Gorchestra schema Types and Rules. Its public facade composes the generic framework from `@gorchestra/schema`.
-- Current implementation exports `language` and inferred `s = language.compile()` from `src/language/index.ts` through the package root; consumers reuse `s`. Keep the assembled Type catalog private. Depend on `@gorchestra/schema` through the workspace package, not sibling source paths.
+- `libs/schema-language` is the private ESM `@gorchestra/schema-language` package containing Gorchestra's complete concrete Type, Rule, and Codec implementation, reused for validation throughout the project. Its public facade composes the generic framework from `@gorchestra/schema`.
+- The package exports `language` and inferred `s = language.compile()`; keep the assembled Type catalog private. Depend on `@gorchestra/schema` through the workspace package, not sibling source paths.
 - Keep Type authoring, value, and rule aliases file-local unless another module or public package contract needs them, following the [module-boundary and export rules](../../docs/RULES.md#module-boundaries-and-exports).
-- Author shared catalog Types with `Type.from` and Validator-returning definition callbacks; public compilation returns Schemas through registered Language factories, while Type and Rule compiler callbacks remain internal. Composite validators must preserve complete child errors and prepend their field/index paths while composing successful child outputs into their returned values. Keep precise public authoring signatures for generated rule methods and composed values.
+- Author shared catalog Types with `Type.from` and Validator-returning callbacks. Composite validators preserve child outputs, complete errors, and field/index paths; keep Type and Rule compiler callbacks internal.
 
 ## Local contracts
 

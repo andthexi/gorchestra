@@ -1,12 +1,12 @@
 import { Argument, Language, Schema, Type } from '@gorchestra/schema'
-import type { SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
+import type { CompiledSchema, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 import { arrayIndexValue, arrayWithOutputs } from '../shared/array-output.js'
 import type { ArrayDescriptors } from '../shared/array-output.js'
 
 export const listType = Type.from<
-	<Value>(element: Schema<Value>) => SchemaWithRules<Schema<Value[]>, { min: typeof minimumLength }>,
+	<Value>(element: Schema<Value>) => CompiledSchema<Schema<Value[], { min: typeof minimumLength }>>,
 	{ min: typeof minimumLength }
 >({
 	label: 'List',
@@ -44,10 +44,12 @@ if (import.meta.vitest) {
 			valid: true,
 			value: typeof value === 'string' ? value : 'same',
 		}))
-		const unchangedList = Language.from({ list: listType }).compile().list(same)
+		const unchangedList = Language.from({ types: { list: listType }, codecs: {} })
+			.compile()
+			.list(same)
 		const input = ['same']
 		const result = unchangedList.validate(input)
-		const rejectingList = Language.from({ list: listType })
+		const rejectingList = Language.from({ types: { list: listType }, codecs: {} })
 			.compile()
 			.list(
 				Schema.from<string>('string', (value) =>
@@ -71,7 +73,9 @@ if (import.meta.vitest) {
 			calls += 1
 			return { valid: true, value: value === undefined ? 'default' : typeof value === 'string' ? value : 'other' }
 		})
-		const list = Language.from({ list: listType }).compile().list(element)
+		const list = Language.from({ types: { list: listType }, codecs: {} })
+			.compile()
+			.list(element)
 		const empty: unknown[] = []
 		const sparse: unknown[] = []
 		Object.setPrototypeOf(sparse, { 0: 'inherited' })
@@ -100,7 +104,9 @@ if (import.meta.vitest) {
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
-		const list = Language.from({ list: listType }).compile().list(element)
+		const list = Language.from({ types: { list: listType }, codecs: {} })
+			.compile()
+			.list(element)
 		const sparse: unknown[] = []
 		sparse.length = 2
 		sparse[1] = 'ok'

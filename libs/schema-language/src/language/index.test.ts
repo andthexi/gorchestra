@@ -1,14 +1,80 @@
-import { Schema } from '@gorchestra/schema'
-import type { Infer, SchemaWithRules } from '@gorchestra/schema'
+import { Language, Schema } from '@gorchestra/schema'
+import type { CompiledSchema, Infer } from '@gorchestra/schema'
 import { expect, expectTypeOf, it } from 'vitest'
 
+import { devalueCodec } from '../codecs/devalue.js'
+import { jsonCodec } from '../codecs/json.js'
 import type { minimumLength } from '../rules/minimum-length.js'
+import { objectType } from '../types/object.js'
+import { stringType } from '../types/string.js'
 import { language, s } from './index.js'
 
 const profile = s.object({
 	name: s.string().min(2, 'Name is too short'),
 	tags: s.list(s.string()),
 	location: s.box(s.tuple([s.string(), s.number()])),
+})
+
+it('round-trips actual devalue encodings between server and client Languages', () => {
+	const schema = s.object({ name: s.string(), decision: s.string() })
+	const serverLanguage = Language.from({
+		types: { string: stringType, object: objectType },
+		codecs: { json: jsonCodec, devalue: devalueCodec },
+	})
+	const clientLanguage = Language.from({
+		types: { string: stringType, object: objectType },
+		codecs: { json: jsonCodec, devalue: devalueCodec },
+	})
+	const serverEnvelope = serverLanguage.encode(
+		{
+			description: schema.describe(),
+			value: { decision: undefined, fields: [undefined, null] },
+		},
+		'devalue',
+	)
+	const decoded = clientLanguage.decode(JSON.parse(JSON.stringify(serverEnvelope))) as {
+		description: unknown
+		value: { decision: undefined; fields: [undefined, null] }
+	}
+	const restored = clientLanguage.restore(decoded.description)
+
+	expect(Object.hasOwn(decoded.value, 'decision')).toBe(true)
+	expect(decoded.value.fields).toEqual([undefined, null])
+	expect(restored.validate({ name: 'Ada', decision: 'review' })).toEqual({
+		valid: true,
+		value: { name: 'Ada', decision: 'review' },
+	})
+})
+
+it('uses JSON for JSON-safe values and reports its root undefined limitation', () => {
+	const value = { name: 'Ada', tags: ['schema'], decision: null }
+	const encoded = language.encode(value, 'json')
+	expect(encoded.codec).toBe('json')
+	expect(JSON.parse(encoded.value)).toEqual(value)
+	expect(language.decode(JSON.parse(JSON.stringify(encoded)) as unknown)).toEqual(value)
+	expect(() => language.encode(undefined, 'json')).toThrow(TypeError)
+	const ordinaryJsonSemantics = jsonCodec.decode(jsonCodec.encode({ decision: undefined })) as Record<string, unknown>
+	expect(Object.hasOwn(ordinaryJsonSemantics, 'decision')).toBe(false)
+})
+
+it('transports explicit undefined Schema arguments and sparse data with the actual devalue codec', () => {
+	const schema = s.string().min(2, undefined).min(4, 'Too short')
+	const encoded = language.encode(schema.describe(), 'devalue')
+	const restored = language.restore(language.decode(JSON.parse(JSON.stringify(encoded))))
+	expect(restored.describe()).toEqual(schema.describe())
+	expect(restored.describe().rules?.[0]?.arguments).toHaveLength(2)
+	expect(restored.validate('abc')).toEqual({ valid: false, errors: [{ path: [], messages: ['Too short'] }] })
+	const sparse = new Array<unknown>(3)
+	sparse[1] = undefined
+	sparse[2] = null
+	const decoded = language.decode(language.encode(sparse, 'devalue')) as unknown[]
+	expect(decoded).toHaveLength(3)
+	expect(Object.hasOwn(decoded, 0)).toBe(false)
+	expect(Object.hasOwn(decoded, 1)).toBe(true)
+	expect(decoded[1]).toBeUndefined()
+	expect(decoded[2]).toBeNull()
+	expect(() => language.encode(() => undefined, 'devalue')).toThrow()
+	expect(() => language.decode({ codec: 'devalue', value: 'not an encoding' })).toThrow()
 })
 
 it('uses the inferred factories returned by language.compile with precise common Types', () => {
@@ -32,15 +98,13 @@ it('uses the inferred factories returned by language.compile with precise common
 
 	const listSchema = s.list(s.string())
 	const objectSchema = s.object({ name: s.string(), age: s.number() })
-	const minimumNumberList: SchemaWithRules<Schema<number[]>, { min: typeof minimumLength }> = s
-		.list(s.number())
-		.min(2)
+	const minimumNumberList: CompiledSchema<Schema<number[], { min: typeof minimumLength }>> = s.list(s.number()).min(2)
 	const nestedMinimumNumberList = s.object({ values: minimumNumberList })
 	expectTypeOf<Infer<typeof listSchema>>().toEqualTypeOf<string[]>()
 	expectTypeOf<Infer<typeof listSchema>>().not.toEqualTypeOf<readonly string[]>()
 	expectTypeOf<Infer<typeof minimumNumberList>>().toEqualTypeOf<number[]>()
 	expectTypeOf<Infer<typeof minimumNumberList>>().not.toEqualTypeOf<readonly number[]>()
-	expectTypeOf<Parameters<typeof s.list>>().toEqualTypeOf<[element: Schema<unknown, Record<never, never>>]>()
+	expectTypeOf<Parameters<typeof s.list>>().toEqualTypeOf<[element: Schema<unknown, unknown>]>()
 	expectTypeOf<Infer<typeof objectSchema>>().toEqualTypeOf<{ name: string; age: number }>()
 	expectTypeOf<Infer<typeof objectSchema>>().not.toEqualTypeOf<{ readonly name: string; readonly age: number }>()
 	expect(listSchema).toBeInstanceOf(Schema)

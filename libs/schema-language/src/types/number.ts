@@ -15,7 +15,9 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('accepts finite numbers and rejects non-numbers and infinities', () => {
-		const number = Language.from({ number: numberType }).compile().number()
+		const number = Language.from({ types: { number: numberType }, codecs: {} })
+			.compile()
+			.number()
 		expect(number.validate(4)).toEqual({ valid: true, value: 4 })
 		expect(number.validate(Infinity)).toMatchObject({ valid: false })
 		expect(number.validate('4')).toMatchObject({ valid: false })

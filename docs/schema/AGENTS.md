@@ -9,7 +9,6 @@
 
 ## Local contracts
 
-- Keep framework and common-language ownership distinct. The generic framework has no built-in Gorchestra Type or Rule catalog.
 - Keep context to stable terms and relationships, not API signatures, implementation specifications, task status or verification reports.
 - Do not duplicate detailed contracts already owned by source or package READMEs.
 

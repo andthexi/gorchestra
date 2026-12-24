@@ -81,7 +81,9 @@ if (import.meta.vitest) {
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
-		const object = Language.from({ object: objectType }).compile().object({ name })
+		const object = Language.from({ types: { object: objectType }, codecs: {} })
+			.compile()
+			.object({ name })
 		const input = { name: 'Ada' }
 		const result = object.validate(input)
 		expect(result).toEqual({ valid: true, value: input })
@@ -112,7 +114,9 @@ if (import.meta.vitest) {
 			valid: true,
 			value: typeof value === 'string' ? value : 'invalid',
 		}))
-		const object = Language.from({ object: objectType }).compile().object({ first, later })
+		const object = Language.from({ types: { object: objectType }, codecs: {} })
+			.compile()
+			.object({ first, later })
 		const result = object.validate(submitted)
 
 		expect(result).toEqual({ valid: true, value: { first: 'original', later: 'snapshot' } })
@@ -125,8 +129,12 @@ if (import.meta.vitest) {
 			valid: true,
 			value: typeof value === 'string' || value === undefined ? value : undefined,
 		}))
-		const object = Language.from({ object: objectType }).compile().object({ optional })
-		const empty = Language.from({ object: objectType }).compile().object({})
+		const object = Language.from({ types: { object: objectType }, codecs: {} })
+			.compile()
+			.object({ optional })
+		const empty = Language.from({ types: { object: objectType }, codecs: {} })
+			.compile()
+			.object({})
 		const input = {}
 		const result = object.validate(input)
 		const emptyResult = empty.validate(input)
@@ -162,7 +170,9 @@ if (import.meta.vitest) {
 		})
 		Object.defineProperty(input, metadata, { value: 'symbol', enumerable: false })
 		const name = Schema.from<string>('name', (value) => ({ valid: true, value: String(value) }))
-		const object = Language.from({ object: objectType }).compile().object({ name })
+		const object = Language.from({ types: { object: objectType }, codecs: {} })
+			.compile()
+			.object({ name })
 		const result = object.validate(input)
 
 		expect(result).toMatchObject({ valid: true })
@@ -189,7 +199,7 @@ if (import.meta.vitest) {
 			valid: true,
 			value: typeof value === 'string' ? value.trim() : 'default',
 		}))
-		const schema = Language.from({ object: objectType })
+		const schema = Language.from({ types: { object: objectType }, codecs: {} })
 			.compile()
 			.object(Object.fromEntries([['__proto__', field]]))
 		const supplied: Record<string, string> = Object.fromEntries([['__proto__', ' value ']])

@@ -1,13 +1,9 @@
 # @gorchestra/schema-language
 
-`@gorchestra/schema-language` is the private package for shared Gorchestra schema Types and Rules, separate from the generic `@gorchestra/schema` framework. It provides the existing common string, number, list, box, tuple, and object Types, the `min` Rule where defined, and the public `language` singleton with its inferred compiled factory map `s`. Each factory creates an authored Schema; composite Types incorporate successful child output values and retain complete nested errors and paths. Compose the factories into Node value contracts or author schemas directly with the generic framework. It does not define protocol, reference, child-request, acquisition, or envelope validation catalogs.
+`@gorchestra/schema-language` is the private package for shared Gorchestra Types, Rules, and codecs, separate from the generic `@gorchestra/schema` framework. It provides the common string, number, list, box, tuple, and object Types, the `min` Rule where defined, and a public `language` singleton with inferred compiled factories `s`. The language registers explicit `json` and `devalue` codecs; select a key for encoding, while decoding routes by the recorded key and returns `unknown`. Composite Types incorporate successful child outputs and retain complete nested errors and paths. This package defines no protocol, reference, child-request, acquisition, or envelope validation catalog.
 
 `Type.from` definitions keep their internal validator callbacks private. Register Types in a `Language` and use its compiled factories, which supply the registered Type name to Schema descriptions; standalone Schemas are created with `Schema.from(type, validator)`.
 
-## Validation output contract
+JSON uses native `JSON.stringify` and `JSON.parse` behavior and rejects a root `undefined`; devalue preserves supported richer values, including `undefined` in object properties and array positions. Codec errors propagate. Codecs do not run during schema construction, description, restoration, or validation.
 
-Successful validation of a non-primitive value must return a new container, never the submitted object or array, even when no child value changes. Box and Object always construct new objects; List and Tuple always construct new arrays. Populate declared fields and array positions with the child Schemas' returned values without mutating the input. Primitive values need no explicit copy because they have no mutable object identity.
-
-Box and Object retain extra own properties, property descriptors, and the input prototype. List and Tuple validate every index, including holes as `undefined`, and place each successful child output into an own array element; do not use native `.map()` in a way that skips holes. Preserve complete child errors and their field/index paths.
-
-This is a container-copy contract, not an arbitrary deep-clone guarantee: declared children supply their own outputs, while unrelated extra property values may still share references with the input.
+Schema descriptions are structured AST values. Transport them with an explicitly selected codec, then restore them with the receiving Language. See the [language tests](src/language/index.test.ts) and the JSON and devalue codec implementations and tests in `src/codecs/`.

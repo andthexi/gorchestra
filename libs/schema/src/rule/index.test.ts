@@ -4,7 +4,7 @@ import { expect, expectTypeOf, it } from 'vitest'
 import { Argument } from '../argument/index.js'
 import { Language } from '../language/index.js'
 import type { Schema } from '../schema/index.js'
-import type { SchemaWithRules } from '../schema/types.js'
+import type { CompiledSchema } from '../schema/types.js'
 import type { Validator } from '../shared.js'
 import { Type } from '../type/index.js'
 import { Rule } from './index.js'
@@ -22,12 +22,15 @@ it('binds typed arguments into a Schema compiler and describes private metadata'
 		compile,
 	})
 	type Rules = { min: typeof minimumLength }
-	type Authoring = () => SchemaWithRules<Schema<string, Rules>, Rules>
+	type Authoring = () => CompiledSchema<Schema<string, Rules>>
 	const text = Language.from({
-		text: Type.from<Authoring, Rules>({
-			rules: { min: minimumLength },
-			compile: () => (value: unknown) => ({ valid: true, value: value as string }),
-		}),
+		types: {
+			text: Type.from<Authoring, Rules>({
+				rules: { min: minimumLength },
+				compile: () => (value: unknown) => ({ valid: true, value: value as string }),
+			}),
+		},
+		codecs: {},
 	}).compile()
 
 	const inaccessibleCompiler = (): void => {
@@ -63,12 +66,15 @@ it('rejects required Rule arguments following an optional one', () => {
 it('rejects a non-validator returned by a Rule compiler', () => {
 	const invalid = Rule.from({ compile: () => 1 as never })
 	type Rules = { invalid: typeof invalid }
-	type Authoring = () => SchemaWithRules<Schema<string, Rules>, Rules>
+	type Authoring = () => CompiledSchema<Schema<string, Rules>>
 	const language = Language.from({
-		text: Type.from<Authoring, Rules>({
-			rules: { invalid },
-			compile: () => (_value: unknown) => ({ valid: true, value: '' }),
-		}),
+		types: {
+			text: Type.from<Authoring, Rules>({
+				rules: { invalid },
+				compile: () => (_value: unknown) => ({ valid: true, value: '' }),
+			}),
+		},
+		codecs: {},
 	})
 	expect(() => language.compile().text().invalid()).toThrow(PipeError)
 })
@@ -83,12 +89,15 @@ it('forwards supplied Rule arguments without runtime argument-count validation',
 		},
 	})
 	type Rules = { min: typeof rule }
-	type Authoring = () => SchemaWithRules<Schema<string>, Rules>
+	type Authoring = () => CompiledSchema<Schema<string, Rules>>
 	const schema = Language.from({
-		text: Type.from<Authoring, Rules>({
-			rules: { min: rule },
-			compile: () => (value) => ({ valid: true, value: value as string }),
-		}),
+		types: {
+			text: Type.from<Authoring, Rules>({
+				rules: { min: rule },
+				compile: () => (value) => ({ valid: true, value: value as string }),
+			}),
+		},
+		codecs: {},
 	})
 		.compile()
 		.text()
