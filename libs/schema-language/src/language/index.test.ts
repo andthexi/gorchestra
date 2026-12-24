@@ -1,5 +1,5 @@
 import { Language, Schema } from '@gorchestra/schema'
-import type { Infer, SchemaWithRules } from '@gorchestra/schema'
+import type { CompiledSchema, Infer } from '@gorchestra/schema'
 import { expect, expectTypeOf, it } from 'vitest'
 
 import { devalueCodec } from '../codecs/devalue.js'
@@ -98,15 +98,13 @@ it('uses the inferred factories returned by language.compile with precise common
 
 	const listSchema = s.list(s.string())
 	const objectSchema = s.object({ name: s.string(), age: s.number() })
-	const minimumNumberList: SchemaWithRules<Schema<number[]>, { min: typeof minimumLength }> = s
-		.list(s.number())
-		.min(2)
+	const minimumNumberList: CompiledSchema<Schema<number[], { min: typeof minimumLength }>> = s.list(s.number()).min(2)
 	const nestedMinimumNumberList = s.object({ values: minimumNumberList })
 	expectTypeOf<Infer<typeof listSchema>>().toEqualTypeOf<string[]>()
 	expectTypeOf<Infer<typeof listSchema>>().not.toEqualTypeOf<readonly string[]>()
 	expectTypeOf<Infer<typeof minimumNumberList>>().toEqualTypeOf<number[]>()
 	expectTypeOf<Infer<typeof minimumNumberList>>().not.toEqualTypeOf<readonly number[]>()
-	expectTypeOf<Parameters<typeof s.list>>().toEqualTypeOf<[element: Schema<unknown, Record<never, never>>]>()
+	expectTypeOf<Parameters<typeof s.list>>().toEqualTypeOf<[element: Schema<unknown, unknown>]>()
 	expectTypeOf<Infer<typeof objectSchema>>().toEqualTypeOf<{ name: string; age: number }>()
 	expectTypeOf<Infer<typeof objectSchema>>().not.toEqualTypeOf<{ readonly name: string; readonly age: number }>()
 	expect(listSchema).toBeInstanceOf(Schema)

@@ -4,7 +4,7 @@ import { Argument } from '../argument/index.js'
 import { Language } from '../language/index.js'
 import { Rule } from '../rule/index.js'
 import type { Schema } from '../schema/index.js'
-import type { SchemaWithRules } from '../schema/types.js'
+import type { CompiledSchema } from '../schema/types.js'
 import type { Validator } from '../shared.js'
 import { Type } from './index.js'
 
@@ -18,7 +18,7 @@ const minimumItems = Rule.from({
 				: { valid: false, errors: [{ path: [], messages: ['Too few items'] }] },
 })
 type ListRules = { min: typeof minimumItems }
-type ListAuthoring = <Value>(child: Schema<Value>) => SchemaWithRules<Schema<Value[]>, ListRules>
+type ListAuthoring = <Value>(child: Schema<Value>) => CompiledSchema<Schema<Value[], ListRules>>
 const listType = Type.from<ListAuthoring, ListRules>({
 	arguments: [Argument.schema()],
 	rules: { min: minimumItems },
@@ -81,7 +81,7 @@ it('preserves direct, Language and nested list values through Rule chaining', ()
 it('keeps former internal operation names available as Rule methods', () => {
 	const rule = Rule.from({ compile: () => (value: unknown) => ({ valid: true, value: value as string }) })
 	type Rules = { bind: typeof rule; applyRule: typeof rule }
-	type Authoring = () => SchemaWithRules<Schema<string>, Rules>
+	type Authoring = () => CompiledSchema<Schema<string, Rules>>
 	const type = Type.from<Authoring, Rules>({
 		rules: { bind: rule, applyRule: rule },
 		compile: () => (value: unknown) => ({ valid: true, value: value as string }),

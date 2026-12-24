@@ -4,7 +4,8 @@ export { Type } from './type/index.js'
 export { Schema } from './schema/index.js'
 export { Codec } from './codec/index.js'
 export { Language } from './language/index.js'
-export type { SchemaWithRules, Infer } from './schema/types.js'
+export type { CompiledSchema } from './schema/index.js'
+export type { Infer } from './schema/types.js'
 export type {
 	AppliedRuleDescription,
 	ArgumentDescription,

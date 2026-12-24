@@ -1,7 +1,7 @@
+import type { Rule } from '../rule/index.js'
 import type { Metadata, SchemaDescription, SchemaValidation, ValidationError, Validator } from '../shared.js'
 import { registerSchemaAccess, describeSchemaState, withSchemaMetadata } from './shared.js'
 import type { SchemaState } from './state.js'
-import type { SchemaWithRules } from './types.js'
 
 class ErrorCollector {
 	readonly errors: ValidationError[] = []
@@ -23,8 +23,11 @@ class ErrorCollector {
 	}
 }
 
-export class Schema<Value, Rules = Record<never, never>> {
+declare const schemaRulesType: unique symbol
+
+export class Schema<Value, Rules = unknown> {
 	declare readonly valueType: Value
+	declare readonly [schemaRulesType]: Rules
 	#type: string
 	#validator: Validator<Value>
 	#rules: SchemaState['rules'] = {}
@@ -102,11 +105,21 @@ export class Schema<Value, Rules = Record<never, never>> {
 			: { valid: false, errors: collector.errors }
 	}
 
-	metadata(metadata: Metadata): SchemaWithRules<Schema<Value, Rules>, Rules> {
+	metadata<CurrentRules>(
+		this: Schema<Value, CurrentRules>,
+		metadata: Metadata,
+	): CompiledSchema<Schema<Value, CurrentRules>> {
 		return withSchemaMetadata(this, metadata)
 	}
 
 	describe(): SchemaDescription {
 		return describeSchemaState(this)
 	}
+}
+
+export type CompiledSchema<Instance extends Schema<unknown, unknown>> = Instance & {
+	[Key in keyof Instance[typeof schemaRulesType]]: Instance[typeof schemaRulesType][Key &
+		keyof Instance[typeof schemaRulesType]] extends Rule<infer Compiler>
+		? (...args: Parameters<Compiler>) => CompiledSchema<Instance>
+		: never
 }

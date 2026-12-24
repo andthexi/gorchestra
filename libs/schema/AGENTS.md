@@ -4,7 +4,7 @@
 
 - `libs/schema` is the private ESM `@gorchestra/schema` workspace package. It provides a generic framework for author-authored schema languages, with no concrete Type, Rule, or Codec implementations. Successful validator outputs are authoritative and may differ from submitted values.
 - Keep the public package root as the import surface.
-- Follow the accepted [unified validator compilation decision](../../docs/schema/adr/2026-12-23-0729-unified-validator-compilation.md). Authored definition callbacks return validators; the framework wraps them in Schemas for public compilation. Explicit generic authoring signatures preserve the existing Schema value through generated Rule methods. Apply minimal exports to all specialist modules without a second framework facade.
+- Follow the accepted [unified validator compilation decision](../../docs/schema/adr/2026-12-23-0729-unified-validator-compilation.md). Authored definition callbacks return validators; the framework wraps them in Schemas for public compilation. `CompiledSchema<Schema<Value, Rules>>` infers chainable Rule methods from the Schema's Rules parameter. Apply explicit generic authoring signatures where necessary to preserve child-dependent Schema values.
 
 ## Local contracts
 

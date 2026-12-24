@@ -8,7 +8,7 @@ import { ruleCompiler, runtimeRule } from '../rule/shared.js'
 import type { ArgumentDescription, Metadata, SchemaDescription, ValidationResult, Validator } from '../shared.js'
 import type { Schema } from './index.js'
 import type { Binding, RuleApplication, RuleLike, SchemaState } from './state.js'
-import type { SchemaWithRules } from './types.js'
+import type { CompiledSchema } from './types.js'
 
 type SchemaAccess = {
 	read(schema: object): SchemaState
@@ -73,12 +73,12 @@ function encodeArguments(values: readonly unknown[], descriptors: Arguments): un
 function copySchema<Value, Rules>(
 	source: Schema<Value, unknown>,
 	state: SchemaState,
-): SchemaWithRules<Schema<Value, Rules>, Rules> {
+): CompiledSchema<Schema<Value, Rules>> {
 	const factory = source.constructor as typeof Schema
 	const schema = factory.from<Value>(state.type, (value) => state.validator(value) as ValidationResult<Value>)
 	writeSchema(schema, state)
 	defineRuleMethods(schema, state.rules)
-	return schema as SchemaWithRules<Schema<Value, Rules>, Rules>
+	return schema as CompiledSchema<Schema<Value, Rules>>
 }
 
 export function describeSchemaState(schema: object): SchemaDescription {
@@ -100,7 +100,7 @@ export function describeSchemaState(schema: object): SchemaDescription {
 export function withSchemaMetadata<Value, Rules>(
 	schema: Schema<Value, Rules>,
 	metadata: Metadata,
-): SchemaWithRules<Schema<Value, Rules>, Rules> {
+): CompiledSchema<Schema<Value, Rules>> {
 	const state = readSchema(schema)
 	return copySchema<Value, Rules>(schema, {
 		...state,
@@ -116,7 +116,7 @@ export function applySchemaRule<Value, Rules>(
 	name: string,
 	rule: Rule<never>,
 	supplied: readonly unknown[],
-): SchemaWithRules<Schema<Value, Rules>, Rules> {
+): CompiledSchema<Schema<Value, Rules>> {
 	const state = readSchema(schema)
 	const runtime = runtimeRule(rule)
 	const args = normalizedArguments(supplied, runtime.arguments)
@@ -141,14 +141,14 @@ export function bindSchema<Value, Rules extends Readonly<Record<string, RuleLike
 	source: Schema<Value, unknown>,
 	rules: Rules,
 	binding: Binding,
-): SchemaWithRules<Schema<Value, Rules>, Rules> {
+): CompiledSchema<Schema<Value, Rules>> {
 	return copySchema<Value, Rules>(source, { ...readSchema(source), type: binding.type, rules, binding })
 }
 
 export function attachSchemaRules<Value, Rules extends Readonly<Record<string, RuleLike>>>(
 	source: Schema<Value, unknown>,
 	rules: Rules,
-): SchemaWithRules<Schema<Value, Rules>, Rules> {
+): CompiledSchema<Schema<Value, Rules>> {
 	return copySchema<Value, Rules>(source, { ...readSchema(source), rules })
 }
 

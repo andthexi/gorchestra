@@ -1,5 +1,5 @@
 import { Argument, Language, Schema, Type } from '@gorchestra/schema'
-import type { Infer, SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
+import type { CompiledSchema, Infer, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 import { arrayIndexValue, arrayWithOutputs } from '../shared/array-output.js'
@@ -8,14 +8,13 @@ import type { ArrayDescriptors } from '../shared/array-output.js'
 export const tupleType = Type.from<
 	<const Elements extends readonly Schema<unknown, unknown>[]>(
 		elements: Elements,
-	) => SchemaWithRules<
+	) => CompiledSchema<
 		Schema<
 			{
 				-readonly [Index in keyof Elements]: Infer<Elements[Index]>
 			},
 			{ min: typeof minimumLength }
-		>,
-		{ min: typeof minimumLength }
+		>
 	>,
 	{ min: typeof minimumLength }
 >({

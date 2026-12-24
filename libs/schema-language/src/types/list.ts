@@ -1,12 +1,12 @@
 import { Argument, Language, Schema, Type } from '@gorchestra/schema'
-import type { SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
+import type { CompiledSchema, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 import { arrayIndexValue, arrayWithOutputs } from '../shared/array-output.js'
 import type { ArrayDescriptors } from '../shared/array-output.js'
 
 export const listType = Type.from<
-	<Value>(element: Schema<Value>) => SchemaWithRules<Schema<Value[]>, { min: typeof minimumLength }>,
+	<Value>(element: Schema<Value>) => CompiledSchema<Schema<Value[], { min: typeof minimumLength }>>,
 	{ min: typeof minimumLength }
 >({
 	label: 'List',
