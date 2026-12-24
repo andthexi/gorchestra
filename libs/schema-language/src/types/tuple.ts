@@ -5,22 +5,27 @@ import { minimumLength } from '../rules/minimum-length.js'
 import { arrayIndexValue, arrayWithOutputs } from '../shared/array-output.js'
 import type { ArrayDescriptors } from '../shared/array-output.js'
 
-export type TupleRules = { min: typeof minimumLength }
-export type TupleValue<Elements extends readonly Schema<unknown, unknown>[]> = {
-	-readonly [Index in keyof Elements]: Infer<Elements[Index]>
-}
-export type TupleAuthoring = <const Elements extends readonly Schema<unknown, unknown>[]>(
-	elements: Elements,
-) => SchemaWithRules<Schema<TupleValue<Elements>, TupleRules>, TupleRules>
-
-export const tupleType: Type<TupleAuthoring, TupleRules> = Type.from<TupleAuthoring, TupleRules>({
+export const tupleType = Type.from<
+	<const Elements extends readonly Schema<unknown, unknown>[]>(
+		elements: Elements,
+	) => SchemaWithRules<
+		Schema<
+			{
+				-readonly [Index in keyof Elements]: Infer<Elements[Index]>
+			},
+			{ min: typeof minimumLength }
+		>,
+		{ min: typeof minimumLength }
+	>,
+	{ min: typeof minimumLength }
+>({
 	label: 'Tuple',
 	arguments: [Argument.list(Argument.schema(), { label: 'Element schemas' })],
 	rules: { min: minimumLength },
 	compile:
 		<const Elements extends readonly Schema<unknown, unknown>[]>(
 			elements: Elements,
-		): Validator<TupleValue<Elements>> =>
+		): Validator<{ -readonly [Index in keyof Elements]: Infer<Elements[Index]> }> =>
 		(value) => {
 			if (!Array.isArray(value)) return { valid: false, errors: [{ path: [], messages: ['Must be an array'] }] }
 
@@ -53,7 +58,9 @@ export const tupleType: Type<TupleAuthoring, TupleRules> = Type.from<TupleAuthor
 			if (errors.length > 0) return { valid: false, errors }
 			return {
 				valid: true,
-				value: arrayWithOutputs(value, descriptors, transformedItems) as TupleValue<Elements>,
+				value: arrayWithOutputs(value, descriptors, transformedItems) as {
+					-readonly [Index in keyof Elements]: Infer<Elements[Index]>
+				},
 			}
 		},
 })

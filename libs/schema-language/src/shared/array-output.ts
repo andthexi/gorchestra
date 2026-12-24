@@ -33,12 +33,6 @@ function arrayProperties(descriptors: ArrayDescriptors, items: ReadonlyMap<numbe
 	return properties
 }
 
-function restoreArrayIntegrity(source: unknown[], output: unknown[]): void {
-	if (Object.isFrozen(source)) Object.freeze(output)
-	else if (Object.isSealed(source)) Object.seal(output)
-	else if (!Object.isExtensible(source)) Object.preventExtensions(output)
-}
-
 export function arrayWithOutputs(
 	source: unknown[],
 	descriptors: ArrayDescriptors,
@@ -48,6 +42,8 @@ export function arrayWithOutputs(
 	Object.setPrototypeOf(output, Reflect.getPrototypeOf(source))
 	Object.defineProperties(output, arrayProperties(descriptors, items))
 	Object.defineProperty(output, 'length', descriptors.length)
-	restoreArrayIntegrity(source, output)
+	if (Object.isFrozen(source)) Object.freeze(output)
+	else if (Object.isSealed(source)) Object.seal(output)
+	else if (!Object.isExtensible(source)) Object.preventExtensions(output)
 	return output
 }

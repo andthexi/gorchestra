@@ -1,13 +1,9 @@
 import { Argument, Language, Schema, Type } from '@gorchestra/schema'
 import type { Infer, ValidationError, Validator } from '@gorchestra/schema'
 
-export type ObjectValue<Fields extends Record<string, Schema<unknown, unknown>>> = {
+type ObjectValue<Fields extends Record<string, Schema<unknown, unknown>>> = {
 	-readonly [Key in keyof Fields]: Infer<Fields[Key]>
 }
-export type ObjectAuthoring = <const Fields extends Record<string, Schema<unknown, unknown>>>(
-	fields: Fields,
-) => Schema<ObjectValue<Fields>>
-
 function objectWithOutputs(
 	record: Record<string, unknown>,
 	descriptors: ReturnType<typeof Object.getOwnPropertyDescriptors>,
@@ -32,7 +28,11 @@ function objectWithOutputs(
 	return output
 }
 
-export const objectType: Type<ObjectAuthoring> = Type.from<ObjectAuthoring>({
+export const objectType = Type.from<
+	<const Fields extends Record<string, Schema<unknown, unknown>>>(
+		fields: Fields,
+	) => Schema<{ -readonly [Key in keyof Fields]: Infer<Fields[Key]> }>
+>({
 	label: 'Object',
 	arguments: [Argument.record(Argument.schema(), { label: 'Field schemas' })],
 	compile:

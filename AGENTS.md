@@ -21,6 +21,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 - Do not rely on memory. Re-read the applicable AGENTS chain in the current session before editing.
 - After meaningful changes, update the closest owning AGENTS.md and any affected parent or child indexes.
 - Keep AGENTS.md files concise, current, operational, and focused on stable contracts rather than diary entries.
+- All implementation must follow [project rules](docs/RULES.md); before committing or opening/updating a PR, audit the changes against those rules and fix violations.
 - Keep maintained documentation self-contained: include necessary context, rationale and evidence in its owning document, and cite durable sources rather than temporary planning notes or local archives.
 - A material change to an accepted architectural decision or an unresolved consequential choice discovered during implementation blocks affected work and requires the operator's decision. Present the problem, alternatives, recommendation, consequences and proposed record before accepting or implementing that choice. An execution handoff authorizes ordinary in-plan implementation choices and their records within scope; recording a previously approved decision does not reopen it.
 

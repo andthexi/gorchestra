@@ -5,10 +5,10 @@ import { minimumLength } from '../rules/minimum-length.js'
 import { arrayIndexValue, arrayWithOutputs } from '../shared/array-output.js'
 import type { ArrayDescriptors } from '../shared/array-output.js'
 
-export type ListRules = { min: typeof minimumLength }
-export type ListAuthoring = <Value>(element: Schema<Value>) => SchemaWithRules<Schema<Value[]>, ListRules>
-
-export const listType: Type<ListAuthoring, ListRules> = Type.from<ListAuthoring, ListRules>({
+export const listType = Type.from<
+	<Value>(element: Schema<Value>) => SchemaWithRules<Schema<Value[]>, { min: typeof minimumLength }>,
+	{ min: typeof minimumLength }
+>({
 	label: 'List',
 	arguments: [Argument.schema({ label: 'Element schema' })],
 	rules: { min: minimumLength },
