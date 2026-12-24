@@ -9,9 +9,9 @@ This repo is a private pnpm workspace. The root `package.json` owns shared TypeS
 Current workspace packages:
 
 - `libs/core` (`@gorchestra/core`) — the Portfolio-level implementation package, exported directly from TypeScript source. It provides native storage opening, explicit setup/migration, shared cleanup, attributed Project/Secret/Asset operations, Core-owned Secret protection, derived Secret usages, Memory hierarchy and immutable Revision operations, plus encrypted Portfolio export and atomic import. See [package status](libs/core/README.md) and [domain context](docs/core/CONTEXT.md).
-- `libs/schema` (`@gorchestra/schema`) — generic validation-only Schema framework with no built-in Gorchestra Type or Rule catalog. See [package usage](libs/schema/README.md) and [Schema context](docs/schema/CONTEXT.md).
+- `libs/schema` (`@gorchestra/schema`) — generic authored Schema framework with authoritative successful validator outputs and no built-in Gorchestra Type or Rule catalog. See [package usage](libs/schema/README.md) and [Schema context](docs/schema/CONTEXT.md).
 - `libs/schema-language` (`@gorchestra/schema-language`) — shared concrete Gorchestra Types and Rules built on the generic framework. See [package usage](libs/schema-language/README.md) and [Schema context](docs/schema/CONTEXT.md).
-- `libs/nodes` (`@gorchestra/nodes`) — reusable Package-exported Nodes and the shared Source contract. Four Node value contracts use Schemas; Valleyed remains for protocol validation. See [package usage](libs/nodes/README.md), [domain context](docs/nodes/CONTEXT.md) and [architectural decisions](docs/nodes/adr/).
+- `libs/nodes` (`@gorchestra/nodes`) — reusable Package-exported Nodes and the shared Source contract. The four Node value Schemas pass their successful returned values through input preparation, output settlement, domain-error settlement, and continuation settlement; Valleyed remains for protocol validation. See [package usage](libs/nodes/README.md), [domain context](docs/nodes/CONTEXT.md) and [architectural decisions](docs/nodes/adr/).
 - `libs/sources/inmemory` (`@gorchestra/source-inmemory`) — a concrete Nodes Source provider backed by a caller-supplied in-memory catalog. See [package usage](libs/sources/inmemory/README.md) and [provider context](docs/sources/inmemory/CONTEXT.md).
 
 ## Core documentation

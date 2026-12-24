@@ -107,6 +107,17 @@ it('validates through a nested generic Language and round-trips its public descr
 	expect(await restored.validateAsync(submitted)).toEqual(result)
 })
 
+it('returns a successful validator replacement value and accepts raw input of another type', () => {
+	const schema = types.text()
+	const replacement = 'normalized'
+	const transformed = Schema.from<string>('transformed', (_value) => ({ valid: true, value: replacement }))
+	const result = transformed.validate(37)
+
+	expect(schema.validate('Ada')).toEqual({ valid: true, value: 'Ada' })
+	expect(result).toEqual({ valid: true, value: replacement })
+	if (result.valid) expect(result.value).toBe(replacement)
+})
+
 it('returns the submitted value identity after successful validation', () => {
 	const schema = types.text()
 	const submitted = 'Ada'
@@ -525,6 +536,17 @@ it('validates mixed record/list/box composition with typed paths and optional-re
 			{ path: ['__proto__'], messages: ['Expected text'] },
 		],
 	})
+
+	const transformedKeyedRecord = keyedRecord.validate({
+		'0': ' kept ',
+		'a.b': ' retained ',
+		['__proto__']: 'proto retained',
+	})
+	expect(transformedKeyedRecord).toEqual({
+		valid: true,
+		value: { '0': ' kept ', 'a.b': ' retained ', ['__proto__']: 'proto retained' },
+	})
+	if (transformedKeyedRecord.valid) expect(Object.hasOwn(transformedKeyedRecord.value, '__proto__')).toBe(true)
 
 	const restored = mixedLanguage.restore(JSON.parse(JSON.stringify(nested.describe())) as unknown)
 	expect(restored.describe()).toEqual(nested.describe())

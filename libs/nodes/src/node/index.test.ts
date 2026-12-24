@@ -41,7 +41,7 @@ const expectedValidationErrors: ValidationError[] = [
 	{ path: ['items', 0, 'literal.key'], messages: ['dotted key'] },
 ]
 
-it('prepares, executes and settles common Schema values without transformation or replaying behavior', async () => {
+it('passes values from identity validators and does not replay authored behavior', async () => {
 	let businessEffects = 0
 	const node = Node.from({
 		input: s.string(),
@@ -72,7 +72,54 @@ it('prepares, executes and settles common Schema values without transformation o
 	expect(businessEffects).toBe(1)
 })
 
-it('preserves the identity of nested object inputs and outputs', () => {
+it('feeds transformed prepared and settled values through the four Node value contracts', async () => {
+	const input = Schema.from<string>('input', (value) => ({ valid: true, value: String(value).trim() }))
+	const output = Schema.from<string>('output', (value) => ({
+		valid: true,
+		value: String(value).trim().toUpperCase(),
+	}))
+	const error = Schema.from<{ code: string }>('error', (value) => ({
+		valid: true,
+		value: { code: (value as { code: string }).code.toUpperCase() },
+	}))
+	const continuation = Schema.from<{ cursor: string }>('continuation', (value) => ({
+		valid: true,
+		value: { cursor: (value as { cursor: string }).cursor.trim() },
+	}))
+	let effects = 0
+	const node = Node.from({
+		input,
+		output,
+		error,
+		continuation,
+		run: (context) => {
+			effects += 1
+			return { status: 'success', value: `${context.getInput()} result ` }
+		},
+	})
+	const prepared = node.prepare({ getInput: () => ' input ' })
+	expect(prepared).toEqual({ status: 'success', input: 'input' })
+	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected transformed input')
+	const raw = await node.execute({
+		getInput: () => prepared.input,
+		getTurn: () => ({ type: 'start' }),
+		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
+	})
+	expect(raw).toEqual({ status: 'success', value: 'input result ' })
+	expect(node.settle({ getOutput: () => raw })).toEqual({ status: 'success', value: 'INPUT RESULT' })
+	expect(node.settle({ getOutput: () => ({ status: 'error', error: { code: 'bad' } }) })).toEqual({
+		status: 'error',
+		error: { code: 'BAD' },
+	})
+	expect(
+		node.settle({
+			getOutput: () => ({ status: 'pause', continuation: { cursor: ' next ' }, pause: { type: 'wait' } }),
+		}),
+	).toEqual({ status: 'pause', continuation: { cursor: 'next' }, pause: { type: 'wait' } })
+	expect(effects).toBe(1)
+})
+
+it('preserves nested object values while returning new containers', () => {
 	const callerInput = { name: 'Ada', profile: { score: 7 } }
 	const node = Node.from({
 		input: s.object({ name: s.string(), profile: s.object({ score: s.number() }) }),
@@ -81,11 +128,15 @@ it('preserves the identity of nested object inputs and outputs', () => {
 	})
 	const prepared = node.prepare({ getInput: () => callerInput })
 	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
-	expect(prepared.input).toBe(callerInput)
+	expect(prepared.input).toEqual(callerInput)
+	expect(prepared.input).not.toBe(callerInput)
+	expect(prepared.input.profile).not.toBe(callerInput.profile)
 	const raw = { status: 'success', value: callerInput } as const
 	const processed = node.settle({ getOutput: () => raw })
 	if (processed.status !== 'success') throw new Error('Expected processed success')
-	expect(processed.value).toBe(callerInput)
+	expect(processed.value).toEqual(callerInput)
+	expect(processed.value).not.toBe(callerInput)
+	expect(processed.value.profile).not.toBe(callerInput.profile)
 })
 
 it('rejects invalid declared input before authored behavior and invalid output during settlement', async () => {
@@ -201,7 +252,7 @@ it('forwards grouped validation paths, message order, and the original errors ar
 	expect(JSON.stringify(continuationFailure)).not.toContain('private rejected continuation')
 })
 
-it('preserves extra input properties instead of stripping validated object values', () => {
+it('preserves extra input properties while returning new object containers', () => {
 	const callerInput = { name: 'Ada', extra: 'preserved' }
 	const node = Node.from({
 		input: s.object({ name: s.string() }),
@@ -210,10 +261,12 @@ it('preserves extra input properties instead of stripping validated object value
 	})
 	const prepared = node.prepare({ getInput: () => callerInput })
 	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
-	expect(prepared.input).toBe(callerInput)
+	expect(prepared.input).toEqual(callerInput)
+	expect(prepared.input).not.toBe(callerInput)
 	const processed = node.settle({ getOutput: () => ({ status: 'success', value: callerInput }) })
 	if (processed.status !== 'success') throw new Error('Expected processed success')
-	expect(processed.value).toBe(callerInput)
+	expect(processed.value).toEqual(callerInput)
+	expect(processed.value).not.toBe(callerInput)
 	expect((processed.value as typeof callerInput).extra).toBe('preserved')
 })
 
@@ -443,7 +496,7 @@ it('rejects invalid child keys and request shapes while accepting explicit undef
 	})
 })
 
-it('validates error and continuation payloads without transforming them', () => {
+it('validates error and continuation payloads with identity validators', () => {
 	const node = Node.from({
 		output: s.string(),
 		error: s.object({ code: s.string() }),

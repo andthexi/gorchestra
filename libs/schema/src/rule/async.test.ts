@@ -151,7 +151,7 @@ it('refuses sync execution before async Rule I/O and reads the file once asynchr
 	}
 })
 
-it('preserves the original Schema input despite validator-returned values', async () => {
+it('propagates async Type and Rule successful output values', async () => {
 	const input = { name: 'original' }
 	const transformed = Rule.from({
 		async: true,
@@ -161,8 +161,8 @@ it('preserves the original Schema input despite validator-returned values', asyn
 	const schema = bindSchema(source, { transformed }, { type: 'record', arguments: [], descriptors: [] }).transformed()
 
 	const result = await schema.validateAsync(input)
-	expect(result).toEqual({ valid: true, value: input })
-	if (result.valid) expect(result.value).toBe(input)
+	expect(result).toEqual({ valid: true, value: { name: 'transformed' } })
+	if (result.valid) expect(result.value).not.toBe(input)
 })
 
 it('keeps statically synchronous bases sync while promotion blocks execution before side effects', () => {

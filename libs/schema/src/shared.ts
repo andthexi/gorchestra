@@ -44,7 +44,7 @@ export type ValidationExecution<Async extends boolean> = {
 		values: readonly unknown[],
 		validate: (value: unknown, index: number) => ExecutionResult<ValidationResult<Value>, ChildAsync>,
 		path: (index: number, error: ValidationError) => ValidationPath,
-	): ExecutionResult<ValidationError[], Async | ChildAsync>
+	): ExecutionResult<{ errors: ValidationError[]; values: Value[] }, Async | ChildAsync>
 	map<Value, Next, Mode extends boolean>(
 		result: ExecutionResult<Value, Mode>,
 		map: (value: Value) => Next,

@@ -1,4 +1,3 @@
-import { check } from '../argument/shared.js'
 import type {
 	ExecutionResult,
 	Metadata,
@@ -32,7 +31,6 @@ export class Schema<Value, Rules = Record<never, never>, Async extends boolean =
 		ownAsync = false,
 		childAsync = false,
 	) {
-		check(validator, (input) => typeof input === 'function', 'Schema validator must be a function')
 		this.#state = {
 			type,
 			validator: validator,

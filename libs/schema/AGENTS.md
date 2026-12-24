@@ -2,7 +2,7 @@
 
 ## Ownership and status
 
-- `libs/schema` is the private ESM `@gorchestra/schema` workspace package. It provides a generic validation-only schema framework with behavior tests; concrete Gorchestra Types or Rules belong in the separate common-language package.
+- `libs/schema` is the private ESM `@gorchestra/schema` workspace package. It provides an author-authored schema language framework whose validators return declared successful output values and structured validation errors; successful outputs may differ from submitted values. Concrete Gorchestra Types or Rules belong in the separate common-language package.
 - Keep the public package root as the import surface. Do not add concrete Gorchestra Types or Rules to the generic framework.
 - Root `async` declares a definition's own work; aggregate capability also includes declared Schema arguments and applied Rules. Keep compilation synchronous and preserve exact value/capability inference through public factories, Rule chaining, metadata, and restoration.
 - Generated Rule methods infer supplied Schema argument capability recursively through lists, records, and present optional values. Preserve exact sync/async cases and refuse synchronous validation for indeterminate capability; keep compiler callbacks private.

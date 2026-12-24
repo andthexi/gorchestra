@@ -74,8 +74,12 @@ it('keeps sync composites immediate and conservatively types empty containers', 
 	expectTypeOf<typeof emptyTuple.async>().toEqualTypeOf<false>()
 	expect(emptyRecord.validate({})).toEqual({ valid: true, value: {} })
 	expect(emptyTuple.validate([])).toEqual({ valid: true, value: [] })
-	expect(result).toEqual({ valid: true, value: input })
-	if (result.valid) expect(result.value).toBe(input)
+	if (result.valid) {
+		expect(result.value).not.toBe(input)
+		expect(result.value.names).not.toBe(input.names)
+		expect(result.value.names).toEqual(['one'])
+		expect(result.value.pair).not.toBe(input.pair)
+	}
 })
 
 it('keeps indeterminate object and tuple capabilities broad while discovering runtime children', async () => {

@@ -28,20 +28,21 @@ it('runs async Rules through validateAsync and refuses sync execution before inv
 		schema.validate('value')
 	}).toThrow(/asynchronous/i)
 	expect(calls).toBe(0)
-	expect(await schema.validateAsync('value')).toEqual({ valid: true, value: 'value' })
+	expect(await schema.validateAsync('value')).toEqual({ valid: true, value: 'unused!' })
 	expect(calls).toBe(1)
 })
 
-it('preserves original value identity when a Schema validator returns a new payload', () => {
+it('preserves transformed successful output values', () => {
 	const submitted = { text: 'original' }
+	const transformed = { text: 'transformed' }
 	const schema = Schema.from<typeof submitted>('submitted', (_value) => ({
 		valid: true,
-		value: { text: 'transformed' },
+		value: transformed,
 	}))
 	const result = schema.validate(submitted)
 
-	expect(result).toEqual({ valid: true, value: submitted })
-	if (result.valid) expect(result.value).toBe(submitted)
+	expect(result).toEqual({ valid: true, value: transformed })
+	if (result.valid) expect(result.value).toBe(transformed)
 })
 
 it('compiles each Rule once and runs every Rule while grouping messages by path', () => {

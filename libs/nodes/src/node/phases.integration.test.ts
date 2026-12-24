@@ -30,7 +30,7 @@ it('covers prepare, execute and settle as distinct Node phases', async () => {
 	expect(effects).toBe(1)
 })
 
-it('settles scheduled and keyed child pauses without transforming continuation values', async () => {
+it('settles scheduled and keyed child pauses while preserving identity continuations', async () => {
 	const continuation = s.string()
 	const child = { node: { source: 'source', package: 'pkg', node: 'entry' } }
 	const node = Node.from({

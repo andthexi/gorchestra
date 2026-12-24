@@ -21,6 +21,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 - Do not rely on memory. Re-read the applicable AGENTS chain in the current session before editing.
 - After meaningful changes, update the closest owning AGENTS.md and any affected parent or child indexes.
 - Keep AGENTS.md files concise, current, operational, and focused on stable contracts rather than diary entries.
+- All implementation must follow [project rules](docs/RULES.md); before committing or opening/updating a PR, audit the changes against those rules and fix violations.
 - Keep maintained documentation self-contained: include necessary context, rationale and evidence in its owning document, and cite durable sources rather than temporary planning notes or local archives.
 - A material change to an accepted architectural decision or an unresolved consequential choice discovered during implementation blocks affected work and requires the operator's decision. Present the problem, alternatives, recommendation, consequences and proposed record before accepting or implementing that choice. An execution handoff authorizes ordinary in-plan implementation choices and their records within scope; recording a previously approved decision does not reopen it.
 
@@ -29,7 +30,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 ### Domain map
 
 - **Core** is the deprecated Portfolio-level orchestration package in `libs/core`, documented in `docs/core`; neither subtree is authorized for changes in this effort.
-- **Schema** is the generic validation-only framework in `libs/schema`; `libs/schema-language` owns separate shared Gorchestra Types and Rules. Both are documented in `docs/schema`.
+- **Schema** is the reusable authored validation framework in `libs/schema`; `libs/schema-language` owns the separate shared Gorchestra Types and Rules. Successful validator outputs are authoritative, and composite Types propagate child outputs. Both are documented in `docs/schema`.
 - **Nodes** is the reusable package boundary for authored executable Nodes and explicit Source/Package acquisition, bootstrapped in `libs/nodes` and documented in `docs/nodes`; its package README records implementation status.
 - **Engine** owns Calls, Rounds, the Store contract and execution lifecycle in `libs/engine`; its package guidance records implementation status and unimplemented lifecycle boundaries.
 - **Consumers** are application layers that consume Core and provide user experience, authentication, authorization, and deployment-specific runtime concerns.

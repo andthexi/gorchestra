@@ -30,14 +30,49 @@ it('validates nested async composites created from catalog language factories', 
 	})
 })
 
-it('leaves all-sync composed validators immediate and retains input identity', () => {
+it('copies async composite containers and propagates successful child outputs', async () => {
+	const asyncText = SchemaInstance.from<string, true>(
+		'asyncText',
+		async (value) => {
+			await Promise.resolve()
+			return typeof value === 'string'
+				? { valid: true, value: value.trim().toUpperCase() }
+				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] }
+		},
+		true,
+	)
+	const schema = s.object({
+		boxed: s.box(asyncText),
+		values: s.list(asyncText),
+		pair: s.tuple([asyncText] as const),
+	})
+	const input = { boxed: { value: ' a ' }, values: [' b '], pair: [' c '] as [string] }
+	const result = await schema.validateAsync(input)
+
+	expect(result).toEqual({
+		valid: true,
+		value: { boxed: { value: 'A' }, values: ['B'], pair: ['C'] },
+	})
+	if (result.valid) {
+		expect(result.value).not.toBe(input)
+		expect(result.value.boxed).not.toBe(input.boxed)
+		expect(result.value.values).not.toBe(input.values)
+		expect(result.value.pair).not.toBe(input.pair)
+	}
+	expect(input).toEqual({ boxed: { value: ' a ' }, values: [' b '], pair: [' c '] })
+})
+
+it('leaves all-sync composed validators immediate and returns copies of nested containers', () => {
 	const schema = s.object({ entries: s.list(s.string()) })
 	const value = { entries: ['a', 'b'] }
 
 	expect(schema.async).toBe(false)
 	const result = schema.validate(value)
-	expect(result).toEqual({ valid: true, value })
-	if (result.valid) expect(result.value).toBe(value)
+	expect(result).toEqual({ valid: true, value: { entries: ['a', 'b'] } })
+	if (result.valid) {
+		expect(result.value).not.toBe(value)
+		expect(result.value.entries).not.toBe(value.entries)
+	}
 })
 
 it('aggregates restored child schemas and metadata while preserving validation paths', async () => {
@@ -51,5 +86,9 @@ it('aggregates restored child schemas and metadata while preserving validation p
 	expect(schema.async).toBe(false)
 	expect(restored.async).toBe(false)
 	expect(restored.describe()).toEqual(schema.describe())
-	expect(await restored.validateAsync(value)).toEqual({ valid: true, value })
+	const restoredResult = await restored.validateAsync(value)
+	expect(restoredResult).toEqual({
+		valid: true,
+		value: { tags: [['ok', 'also']], location: { value: ['x', 'y', 2] } },
+	})
 })

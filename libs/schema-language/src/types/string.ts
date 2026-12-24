@@ -3,10 +3,10 @@ import type { Schema, SchemaWithRules, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 
-export type StringRules = { min: typeof minimumLength }
-export type StringAuthoring = () => SchemaWithRules<Schema<string>, StringRules>
-
-export const stringType: Type<StringAuthoring, StringRules> = Type.from<StringAuthoring, StringRules>({
+export const stringType = Type.from<
+	() => SchemaWithRules<Schema<string>, { min: typeof minimumLength }>,
+	{ min: typeof minimumLength }
+>({
 	label: 'String',
 	rules: { min: minimumLength },
 	compile: (): Validator<string> => (value) =>

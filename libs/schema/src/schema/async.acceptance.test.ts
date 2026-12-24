@@ -118,7 +118,7 @@ it('discovers Schema children through list, record, and optional descriptors wit
 		nested.validate('value')
 	}).toThrow(/asynchronous/)
 	expect(calls).toBe(0)
-	expect(await nested.validateAsync('value')).toEqual({ valid: true, value: 'value' })
+	expect(await nested.validateAsync('value')).toEqual({ valid: true, value: 'ok' })
 	expect(calls).toBe(0)
 })
 
@@ -137,7 +137,7 @@ it('requires own async declarations for inferred Types and preserves synchronous
 	// @ts-expect-error Explicit async Schema construction requires a flag.
 	Schema.from<string, true>('async', async () => ({ valid: true, value: await Promise.resolve('ok') }))
 	const sync = Schema.from<string>('sync', () => ({ valid: true, value: 'ok' }))
-	expect(sync.validate('value')).toEqual({ valid: true, value: 'value' })
+	expect(sync.validate('value')).toEqual({ valid: true, value: 'ok' })
 	expect(sync.validateAsync('value')).toBeInstanceOf(Promise)
 })
 
