@@ -6,6 +6,6 @@
 
 ## Decision
 
-Use reusable validation-only Schemas for the four Node value contracts. Successful validation preserves the submitted value; Schemas do not apply defaults, coercions, stripping, or executable transformations. Raw and processed payloads have the same schema value type. Node validation failures retain grouped `ValidationError[]` details at the input, output, error, and continuation phases. Capability is determined by whether the corresponding Schema is declared, even when it accepts `undefined`.
+Use reusable Schemas for the four Node value contracts. A successful Schema result is the authoritative payload value and may transform the submitted value; Node phases forward it at preparation, output settlement, domain-error settlement, or continuation settlement using the existing declared schema value type. The generic framework does not insert defaults, coercions, stripping, or transformations itself. Node validation failures retain grouped `ValidationError[]` details at those boundaries. Capability is determined by whether the corresponding Schema is declared, even when it accepts `undefined`.
 
-Valleyed remains responsible for excluded reference, child-request, acquisition, envelope, pause, and protocol validation. This decision supersedes [Executable Pipe contracts](2026-12-15-0108-executable-pipe-contracts.md) only for those four Node value contracts.
+This supersedes the earlier submitted-value-preservation restriction for the four Node value contracts. Valleyed remains responsible for excluded reference, child-request, acquisition, envelope, pause, and protocol validation.

@@ -1,1 +1,1 @@
-export { language, s, createLanguage } from './language/index.js'
+export { language, s } from './language/index.js'

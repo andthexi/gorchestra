@@ -1,5 +1,4 @@
 import { v } from 'valleyed'
-import type { Pipe } from 'valleyed'
 
 import type { Arguments } from '../argument/index.js'
 import {
@@ -10,8 +9,7 @@ import {
 	isRecord,
 	validMetadataFields,
 } from '../argument/shared.js'
-import { Codec } from '../codec/index.js'
-import type { LanguageEncoding } from '../codec/index.js'
+import type { Codec } from '../codec/index.js'
 import type { Compiler } from '../rule/index.js'
 import { runtimeRule } from '../rule/shared.js'
 import type { Schema } from '../schema/index.js'
@@ -23,35 +21,17 @@ import {
 	takeCompiledArguments,
 } from '../schema/shared.js'
 import type { RuleLike, RuntimeRules } from '../schema/state.js'
-import type { AuthoredSchema } from '../schema/types.js'
+import type { SchemaWithRules } from '../schema/types.js'
 import type { ArgumentDescription, RuleDescription } from '../shared.js'
 import type { Type } from '../type/index.js'
 import { compileType, runtimeTypeArguments, runtimeTypeRules } from '../type/shared.js'
 
 const languageEncodingPipe = v.object({ codec: v.string(), value: v.string() })
 const ruleDescriptionPipe = v.object({ type: v.string(), arguments: v.optional(v.array(v.any<unknown>())) })
-const portableValuePipe: Pipe<unknown, unknown> = v.lazy(() =>
-	v.or([
-		v.undefined(),
-		v.null(),
-		v.boolean(),
-		v.number(),
-		v.string(),
-		v.array(portableValuePipe),
-		v.record(v.string(), portableValuePipe),
-		v.object({
-			type: v.string(),
-			arguments: v.optional(v.array(portableValuePipe)),
-			rules: v.optional(v.array(ruleDescriptionPipe)),
-			label: v.optional(v.string()),
-			description: v.optional(v.string()),
-		}),
-	]),
-)
 const schemaDescriptionPipe = v.fromJson(
 	v.object({
 		type: v.string(),
-		arguments: v.optional(v.array(portableValuePipe)),
+		arguments: v.optional(v.array(v.any<unknown>())),
 		rules: v.optional(v.array(ruleDescriptionPipe)),
 		label: v.optional(v.string()),
 		description: v.optional(v.string()),
@@ -77,8 +57,10 @@ function validateArgumentValueForRestore(
 			return
 		case 'record':
 			check(value, isRecord, 'Argument must be a record')
-			for (const item of Object.values(value as Record<string, unknown>))
+			for (const item of Object.values(value as Record<string, unknown>)) {
+				if (descriptor.argument.type === 'optional' && item === undefined) continue
 				validateArgumentValueForRestore(item, descriptor.argument, visitSchema)
+			}
 			return
 		case 'string':
 		case 'number':
@@ -126,31 +108,15 @@ export class Language<const Types extends Record<string, RegisteredType>, const 
 		return new Language(definition.types, definition.codecs)
 	}
 
-	encode(value: unknown, codec: keyof Codecs & string): LanguageEncoding<keyof Codecs & string> {
+	encode(value: unknown, codec: keyof Codecs & string): { codec: keyof Codecs & string; value: string } {
 		check(codec, (key) => typeof key === 'string' && Object.hasOwn(this.#codecs, key), 'Unknown Codec')
-		const registered = check<Codec>(this.#codecs[codec], (input) => input instanceof Codec, 'Unknown Codec')
-		return { codec, value: registered.encode(value) }
+		return { codec, value: this.#codecs[codec]!.encode(value) }
 	}
 
 	decode(encoding: unknown): unknown {
-		check(
-			encoding,
-			(input) =>
-				isRecord(input) &&
-				Object.hasOwn(input, 'codec') &&
-				Object.hasOwn(input, 'value') &&
-				hasOnlyKeys(input, ['codec', 'value']) &&
-				v.validate(languageEncodingPipe, input).valid,
-			'Invalid Language encoding',
-		)
-		const envelope = encoding as LanguageEncoding
+		const envelope = v.assert(languageEncodingPipe, encoding)
 		check(envelope.codec, (key) => typeof key === 'string' && Object.hasOwn(this.#codecs, key), 'Unknown Codec')
-		const registered = check<Codec>(
-			this.#codecs[envelope.codec],
-			(input) => input instanceof Codec,
-			'Unknown Codec',
-		)
-		return registered.decode(envelope.value)
+		return this.#codecs[envelope.codec as keyof Codecs & string]!.decode(envelope.value)
 	}
 
 	compile(): {
@@ -242,7 +208,7 @@ export class Language<const Types extends Record<string, RegisteredType>, const 
 			type: name,
 			arguments: arguments_,
 			descriptors: runtimeTypeArguments(definition),
-		}) as AuthoredSchema<unknown, unknown>
+		}) as SchemaWithRules<Schema<unknown, unknown>, unknown>
 		const rules = runtimeTypeRules(definition)
 		const applications = (Object.hasOwn(node, 'rules') ? node.rules : []) as readonly Record<string, unknown>[]
 		for (const application of applications) {

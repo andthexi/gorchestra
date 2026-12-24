@@ -5,17 +5,10 @@ import type { Arguments } from '../argument/index.js'
 import { checkedDescriptor, check, checkMetadata, normalizedArguments } from '../argument/shared.js'
 import type { Rule } from '../rule/index.js'
 import { ruleCompiler, runtimeRule } from '../rule/shared.js'
-import type {
-	ArgumentDescription,
-	Metadata,
-	PortableValue,
-	SchemaDescription,
-	ValidationResult,
-	Validator,
-} from '../shared.js'
+import type { ArgumentDescription, Metadata, SchemaDescription, ValidationResult, Validator } from '../shared.js'
 import type { Schema } from './index.js'
 import type { Binding, RuleApplication, RuleLike, SchemaState } from './state.js'
-import type { AuthoredSchema } from './types.js'
+import type { SchemaWithRules } from './types.js'
 
 type SchemaAccess = {
 	read(schema: object): SchemaState
@@ -49,7 +42,7 @@ function defineRuleMethods(schema: Schema<unknown, unknown>, rules: Readonly<Rec
 	}
 }
 
-function encodeArgument(value: unknown, descriptor: ArgumentDescription): PortableValue {
+function encodeArgument(value: unknown, descriptor: ArgumentDescription): unknown {
 	switch (descriptor.type) {
 		case 'optional':
 			return value === undefined ? undefined : encodeArgument(value, descriptor.argument)
@@ -58,7 +51,7 @@ function encodeArgument(value: unknown, descriptor: ArgumentDescription): Portab
 		case 'string':
 		case 'boolean':
 		case 'number':
-			return descriptor.type === 'number' && Object.is(value, -0) ? 0 : (value as string | number | boolean)
+			return descriptor.type === 'number' && Object.is(value, -0) ? 0 : value
 		case 'list':
 			return Array.from(value as readonly unknown[], (item) => encodeArgument(item, descriptor.argument))
 		case 'record':
@@ -73,16 +66,19 @@ function encodeArgument(value: unknown, descriptor: ArgumentDescription): Portab
 	}
 }
 
-function encodeArguments(values: readonly unknown[], descriptors: Arguments): PortableValue[] {
+function encodeArguments(values: readonly unknown[], descriptors: Arguments): unknown[] {
 	return Array.from(values, (value, index) => encodeArgument(value, checkedDescriptor(descriptors[index]!)))
 }
 
-function copySchema<Value, Rules>(source: Schema<Value, unknown>, state: SchemaState): AuthoredSchema<Value, Rules> {
+function copySchema<Value, Rules>(
+	source: Schema<Value, unknown>,
+	state: SchemaState,
+): SchemaWithRules<Schema<Value, Rules>, Rules> {
 	const factory = source.constructor as typeof Schema
 	const schema = factory.from<Value>(state.type, (value) => state.validator(value) as ValidationResult<Value>)
 	writeSchema(schema, state)
 	defineRuleMethods(schema, state.rules)
-	return schema as AuthoredSchema<Value, Rules>
+	return schema as SchemaWithRules<Schema<Value, Rules>, Rules>
 }
 
 export function describeSchemaState(schema: object): SchemaDescription {
@@ -104,7 +100,7 @@ export function describeSchemaState(schema: object): SchemaDescription {
 export function withSchemaMetadata<Value, Rules>(
 	schema: Schema<Value, Rules>,
 	metadata: Metadata,
-): AuthoredSchema<Value, Rules> {
+): SchemaWithRules<Schema<Value, Rules>, Rules> {
 	const state = readSchema(schema)
 	return copySchema<Value, Rules>(schema, {
 		...state,
@@ -120,7 +116,7 @@ export function applySchemaRule<Value, Rules>(
 	name: string,
 	rule: Rule<never>,
 	supplied: readonly unknown[],
-): AuthoredSchema<Value, Rules> {
+): SchemaWithRules<Schema<Value, Rules>, Rules> {
 	const state = readSchema(schema)
 	const runtime = runtimeRule(rule)
 	const args = normalizedArguments(supplied, runtime.arguments)
@@ -145,14 +141,14 @@ export function bindSchema<Value, Rules extends Readonly<Record<string, RuleLike
 	source: Schema<Value, unknown>,
 	rules: Rules,
 	binding: Binding,
-): AuthoredSchema<Value, Rules> {
+): SchemaWithRules<Schema<Value, Rules>, Rules> {
 	return copySchema<Value, Rules>(source, { ...readSchema(source), type: binding.type, rules, binding })
 }
 
 export function attachSchemaRules<Value, Rules extends Readonly<Record<string, RuleLike>>>(
 	source: Schema<Value, unknown>,
 	rules: Rules,
-): AuthoredSchema<Value, Rules> {
+): SchemaWithRules<Schema<Value, Rules>, Rules> {
 	return copySchema<Value, Rules>(source, { ...readSchema(source), rules })
 }
 

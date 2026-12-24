@@ -1,7 +1,7 @@
 import type { Metadata, SchemaDescription, SchemaValidation, ValidationError, Validator } from '../shared.js'
 import { registerSchemaAccess, describeSchemaState, withSchemaMetadata } from './shared.js'
 import type { SchemaState } from './state.js'
-import type { AuthoredSchema } from './types.js'
+import type { SchemaWithRules } from './types.js'
 
 class ErrorCollector {
 	readonly errors: ValidationError[] = []
@@ -83,24 +83,26 @@ export class Schema<Value, Rules = Record<never, never>> {
 			default:
 				throw new Error('Invalid Schema validator result')
 		}
+		let currentValue = baseResult.value
 		for (const application of this.#applications) {
-			const ruleResult = application.schema.validate(value)
+			const ruleResult = application.schema.validate(currentValue)
 			switch (ruleResult.valid) {
 				case false:
 					collector.collect(ruleResult.errors)
 					break
 				case true:
+					currentValue = ruleResult.value as Value
 					break
 				default:
 					throw new Error('Invalid Rule validator result')
 			}
 		}
 		return collector.errors.length === 0
-			? { valid: true, value: value as Value }
+			? { valid: true, value: currentValue }
 			: { valid: false, errors: collector.errors }
 	}
 
-	metadata(metadata: Metadata): AuthoredSchema<Value, Rules> {
+	metadata(metadata: Metadata): SchemaWithRules<Schema<Value, Rules>, Rules> {
 		return withSchemaMetadata(this, metadata)
 	}
 
