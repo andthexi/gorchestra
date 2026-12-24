@@ -1,9 +1,7 @@
 import { Language, Type } from '@gorchestra/schema'
 import type { Schema, Validator } from '@gorchestra/schema'
 
-export type NumberAuthoring = () => Schema<number>
-
-export const numberType: Type<NumberAuthoring> = Type.from<NumberAuthoring>({
+export const numberType = Type.from<() => Schema<number>>({
 	label: 'Number',
 	compile: (): Validator<number> => (value) =>
 		typeof value === 'number' && Number.isFinite(value)

@@ -15,7 +15,7 @@ const profile = s.object({
 	location: s.box(s.tuple([s.string(), s.number()])),
 })
 
-it('round-trips actual devalue encodings between server and client Languages', () => {
+it('round-trips actual devalue encodings between server and client Languages', async () => {
 	const schema = s.object({ name: s.string(), decision: s.string() })
 	const serverLanguage = Language.from({
 		types: { string: stringType, object: objectType },
@@ -40,7 +40,7 @@ it('round-trips actual devalue encodings between server and client Languages', (
 
 	expect(Object.hasOwn(decoded.value, 'decision')).toBe(true)
 	expect(decoded.value.fields).toEqual([undefined, null])
-	expect(restored.validate({ name: 'Ada', decision: 'review' })).toEqual({
+	await expect(restored.validateAsync({ name: 'Ada', decision: 'review' })).resolves.toEqual({
 		valid: true,
 		value: { name: 'Ada', decision: 'review' },
 	})
@@ -57,13 +57,16 @@ it('uses JSON for JSON-safe values and reports its root undefined limitation', (
 	expect(Object.hasOwn(ordinaryJsonSemantics, 'decision')).toBe(false)
 })
 
-it('transports explicit undefined Schema arguments and sparse data with the actual devalue codec', () => {
+it('transports explicit undefined Schema arguments and sparse data with the actual devalue codec', async () => {
 	const schema = s.string().min(2, undefined).min(4, 'Too short')
 	const encoded = language.encode(schema.describe(), 'devalue')
 	const restored = language.restore(language.decode(JSON.parse(JSON.stringify(encoded))))
 	expect(restored.describe()).toEqual(schema.describe())
 	expect(restored.describe().rules?.[0]?.arguments).toHaveLength(2)
-	expect(restored.validate('abc')).toEqual({ valid: false, errors: [{ path: [], messages: ['Too short'] }] })
+	await expect(restored.validateAsync('abc')).resolves.toEqual({
+		valid: false,
+		errors: [{ path: [], messages: ['Too short'] }],
+	})
 	const sparse = new Array<unknown>(3)
 	sparse[1] = undefined
 	sparse[2] = null
@@ -104,7 +107,7 @@ it('uses the inferred factories returned by language.compile with precise common
 	expectTypeOf<Infer<typeof listSchema>>().not.toEqualTypeOf<readonly string[]>()
 	expectTypeOf<Infer<typeof minimumNumberList>>().toEqualTypeOf<number[]>()
 	expectTypeOf<Infer<typeof minimumNumberList>>().not.toEqualTypeOf<readonly number[]>()
-	expectTypeOf<Parameters<typeof s.list>>().toEqualTypeOf<[element: Schema<unknown, unknown>]>()
+	expectTypeOf<Parameters<typeof s.list>>().toEqualTypeOf<[element: Schema<unknown, unknown, boolean>]>()
 	expectTypeOf<Infer<typeof objectSchema>>().toEqualTypeOf<{ name: string; age: number }>()
 	expectTypeOf<Infer<typeof objectSchema>>().not.toEqualTypeOf<{ readonly name: string; readonly age: number }>()
 	expect(listSchema).toBeInstanceOf(Schema)
@@ -411,9 +414,13 @@ it('composes a successful free-reference-to-pin fixture without resolving a Node
 	const schema = s.object({ node: pin })
 	const submitted = { node: { source: 'tools', package: 'text', node: 'classify', selector: 'stable' } }
 
-	expect(schema.validate(submitted)).toEqual({
+	const result = schema.validate(submitted)
+
+	expect(result).toEqual({
 		valid: true,
-		value: { node: { source: 'tools', package: 'text', node: 'classify', version: 'v1' } },
+		value: {
+			node: { source: 'tools', package: 'text', node: 'classify', version: 'v1' },
+		},
 	})
 })
 
@@ -451,7 +458,7 @@ it('validates nested object, list, tuple, and box values without mutating submit
 	expect(invalid).toEqual(invalidBefore)
 })
 
-it('round-trips common language definitions, metadata, and repeated min applications through exact JSON restore', () => {
+it('round-trips common language definitions, metadata, and repeated min applications through exact JSON restore', async () => {
 	const schema = s
 		.object({
 			name: s.string().min(2, 'Short').min(4, 'Too short').metadata({ label: 'Person name' }),
@@ -487,19 +494,24 @@ it('round-trips common language definitions, metadata, and repeated min applicat
 		label: 'Profile',
 	})
 	expect(restored.describe()).toEqual(description)
-	expect(restored.validate({ name: 'Alice', tags: ['x'], pair: ['x', 1] })).toEqual({
+	const restoredValue = { name: 'Alice', tags: ['x'], pair: ['x', 1] as [string, number] }
+	expect(await restored.validateAsync(restoredValue)).toEqual({
 		valid: true,
-		value: { name: 'Alice', tags: ['x'], pair: ['x', 1] },
+		value: {
+			name: 'Alice',
+			tags: ['x'],
+			pair: ['x', 1],
+		},
 	})
-	expect(restored.validate({ name: 'A', tags: ['x'], pair: ['x', 1] })).toEqual({
+	expect(await restored.validateAsync({ name: 'A', tags: ['x'], pair: ['x', 1] })).toEqual({
 		valid: false,
 		errors: [{ path: ['name'], messages: ['Short', 'Too short'] }],
 	})
-	expect(restored.validate({ name: 'Alice', tags: [], pair: ['x', 1] })).toEqual({
+	expect(await restored.validateAsync({ name: 'Alice', tags: [], pair: ['x', 1] })).toEqual({
 		valid: false,
 		errors: [{ path: ['tags'], messages: ['Too short'] }],
 	})
-	expect(restored.validate({ name: 'Alice', tags: ['x'], pair: ['x'] })).toEqual({
+	expect(await restored.validateAsync({ name: 'Alice', tags: ['x'], pair: ['x'] })).toEqual({
 		valid: false,
 		errors: [{ path: ['pair'], messages: ['Must be a tuple of exactly 2 elements'] }],
 	})
@@ -517,4 +529,35 @@ it('composes a public Schema from @gorchestra/schema with language factories', (
 	const value = { value: { code: 'shared' } }
 
 	expect(wrapped.validate(value)).toEqual({ valid: true, value })
+})
+
+it('propagates child capability and transformed outputs through the merged common language', () => {
+	const asyncText = Schema.from<string, true>(
+		'asyncText',
+		(value) =>
+			Promise.resolve(
+				typeof value === 'string'
+					? { valid: true, value: value.trim().toUpperCase() }
+					: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
+			),
+		true,
+	)
+	const schema = s.object({
+		boxed: s.box(asyncText),
+		values: s.list(asyncText),
+		pair: s.tuple([s.string(), asyncText] as const),
+	})
+	const input = { boxed: { value: ' a ' }, values: [' b '], pair: [' c ', ' d '] }
+	expectTypeOf<typeof schema.async>().toEqualTypeOf<true>()
+	expect(() => {
+		// @ts-expect-error Async children make synchronous validation unavailable.
+		schema.validate(input)
+	}).toThrow(/asynchronous/i)
+	return schema.validateAsync(input).then((result) => {
+		expect(result).toEqual({
+			valid: true,
+			value: { boxed: { value: 'A' }, values: ['B'], pair: [' c ', 'D'] },
+		})
+		expect(input).toEqual({ boxed: { value: ' a ' }, values: [' b '], pair: [' c ', ' d '] })
+	})
 })

@@ -3,11 +3,38 @@ import { expect, expectTypeOf, it } from 'vitest'
 
 import { Argument } from '../argument/index.js'
 import { Language } from '../language/index.js'
-import type { Schema } from '../schema/index.js'
-import type { CompiledSchema } from '../schema/types.js'
+import type { CompiledSchema, Schema } from '../schema/index.js'
 import type { Validator } from '../shared.js'
 import { Type } from '../type/index.js'
 import { Rule } from './index.js'
+
+it('contextually infers sync and async validator result discriminants and preserves return values', () => {
+	const sync = Rule.from({
+		arguments: [Argument.string()],
+		compile: (suffix: string) => (value) =>
+			typeof value === 'string' ? { valid: true, value: `${value}${suffix}` } : { valid: false, errors: [] },
+	})
+	const asyncRule = Rule.from({
+		async: true,
+		arguments: [Argument.string()],
+		compile: (suffix: string) => async (value) =>
+			typeof value === 'string'
+				? { valid: true, value: await Promise.resolve(`${value}${suffix}`) }
+				: { valid: false, errors: [] },
+	})
+	const schemas = Language.from({
+		types: {
+			text: Type.from({
+				arguments: [Argument.string()],
+				rules: { sync, asyncRule },
+				compile: (suffix: string) => (value) => ({ valid: true, value: `${String(value)}${suffix}` }),
+			}),
+		},
+		codecs: {},
+	}).compile()
+	expect(schemas.text('!').sync('!').async).toBe(false)
+	expect(schemas.text('!').asyncRule('!').async).toBe(true)
+})
 
 it('binds typed arguments into a Schema compiler and describes private metadata', () => {
 	const compile =

@@ -3,8 +3,12 @@
 ## Ownership and status
 
 - `libs/schema` is the private ESM `@gorchestra/schema` workspace package. It provides a generic framework for author-authored schema languages, with no concrete Type, Rule, or Codec implementations. Successful validator outputs are authoritative and may differ from submitted values.
-- Keep the public package root as the import surface.
-- Follow the accepted [unified validator compilation decision](../../docs/schema/adr/2026-12-23-0729-unified-validator-compilation.md). Authored definition callbacks return validators; the framework wraps them in Schemas for public compilation. `CompiledSchema<Schema<Value, Rules>>` infers chainable Rule methods from the Schema's Rules parameter. Apply explicit generic authoring signatures where necessary to preserve child-dependent Schema values.
+- Keep the public package root as the import surface. Follow the accepted [unified validator compilation decision](../../docs/schema/adr/2026-12-23-0729-unified-validator-compilation.md): authored definition callbacks return validators; the framework wraps them in Schemas for public compilation. `CompiledSchema<Instance>` infers chainable Rule methods from the Schema's Rules parameter. Use explicit generic authoring signatures where necessary to preserve child-dependent Schema values.
+- Root `async` declares a Type or Rule definition's own work; aggregate Schema capability also includes declared Schema arguments and applied Rules. Keep compilation synchronous and preserve exact value/capability inference through public factories, Rule chaining, metadata, and restoration.
+- `.validate(value)` is immediate and statically unavailable for known async Schemas; `.validateAsync(value)` always returns a Promise. Known async Schemas refuse sync execution before validators run; undeclared thenables fail without retrying callbacks.
+- Generated Rule methods infer supplied Schema argument capability recursively through lists, records, and present optional values. Preserve exact sync/async cases and refuse synchronous validation for indeterminate capability; compiler callbacks remain private.
+- Keep Argument descriptors in JavaScript `#` state and Language registries as authored typed maps. Typed authoring trusts those definitions while preserving optional argument ordering, required Rule/Schema-member collision checks, and finite numeric normalization; `restore(description: unknown)` retains full shape, key, name, count, nested-value and metadata preflight before authored factories run.
+- `Language.from` requires explicit `{ types, codecs }` maps. Encoding is explicit; schema description and restoration preserve their described payloads without implicit codec calls. Box/Object/List/Tuple return copied containers that preserve successful child outputs and existing descriptor/prototype/hole behavior.
 
 ## Local contracts
 

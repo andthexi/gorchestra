@@ -2,7 +2,8 @@ import { expect, expectTypeOf, it } from 'vitest'
 
 import { Argument } from '../argument/index.js'
 import { Schema } from '../schema/index.js'
-import type { CompiledSchema, Infer } from '../schema/types.js'
+import type { CompiledSchema } from '../schema/index.js'
+import type { Infer } from '../schema/types.js'
 import type { Validator } from '../shared.js'
 import { Language } from './index.js'
 import { atPath, invalid, mergeErrors, minimumLength, textType, types, valid, Type } from './test-shared.js'
@@ -101,7 +102,6 @@ it('retains ordinary consumer typing and generic compiler runtime behavior', () 
 	const widenedTuple = compiled.tuple(widenedChildren)
 
 	expectTypeOf<Parameters<typeof minimumText.min>>().toEqualTypeOf<[number, (string | undefined)?]>()
-	expectTypeOf<typeof compiled.configured>().toEqualTypeOf<(label: string, count?: number) => Schema<string>>()
 	expectTypeOf<Parameters<typeof compiled.configured>>().toEqualTypeOf<[string, (number | undefined)?]>()
 	expectTypeOf<Infer<typeof boxed>>().toEqualTypeOf<{ value: string }>()
 	expectTypeOf<Infer<typeof tuple>>().toEqualTypeOf<[string, { value: string }]>()

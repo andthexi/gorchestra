@@ -3,8 +3,7 @@ import { expect, it } from 'vitest'
 
 import { Argument } from '../argument/index.js'
 import { Rule } from '../rule/index.js'
-import type { Schema } from '../schema/index.js'
-import type { CompiledSchema } from '../schema/types.js'
+import type { CompiledSchema, Schema } from '../schema/index.js'
 import type { Validator } from '../shared.js'
 import { Language } from './index.js'
 import { invalid, invoke, language, types, valid, Type } from './test-shared.js'
@@ -40,11 +39,12 @@ it('retains optional collection values, own undefined fields, and exact supplied
 	expect(Object.hasOwn(observedRecord as object, 'present')).toBe(true)
 
 	const observedArguments: unknown[][] = []
-	const optional = Type.from({
+	type OptionalAuthoring = (required: number, optional?: string) => Schema<undefined>
+	const optional = Type.from<OptionalAuthoring>({
 		arguments: [Argument.number(), Argument.optional(Argument.string())],
-		compile: (...args: [number, optional?: string]) => {
+		compile: function (...args: [number, optional?: string]): Validator<undefined> {
 			observedArguments.push(args)
-			return (_value: unknown) => ({ valid: true, value: undefined })
+			return (_input: unknown) => ({ valid: true, value: undefined })
 		},
 	})
 	const optionalLanguage = Language.from({ types: { optional }, codecs: {} })
@@ -71,7 +71,6 @@ it('describes argument descriptors and normalizes only authored configuration', 
 		Argument.optional(Argument.list(Argument.string())),
 		Argument.record(Argument.number()),
 		Argument.list(Argument.string()),
-		Argument.list(Argument.optional(Argument.string())),
 	]
 
 	expect(descriptors.map((argument) => argument.describe())).toEqual([
@@ -83,8 +82,11 @@ it('describes argument descriptors and normalizes only authored configuration', 
 		{ type: 'optional', argument: { type: 'list', argument: { type: 'string' } } },
 		{ type: 'record', argument: { type: 'number' } },
 		{ type: 'list', argument: { type: 'string' } },
-		{ type: 'list', argument: { type: 'optional', argument: { type: 'string' } } },
 	])
+	expect(Argument.list(Argument.optional(Argument.string())).describe()).toEqual({
+		type: 'list',
+		argument: { type: 'optional', argument: { type: 'string' } },
+	})
 	expect(Argument.number({ label: 4 } as never).describe()).toEqual({ type: 'number', label: 4 })
 	expect(() =>
 		Rule.from({
@@ -119,13 +121,16 @@ it('describes argument descriptors and normalizes only authored configuration', 
 
 	expect(observedRecord).toEqual({ keep: 0, omit: undefined })
 	expect(Object.hasOwn(observedRecord as object, 'omit')).toBe(true)
+	expect(Object.is(observedRecord?.keep, -0)).toBe(false)
 	expect(observedEnabled).toBe(false)
 	expect(originalRecord).toEqual({ keep: -0, omit: undefined })
 	expect(configured.describe()).toEqual({
 		type: 'configured',
 		arguments: [{ keep: 0, omit: undefined }, 'enabled', false],
 	})
-	expect(configuredLanguage.restore(configured.describe()).describe()).toEqual(configured.describe())
+	expect(configuredLanguage.restore(JSON.parse(JSON.stringify(configured.describe()))).describe()).toEqual(
+		configured.describe(),
+	)
 	const finiteType = Type.from({
 		arguments: [Argument.list(Argument.number())],
 		compile: (_values: readonly number[]) => (_value: unknown) => valid(undefined),

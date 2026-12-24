@@ -1,17 +1,36 @@
 import type { Arguments } from '../argument/index.js'
 import { check } from '../argument/shared.js'
 import { Rule } from '../rule/index.js'
-import type { Compiler, Compiled, InferredRuleDefinition, ValidatorCompiler } from '../rule/index.js'
-import { ruleCompiler, runtimeRule } from '../rule/shared.js'
+import type { Compiler, Compiled, DefinitionForMode, ValidatorCompiler } from '../rule/index.js'
 import { Schema } from '../schema/index.js'
 import type { RuntimeRules } from '../schema/state.js'
+import type { AuthoredSchema } from '../schema/types.js'
 import type { Metadata, RuleDescription, Validator } from '../shared.js'
 import { registerTypeAccess, runtimeTypeRules } from './shared.js'
 
-export type ValueOf<Instance> = Instance extends Schema<infer Value, unknown> ? Value : never
+export type ValueOf<Instance> = Instance extends Schema<infer Value, unknown, boolean> ? Value : never
+export type CapabilityOf<Instance> = Instance extends Schema<unknown, unknown, infer Async> ? Async : false
+export type ContainsSchema<Value> =
+	Value extends Schema<unknown, unknown, boolean>
+		? true
+		: Value extends readonly unknown[]
+			? ContainsSchema<Value[number]>
+			: Value extends Record<string, unknown>
+				? ContainsSchema<Value[keyof Value]>
+				: false
 export type PlainCompiler<Authoring extends Compiler> = (
 	...args: Parameters<Authoring>
-) => Validator<ValueOf<ReturnType<Authoring>>>
+) => Validator<
+	ValueOf<ReturnType<Authoring>>,
+	boolean,
+	ContainsSchema<Parameters<Authoring>[number]> extends true
+		? CapabilityOf<ReturnType<Authoring>>
+		: true extends ContainsSchema<Parameters<Authoring>[number]>
+			? boolean
+			: [CapabilityOf<ReturnType<Authoring>>] extends [true]
+				? true
+				: false
+>
 export type Compatible<Authoring extends Compiler, Rules extends RuntimeRules> = {
 	[Key in keyof Rules]: Rules[Key] extends Rule<infer RuleCompiler>
 		? ValueOf<ReturnType<Authoring>> extends ValueOf<ReturnType<RuleCompiler>>
@@ -23,21 +42,25 @@ export type TypeDefinition<Authoring extends Compiler, Rules extends RuntimeRule
 	arguments?: Arguments
 	compile: PlainCompiler<Authoring>
 	rules?: Rules
-}
+} & ([CapabilityOf<ReturnType<Authoring>>] extends [true] ? { async: true } : { async?: false })
 
 export class Type<
 	Authoring extends Compiler,
 	Rules extends RuntimeRules = Record<never, never>,
 > extends Rule<Authoring> {
 	readonly #rules: Rules
+	readonly #arguments: Arguments
+	readonly #compile: Authoring
+	readonly #ownAsync: boolean
 
 	static {
 		registerTypeAccess((type) => {
 			const instance = type as Type<Compiler, RuntimeRules>
 			return {
 				rules: instance.#rules,
-				arguments: runtimeRule(instance).arguments,
-				compile: ruleCompiler(instance),
+				arguments: instance.#arguments,
+				compile: instance.#compile as unknown as ValidatorCompiler,
+				ownAsync: instance.#ownAsync,
 			}
 		})
 	}
@@ -60,19 +83,54 @@ export class Type<
 			)
 		super({ ...definition, compile: definition.compile as unknown as Authoring })
 		this.#rules = rules
+		this.#arguments = descriptors
+		this.#compile = definition.compile as unknown as Authoring
+		this.#ownAsync = definition.async === true
 	}
 
-	static override from<const Args extends Arguments, C extends ValidatorCompiler>(
-		definition: InferredRuleDefinition<Args, C>,
-	): Type<Compiled<C>>
-	static override from<Authoring extends Compiler>(
-		definition: TypeDefinition<Authoring, Record<never, never>>,
+	static override from<
+		const Args extends Arguments = [],
+		C extends ValidatorCompiler = ValidatorCompiler,
+		Rules extends RuntimeRules = Record<never, never>,
+	>(
+		definition: DefinitionForMode<Args, C, false> & { rules?: Rules },
+	): Type<
+		keyof Rules extends never
+			? Compiled<C, false>
+			: Compiled<C, false> extends (...args: infer Parameters) => infer Instance
+				? (...args: Parameters) => AuthoredSchema<ValueOf<Instance>, Rules, CapabilityOf<Instance>>
+				: never,
+		Rules
+	>
+	static override from<
+		const Args extends Arguments = [],
+		C extends ValidatorCompiler = ValidatorCompiler,
+		Rules extends RuntimeRules = Record<never, never>,
+	>(
+		definition: DefinitionForMode<Args, C, true> & { rules?: Rules },
+	): Type<
+		keyof Rules extends never
+			? Compiled<C, true>
+			: Compiled<C, true> extends (...args: infer Parameters) => infer Instance
+				? (...args: Parameters) => AuthoredSchema<ValueOf<Instance>, Rules, CapabilityOf<Instance>>
+				: never,
+		Rules
+	>
+	static override from<Authoring extends Compiler = never>(
+		definition: TypeDefinition<NoInfer<Authoring>, Record<never, never>>,
 	): Type<Authoring>
-	static override from<Authoring extends Compiler, Rules extends RuntimeRules>(
-		definition: TypeDefinition<Authoring, Rules> & { rules: Rules & Compatible<Authoring, Rules> },
+	static override from<Authoring extends Compiler = never, Rules extends RuntimeRules = Record<never, never>>(
+		definition: TypeDefinition<NoInfer<Authoring>, Rules> & { rules: Rules & Compatible<Authoring, Rules> },
 	): Type<Authoring, Rules>
-	static override from(definition: TypeDefinition<Compiler, RuntimeRules>): Type<Compiler, RuntimeRules> {
-		return new Type(definition)
+	static override from(
+		definition: Metadata & {
+			arguments?: Arguments
+			compile: ValidatorCompiler
+			rules?: RuntimeRules
+			async?: boolean
+		},
+	): Type<Compiler, RuntimeRules> {
+		return new Type(definition as TypeDefinition<Compiler, RuntimeRules>)
 	}
 
 	override describe(): RuleDescription & { rules?: Record<string, RuleDescription> } {

@@ -40,7 +40,7 @@ it('uses native envelope parsing and registered codec routing', () => {
 	expect(calls).toEqual(['encode', 'decode', 'decode', 'alternate encode', 'alternate decode'])
 })
 
-it('does not call codecs while describing Languages and propagates codec errors', () => {
+it('does not call codecs while describing Languages and propagates codec errors', async () => {
 	const thrown = new Error('codec failure')
 	let codecCalls = 0
 	const codec = new Codec({
@@ -66,7 +66,7 @@ it('does not call codecs while describing Languages and propagates codec errors'
 	expect(codecCalls).toBe(0)
 	const restored = language.restore(description)
 	expect(codecCalls).toBe(0)
-	expect(restored.validate('Ada')).toEqual({ valid: true, value: 'Ada' })
+	await expect(restored.validateAsync('Ada')).resolves.toEqual({ valid: true, value: 'Ada' })
 	expect(codecCalls).toBe(0)
 	expect(restored.describe()).toEqual(description)
 	expect(codecCalls).toBe(0)

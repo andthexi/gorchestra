@@ -4,7 +4,8 @@ import { expect, expectTypeOf, it } from 'vitest'
 import { Argument } from '../argument/index.js'
 import { Rule } from '../rule/index.js'
 import { Schema } from '../schema/index.js'
-import type { CompiledSchema, Infer } from '../schema/types.js'
+import type { CompiledSchema } from '../schema/index.js'
+import type { Infer } from '../schema/types.js'
 import type { ValidationResult, Validator } from '../shared.js'
 import { Language } from './index.js'
 import { atPath, invalid, invoke, mergeErrors, textType, types, valid, Type } from './test-shared.js'
@@ -174,7 +175,7 @@ it('validates submitted values without coercion, defaults, stripping, or mutatio
 		errors: [{ path: [], messages: ['no defaults'] }],
 	})
 	const invalidMetadata = types.text()
-	expect(invalidMetadata.metadata({ label: 4 } as never).describe()).toEqual({ type: 'text', label: 4 })
+	expect(() => invalidMetadata.metadata({ label: 4 } as never)).toThrow(PipeError)
 	const invalidRule = types.text()
 	expect(() => invoke(invalidRule.min, invalidRule, ['3', 'too short'])).toThrow(PipeError)
 

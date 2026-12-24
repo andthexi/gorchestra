@@ -30,15 +30,15 @@ export const s = language.compile()
 if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
-	it('compiles and restores the assembled concrete language', () => {
+	it('compiles and restores the assembled concrete language', async () => {
 		const schema = s.object({ name: s.string().min(2), tags: s.list(s.string()) })
 		const restored = language.restore(JSON.parse(JSON.stringify(schema.describe())))
 
-		expect(restored.validate({ name: 'Ada', tags: ['schema'] })).toEqual({
+		expect(await restored.validateAsync({ name: 'Ada', tags: ['schema'] })).toEqual({
 			valid: true,
 			value: { name: 'Ada', tags: ['schema'] },
 		})
-		expect(restored.validate({ name: 'A', tags: ['schema'] })).toMatchObject({ valid: false })
+		expect(await restored.validateAsync({ name: 'A', tags: ['schema'] })).toMatchObject({ valid: false })
 		expect(language.describe().types.string?.rules).toEqual({ min: minimumLength.describe() })
 	})
 }

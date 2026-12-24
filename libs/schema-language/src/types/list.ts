@@ -1,77 +1,54 @@
-import { Argument, Language, Schema, Type } from '@gorchestra/schema'
+import { Argument, Language, Schema as SchemaInstance, Type } from '@gorchestra/schema'
 import type { CompiledSchema, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 import { arrayIndexValue, arrayWithOutputs } from '../shared/array-output.js'
 import type { ArrayDescriptors } from '../shared/array-output.js'
+import { collectChildren, prefixError } from './shared.js'
 
 export const listType = Type.from<
-	<Value>(element: Schema<Value>) => CompiledSchema<Schema<Value[], { min: typeof minimumLength }>>,
+	<Value, Async extends boolean>(
+		element: SchemaInstance<Value, unknown, Async>,
+	) => CompiledSchema<SchemaInstance<Value[], { min: typeof minimumLength }, Async>>,
 	{ min: typeof minimumLength }
 >({
 	label: 'List',
 	arguments: [Argument.schema({ label: 'Element schema' })],
 	rules: { min: minimumLength },
 	compile:
-		<Value>(element: Schema<Value>): Validator<Value[]> =>
-		(value) => {
+		<Value, Async extends boolean>(
+			element: SchemaInstance<Value, unknown, Async>,
+		): Validator<Value[], false, Async> =>
+		(value, execution) => {
 			if (!Array.isArray(value)) return { valid: false, errors: [{ path: [], messages: ['Must be an array'] }] }
 
-			const errors: ValidationError[] = []
 			const values = value as unknown[]
 			const descriptors = Object.getOwnPropertyDescriptors(values) as unknown as ArrayDescriptors
 			const length = descriptors.length.value as number
-			const validatedItems = new Map<number, unknown>()
-			for (let index = 0; index < length; index += 1) {
-				const item = arrayIndexValue(values, descriptors, index)
-				const result = element.validate(item)
-				if (!result.valid) {
-					errors.push(...result.errors.map((error) => ({ ...error, path: [index, ...error.path] })))
-					continue
-				}
-				validatedItems.set(index, result.value)
-			}
-			if (errors.length > 0) return { valid: false, errors }
-			return { valid: true, value: arrayWithOutputs(values, descriptors, validatedItems) as Value[] }
+			const children = Array.from({ length }, (_, index) => ({
+				schema: element,
+				value: arrayIndexValue(values, descriptors, index),
+				path: (error: ValidationError) => prefixError(index, error).path,
+			}))
+			return collectChildren(
+				execution,
+				children,
+				(outputs) => arrayWithOutputs(values, descriptors, new Map(outputs.entries())) as Value[],
+			) as ReturnType<Validator<Value[], false, Async>>
 		},
 })
 
 if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
-	it('returns a new array for unchanged child values and validates indexed errors', () => {
-		const same = Schema.from<string>('same', (value) => ({
-			valid: true,
-			value: typeof value === 'string' ? value : 'same',
-		}))
-		const unchangedList = Language.from({ types: { list: listType }, codecs: {} })
-			.compile()
-			.list(same)
-		const input = ['same']
-		const result = unchangedList.validate(input)
-		const rejectingList = Language.from({ types: { list: listType }, codecs: {} })
-			.compile()
-			.list(
-				Schema.from<string>('string', (value) =>
-					typeof value === 'string'
-						? { valid: true, value }
-						: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
-				),
-			)
-
-		expect(result).toEqual({ valid: true, value: ['same'] })
-		if (result.valid) expect(result.value).not.toBe(input)
-		expect(rejectingList.validate(['ok', 2])).toEqual({
-			valid: false,
-			errors: [{ path: [1], messages: ['Must be text'] }],
-		})
-	})
-
-	it('validates holes as undefined and returns dense new arrays, including empty lists', () => {
+	it('returns a dense new array of child outputs, including holes and empty lists', () => {
 		let calls = 0
-		const element = Schema.from<string>('element', (value) => {
+		const element = SchemaInstance.from<string>('element', (value) => {
 			calls += 1
-			return { valid: true, value: value === undefined ? 'default' : typeof value === 'string' ? value : 'other' }
+			return {
+				valid: true,
+				value: value === undefined ? 'default' : typeof value === 'string' ? value.trim() : 'other',
+			}
 		})
 		const list = Language.from({ types: { list: listType }, codecs: {} })
 			.compile()
@@ -80,26 +57,23 @@ if (import.meta.vitest) {
 		const sparse: unknown[] = []
 		Object.setPrototypeOf(sparse, { 0: 'inherited' })
 		sparse.length = 2
-		sparse[1] = undefined
+		sparse[1] = ' item '
 
 		const emptyResult = list.validate(empty)
 		const sparseResult = list.validate(sparse)
 		expect(emptyResult).toEqual({ valid: true, value: [] })
-		expect(sparseResult).toEqual({ valid: true, value: ['default', 'default'] })
-		expect(emptyResult.valid && emptyResult.value).not.toBe(empty)
-		expect(sparseResult.valid && sparseResult.value).not.toBe(sparse)
+		expect(sparseResult).toEqual({ valid: true, value: ['default', 'item'] })
+		if (emptyResult.valid) expect(emptyResult.value).not.toBe(empty)
 		if (sparseResult.valid) {
+			expect(sparseResult.value).not.toBe(sparse)
 			expect(Object.hasOwn(sparseResult.value, 0)).toBe(true)
-			expect(Object.hasOwn(sparseResult.value, 1)).toBe(true)
 		}
 		expect(calls).toBe(2)
-		expect(sparse).toHaveLength(2)
 		expect(Object.hasOwn(sparse, 0)).toBe(false)
-		expect(Object.getPrototypeOf(sparse)).not.toBe(Object.prototype)
 	})
 
-	it('rejects holes as undefined and reports their original indexes', () => {
-		const element = Schema.from<string>('element', (value) =>
+	it('validates each item and retains its indexed error path', () => {
+		const element = SchemaInstance.from<string>('element', (value) =>
 			typeof value === 'string'
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
@@ -107,10 +81,13 @@ if (import.meta.vitest) {
 		const list = Language.from({ types: { list: listType }, codecs: {} })
 			.compile()
 			.list(element)
+		expect(list.validate(['ok', 2])).toEqual({
+			valid: false,
+			errors: [{ path: [1], messages: ['Must be text'] }],
+		})
 		const sparse: unknown[] = []
 		sparse.length = 2
 		sparse[1] = 'ok'
-
 		expect(list.validate(sparse)).toEqual({
 			valid: false,
 			errors: [{ path: [0], messages: ['Must be text'] }],

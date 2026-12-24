@@ -12,7 +12,7 @@ import {
 import type { Codec } from '../codec/index.js'
 import type { Compiler } from '../rule/index.js'
 import { runtimeRule } from '../rule/shared.js'
-import type { Schema } from '../schema/index.js'
+import type { CompiledSchema, Schema } from '../schema/index.js'
 import {
 	applySchemaRule,
 	bindSchema,
@@ -21,7 +21,6 @@ import {
 	takeCompiledArguments,
 } from '../schema/shared.js'
 import type { RuleLike, RuntimeRules } from '../schema/state.js'
-import type { CompiledSchema } from '../schema/types.js'
 import type { ArgumentDescription, RuleDescription } from '../shared.js'
 import type { Type } from '../type/index.js'
 import { compileType, runtimeTypeArguments, runtimeTypeRules } from '../type/shared.js'
@@ -189,12 +188,12 @@ export class Language<const Types extends Record<string, RegisteredType>, const 
 		}
 	}
 
-	restore(description: unknown): Schema<unknown> {
+	restore(description: unknown): Schema<unknown, unknown, boolean> {
 		this.#preflightNode(description)
 		return this.#restoreNode(description)
 	}
 
-	#restoreNode(description: unknown): Schema<unknown> {
+	#restoreNode(description: unknown): Schema<unknown, unknown, boolean> {
 		const node = description as Record<string, unknown>
 		const name = node.type as keyof Types & string
 		const definition = check<RegisteredType>(this.#types[name], (input) => input !== undefined, 'Unknown Type')
@@ -208,7 +207,7 @@ export class Language<const Types extends Record<string, RegisteredType>, const 
 			type: name,
 			arguments: arguments_,
 			descriptors: runtimeTypeArguments(definition),
-		}) as CompiledSchema<Schema<unknown, unknown>>
+		}) as CompiledSchema<Schema<unknown, unknown, boolean>>
 		const rules = runtimeTypeRules(definition)
 		const applications = (Object.hasOwn(node, 'rules') ? node.rules : []) as readonly Record<string, unknown>[]
 		for (const application of applications) {

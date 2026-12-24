@@ -1,5 +1,5 @@
 import type { Arguments } from '../argument/index.js'
-import type { ArgumentDescription, Metadata, ValidationResult } from '../shared.js'
+import type { ArgumentDescription, Metadata, Validator } from '../shared.js'
 import type { Schema } from './index.js'
 
 export type RuleLike = {
@@ -10,11 +10,14 @@ export type RuleApplication = {
 	type: string
 	arguments: readonly unknown[]
 	descriptors: Arguments
-	schema: Schema<unknown>
+	schema: Schema<unknown, unknown, boolean>
 }
 export type SchemaState = {
 	readonly type: string
-	readonly validator: (value: unknown) => ValidationResult<unknown>
+	readonly validator: Validator<unknown, boolean, boolean>
+	readonly ownAsync: boolean
+	readonly childAsync: boolean
+	readonly async: boolean
 	readonly rules: Readonly<Record<string, RuleLike>>
 	readonly applications: readonly RuleApplication[]
 	readonly metadata: Metadata

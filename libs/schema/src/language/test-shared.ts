@@ -1,7 +1,6 @@
 import { Argument } from '../argument/index.js'
 import { Rule } from '../rule/index.js'
-import type { Schema } from '../schema/index.js'
-import type { CompiledSchema } from '../schema/types.js'
+import type { CompiledSchema, Schema } from '../schema/index.js'
 import type { ValidationError, ValidationResult, Validator } from '../shared.js'
 import { Type } from '../type/index.js'
 import { Language } from './index.js'

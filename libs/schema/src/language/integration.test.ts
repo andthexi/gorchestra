@@ -3,12 +3,13 @@ import { expect, expectTypeOf, it } from 'vitest'
 import { Argument } from '../argument/index.js'
 import { Rule } from '../rule/index.js'
 import { Schema } from '../schema/index.js'
-import type { CompiledSchema, Infer } from '../schema/types.js'
+import type { CompiledSchema } from '../schema/index.js'
+import type { Infer } from '../schema/types.js'
 import type { ValidationError, Validator } from '../shared.js'
 import { Language } from './index.js'
 import { atPath, invalid, mergeErrors, textType, types, valid, Type } from './test-shared.js'
 
-it('validates through a nested generic Language and round-trips its public description', () => {
+it('validates through a nested generic Language and round-trips its public description', async () => {
 	const listType = Type.from<<Value>(element: Schema<Value>) => Schema<readonly Value[]>>({
 		arguments: [Argument.schema()],
 		compile:
@@ -56,7 +57,7 @@ it('validates through a nested generic Language and round-trips its public descr
 
 	expect(restored).toBeInstanceOf(Schema)
 	expect(restored.describe()).toEqual(description)
-	expect(restored.validate(submitted)).toEqual(result)
+	expect(await restored.validateAsync(submitted)).toEqual(result)
 })
 
 it('orders Type and Rule checks and groups root messages without loss', () => {
@@ -160,7 +161,7 @@ it('orders Type and Rule checks and groups root messages without loss', () => {
 	expect(collected.validate('')).toEqual(repeatedCollection)
 })
 
-it('validates mixed record/list/box composition with typed paths and optional-record omission', () => {
+it('validates mixed record/list/box composition with typed paths and optional-record omission', async () => {
 	const recordType = Type.from({
 		arguments: [Argument.record(Argument.optional(Argument.schema()))],
 		compile: (fields: Record<string, Schema<unknown> | undefined>) =>
@@ -289,5 +290,5 @@ it('validates mixed record/list/box composition with typed paths and optional-re
 
 	const restored = mixedLanguage.restore(JSON.parse(JSON.stringify(nested.describe())) as unknown)
 	expect(restored.describe()).toEqual(nested.describe())
-	expect(restored.validate(submitted)).toEqual(nested.validate(submitted))
+	expect(await restored.validateAsync(submitted)).toEqual(nested.validate(submitted))
 })

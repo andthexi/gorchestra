@@ -20,7 +20,9 @@ export class Argument<Value> {
 		return new Argument({ type: 'boolean', ...metadata })
 	}
 
-	static schema<Value = unknown>(metadata: Metadata = {}): Argument<Schema<Value, unknown>> {
+	static schema<Value = unknown, Async extends boolean = false>(
+		metadata: Metadata = {},
+	): Argument<Schema<Value, unknown, Async>> {
 		return new Argument({ type: 'schema', ...metadata })
 	}
 

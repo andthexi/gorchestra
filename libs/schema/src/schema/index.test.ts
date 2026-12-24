@@ -64,12 +64,12 @@ it('preserves deep value modifiers and retains the original nested payload', () 
 
 it('describes standalone Schemas with their supplied name and retains the name in subclasses', () => {
 	class NamedSchema<Value> extends Schema<Value> {
-		static override from<Value>(name: string, validator: Validator<Value>): NamedSchema<Value> {
-			return new NamedSchema<Value>(name, validator)
+		constructor(name: string, validator: Validator<Value>) {
+			super(name, validator)
 		}
 	}
 	const standalone = Schema.from<string>('standalone', (value) => ({ valid: true, value: value as string }))
-	const subclass = NamedSchema.from<number>('subclass', (value) => ({ valid: true, value: value as number }))
+	const subclass = new NamedSchema<number>('subclass', (value) => ({ valid: true, value: value as number }))
 	expect(standalone.describe()).toEqual({ type: 'standalone' })
 	expect(subclass.describe()).toEqual({ type: 'subclass' })
 	const copied = subclass.metadata({ label: 'Copied' })

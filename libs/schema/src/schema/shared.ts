@@ -1,14 +1,15 @@
 import { v } from 'valleyed'
 import type { Pipe } from 'valleyed'
 
+import { argumentCapability } from '../argument/capability.js'
 import type { Arguments } from '../argument/index.js'
 import { checkedDescriptor, check, checkMetadata, normalizedArguments } from '../argument/shared.js'
 import type { Rule } from '../rule/index.js'
 import { ruleCompiler, runtimeRule } from '../rule/shared.js'
-import type { ArgumentDescription, Metadata, SchemaDescription, ValidationResult, Validator } from '../shared.js'
+import type { ArgumentDescription, Metadata, SchemaDescription, Validator } from '../shared.js'
 import type { Schema } from './index.js'
 import type { Binding, RuleApplication, RuleLike, SchemaState } from './state.js'
-import type { CompiledSchema } from './types.js'
+import type { AppliedAsync, AuthoredSchema } from './types.js'
 
 type SchemaAccess = {
 	read(schema: object): SchemaState
@@ -23,7 +24,7 @@ export function registerSchemaAccess(access: {
 	schemaAccess = access
 }
 
-function readSchema(schema: object): SchemaState {
+export function readSchemaState(schema: object): SchemaState {
 	return check<SchemaAccess>(schemaAccess, (input) => input !== undefined, 'Invalid Schema access').read(schema)
 }
 
@@ -31,7 +32,7 @@ function writeSchema(schema: object, state: SchemaState): void {
 	check<SchemaAccess>(schemaAccess, (input) => input !== undefined, 'Invalid Schema access').write(schema, state)
 }
 
-function defineRuleMethods(schema: Schema<unknown, unknown>, rules: Readonly<Record<string, RuleLike>>): void {
+function defineRuleMethods(schema: Schema<unknown, unknown, boolean>, rules: Readonly<Record<string, RuleLike>>): void {
 	for (const [name, rule] of Object.entries(rules)) {
 		Object.defineProperty(schema, name, {
 			value: (...args: unknown[]) => applySchemaRule(schema, name, rule as Rule<never>, args),
@@ -47,7 +48,7 @@ function encodeArgument(value: unknown, descriptor: ArgumentDescription): unknow
 		case 'optional':
 			return value === undefined ? undefined : encodeArgument(value, descriptor.argument)
 		case 'schema':
-			return (value as Schema<unknown, unknown>).describe()
+			return (value as Schema<unknown, unknown, boolean>).describe()
 		case 'string':
 		case 'boolean':
 		case 'number':
@@ -70,19 +71,24 @@ function encodeArguments(values: readonly unknown[], descriptors: Arguments): un
 	return Array.from(values, (value, index) => encodeArgument(value, checkedDescriptor(descriptors[index]!)))
 }
 
-function copySchema<Value, Rules>(
-	source: Schema<Value, unknown>,
+function copySchema<Value, Rules, Async extends boolean>(
+	source: Schema<Value, unknown, boolean>,
 	state: SchemaState,
-): CompiledSchema<Schema<Value, Rules>> {
+): AuthoredSchema<Value, Rules, Async> {
 	const factory = source.constructor as typeof Schema
-	const schema = factory.from<Value>(state.type, (value) => state.validator(value) as ValidationResult<Value>)
+	const schema = factory.from<Value, boolean, boolean>(
+		state.type,
+		((value, execution) => state.validator(value, execution)) as Validator<Value, boolean, boolean>,
+		state.ownAsync,
+		state.childAsync,
+	) as Schema<Value, Record<never, never>, Async>
 	writeSchema(schema, state)
 	defineRuleMethods(schema, state.rules)
-	return schema as CompiledSchema<Schema<Value, Rules>>
+	return schema as AuthoredSchema<Value, Rules, Async>
 }
 
 export function describeSchemaState(schema: object): SchemaDescription {
-	const state = readSchema(schema)
+	const state = readSchemaState(schema)
 	const arguments_ =
 		state.binding === undefined ? [] : encodeArguments(state.binding.arguments, state.binding.descriptors)
 	const rules = state.applications.map((application) => {
@@ -97,67 +103,99 @@ export function describeSchemaState(schema: object): SchemaDescription {
 	}
 }
 
-export function withSchemaMetadata<Value, Rules>(
-	schema: Schema<Value, Rules>,
+export function withSchemaMetadata<Value, Rules, Async extends boolean>(
+	schema: Schema<Value, Rules, Async>,
 	metadata: Metadata,
-): CompiledSchema<Schema<Value, Rules>> {
-	const state = readSchema(schema)
-	return copySchema<Value, Rules>(schema, {
+): AuthoredSchema<Value, Rules, Async> {
+	const fields = checkMetadata(metadata)
+	const state = readSchemaState(schema)
+	return copySchema<Value, Rules, Async>(schema, {
 		...state,
 		metadata: {
 			...state.metadata,
-			...metadata,
+			...(Object.hasOwn(fields, 'label') ? { label: fields.label } : {}),
+			...(Object.hasOwn(fields, 'description') ? { description: fields.description } : {}),
 		},
 	})
 }
 
-export function applySchemaRule<Value, Rules>(
-	schema: Schema<Value, Rules>,
+export function applySchemaRule<Value, Rules, Async extends boolean>(
+	schema: Schema<Value, Rules, Async>,
 	name: string,
 	rule: Rule<never>,
 	supplied: readonly unknown[],
-): CompiledSchema<Schema<Value, Rules>> {
-	const state = readSchema(schema)
+): AuthoredSchema<Value, Rules, boolean>
+export function applySchemaRule<
+	Value,
+	Rules,
+	Async extends boolean,
+	Compile extends (...args: never[]) => Schema<unknown, unknown, boolean>,
+>(
+	schema: Schema<Value, Rules, Async>,
+	name: string,
+	rule: Rule<Compile>,
+	supplied: readonly unknown[],
+): AuthoredSchema<Value, Rules, AppliedAsync<Async, Compile>>
+export function applySchemaRule<Value, Rules, Async extends boolean>(
+	schema: Schema<Value, Rules, Async>,
+	name: string,
+	rule: Rule<(...args: never[]) => Schema<unknown, unknown, boolean>>,
+	supplied: readonly unknown[],
+): AuthoredSchema<Value, Rules, boolean> {
+	const state = readSchemaState(schema)
 	const runtime = runtimeRule(rule)
 	const args = normalizedArguments(supplied, runtime.arguments)
-	const compiled = Reflect.apply(ruleCompiler(rule), undefined, args)
-	const validator = check<Validator<unknown>>(
-		compiled,
-		(input) => typeof input === 'function',
-		`Rule ${name} must return a Validator`,
-	)
-	const factory = schema.constructor as typeof Schema
-	const ruleSchema = factory.from(name, validator)
+	const compiled = Reflect.apply(ruleCompiler(rule), undefined, args) as Validator<unknown, boolean, boolean>
+	check(compiled, (input) => typeof input === 'function', `Rule ${name} must return a Validator`)
+	const ruleSchema = schema.constructor as typeof Schema
 	const application: RuleApplication = {
 		type: name,
 		arguments: args,
 		descriptors: runtime.arguments,
-		schema: ruleSchema,
+		schema: ruleSchema.from<unknown, boolean, boolean>(
+			name,
+			compiled,
+			runtime.async,
+			argumentCapability(args, runtime.arguments),
+		),
 	}
-	return copySchema<Value, Rules>(schema, { ...state, applications: [...state.applications, application] })
+	const async = state.async || runtime.async || argumentCapability(args, runtime.arguments)
+	return copySchema<Value, Rules, boolean>(schema, {
+		...state,
+		async,
+		applications: [...state.applications, application],
+	})
 }
 
-export function bindSchema<Value, Rules extends Readonly<Record<string, RuleLike>>>(
-	source: Schema<Value, unknown>,
+export function bindSchema<Value, Rules extends Readonly<Record<string, RuleLike>>, Async extends boolean>(
+	source: Schema<Value, unknown, Async>,
 	rules: Rules,
 	binding: Binding,
-): CompiledSchema<Schema<Value, Rules>> {
-	return copySchema<Value, Rules>(source, { ...readSchema(source), type: binding.type, rules, binding })
+): AuthoredSchema<Value, Rules, Async> {
+	return copySchema<Value, Rules, Async>(source, {
+		...readSchemaState(source),
+		type: binding.type,
+		rules,
+		binding,
+	})
 }
 
-export function attachSchemaRules<Value, Rules extends Readonly<Record<string, RuleLike>>>(
-	source: Schema<Value, unknown>,
+export function attachSchemaRules<Value, Rules extends Readonly<Record<string, RuleLike>>, Async extends boolean>(
+	source: Schema<Value, unknown, Async>,
 	rules: Rules,
-): CompiledSchema<Schema<Value, Rules>> {
-	return copySchema<Value, Rules>(source, { ...readSchema(source), rules })
+): AuthoredSchema<Value, Rules, Async> {
+	return copySchema<Value, Rules, Async>(source, {
+		...readSchemaState(source),
+		rules,
+	})
 }
 
-export function setCompiledArguments(schema: Schema<unknown>, arguments_: readonly unknown[]): void {
-	writeSchema(schema, { ...readSchema(schema), compiledArguments: arguments_ })
+export function setCompiledArguments(schema: Schema<unknown, unknown, boolean>, arguments_: readonly unknown[]): void {
+	writeSchema(schema, { ...readSchemaState(schema), compiledArguments: arguments_ })
 }
 
-export function takeCompiledArguments(schema: Schema<unknown>): readonly unknown[] {
-	const state = readSchema(schema)
+export function takeCompiledArguments(schema: Schema<unknown, unknown, boolean>): readonly unknown[] {
+	const state = readSchemaState(schema)
 	const arguments_ = state.compiledArguments ?? []
 	const { compiledArguments: _compiledArguments, ...next } = state
 	writeSchema(schema, next)
