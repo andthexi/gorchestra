@@ -24,9 +24,9 @@ it('describes primitive and recursive argument descriptors', () => {
 	])
 })
 
-it('rejects optional list members and invalid metadata', () => {
+it('rejects optional list members and preserves metadata descriptors', () => {
 	expect(() => {
 		Reflect.apply(Argument.list.bind(Argument), Argument, [Argument.optional(Argument.string())])
 	}).toThrow(PipeError)
-	expect(() => Argument.number({ label: 3 } as never)).toThrow(PipeError)
+	expect(Argument.number({ label: 3 } as never).describe()).toEqual({ type: 'number', label: 3 })
 })

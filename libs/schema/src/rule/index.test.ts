@@ -2,8 +2,11 @@ import { PipeError } from 'valleyed'
 import { expect, expectTypeOf, it } from 'vitest'
 
 import { Argument } from '../argument/index.js'
+import { Language } from '../language/index.js'
 import type { Schema } from '../schema/index.js'
+import type { SchemaWithRules } from '../schema/types.js'
 import type { Validator } from '../shared.js'
+import { Type } from '../type/index.js'
 import { Rule } from './index.js'
 
 it('binds typed arguments into a Schema compiler and describes private metadata', () => {
@@ -18,12 +21,25 @@ it('binds typed arguments into a Schema compiler and describes private metadata'
 		arguments: [Argument.number(), Argument.optional(Argument.string())],
 		compile,
 	})
+	type Rules = { min: typeof minimumLength }
+	type Authoring = () => SchemaWithRules<Schema<string, Rules>, Rules>
+	const text = Language.from({
+		text: Type.from<Authoring, Rules>({
+			rules: { min: minimumLength },
+			compile: () => (value: unknown) => ({ valid: true, value: value as string }),
+		}),
+	}).compile()
 
+	const inaccessibleCompiler = (): void => {
+		// @ts-expect-error Rule compilers are only available through Language-created schemas.
+		minimumLength.compile satisfies never
+	}
+	void inaccessibleCompiler
+	expect('compile' in minimumLength).toBe(false)
 	expectTypeOf<typeof compile>().toEqualTypeOf<(minimum: number, message?: string) => Validator<string>>()
-	expectTypeOf<typeof minimumLength.compile>().toEqualTypeOf<(minimum: number, message?: string) => Schema<string>>()
 	expect(typeof compile(3)).toBe('function')
-	expect(minimumLength.compile(3).validate('text')).toEqual({ valid: true, value: 'text' })
-	expect(minimumLength.compile(2, 'Small').validate('x')).toEqual({
+	expect(text.text().min(3).validate('text')).toEqual({ valid: true, value: 'text' })
+	expect(text.text().min(2, 'Small').validate('x')).toEqual({
 		valid: false,
 		errors: [{ path: [], messages: ['Small'] }],
 	})
@@ -46,5 +62,39 @@ it('rejects required Rule arguments following an optional one', () => {
 
 it('rejects a non-validator returned by a Rule compiler', () => {
 	const invalid = Rule.from({ compile: () => 1 as never })
-	expect(() => invalid.compile()).toThrow(PipeError)
+	type Rules = { invalid: typeof invalid }
+	type Authoring = () => SchemaWithRules<Schema<string, Rules>, Rules>
+	const language = Language.from({
+		text: Type.from<Authoring, Rules>({
+			rules: { invalid },
+			compile: () => (_value: unknown) => ({ valid: true, value: '' }),
+		}),
+	})
+	expect(() => language.compile().text().invalid()).toThrow(PipeError)
+})
+
+it('forwards supplied Rule arguments without runtime argument-count validation', () => {
+	let observed: readonly unknown[] = []
+	const rule = Rule.from({
+		arguments: [Argument.number()],
+		compile: (...args: [minimum: number]): Validator<string> => {
+			observed = args
+			return (value) => ({ valid: true, value: value as string })
+		},
+	})
+	type Rules = { min: typeof rule }
+	type Authoring = () => SchemaWithRules<Schema<string>, Rules>
+	const schema = Language.from({
+		text: Type.from<Authoring, Rules>({
+			rules: { min: rule },
+			compile: () => (value) => ({ valid: true, value: value as string }),
+		}),
+	})
+		.compile()
+		.text()
+	const compiled = Reflect.apply(schema.min, schema, [1, 'extra']) as Schema<string>
+	expect(compiled.validate('text')).toEqual({ valid: true, value: 'text' })
+	expect(observed).toEqual([1, 'extra'])
+	Reflect.apply(schema.min, schema, [])
+	expect(observed).toEqual([])
 })

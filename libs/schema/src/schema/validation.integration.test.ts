@@ -6,7 +6,7 @@ import { Schema } from './index.js'
 import { bindSchema } from './shared.js'
 
 it('returns a successful Schema validator primitive replacement', () => {
-	const schema = Schema.from<number>((value) =>
+	const schema = Schema.from<number>('numeric', (value) =>
 		typeof value === 'string' && Number.isFinite(Number(value))
 			? { valid: true, value: Number(value) }
 			: { valid: false, errors: [{ path: [], messages: ['Must be numeric'] }] },
@@ -19,7 +19,7 @@ it('returns a successful Schema validator primitive replacement', () => {
 it('returns a successful Schema validator replacement object by identity', () => {
 	const submitted = ' raw '
 	const replacement = { value: 37 }
-	const schema = Schema.from<typeof replacement>((_value) => ({ valid: true, value: replacement }))
+	const schema = Schema.from<typeof replacement>('replacement', (_value) => ({ valid: true, value: replacement }))
 	const result = schema.validate(submitted)
 
 	expect(result).toEqual({ valid: true, value: replacement })
@@ -29,13 +29,13 @@ it('returns a successful Schema validator replacement object by identity', () =>
 it('preserves replacement identities for equal-shape object and array outputs', () => {
 	const submittedObject = { value: 37 }
 	const replacementObject = { value: 37 }
-	const objectResult = Schema.from<typeof replacementObject>(() => ({
+	const objectResult = Schema.from<typeof replacementObject>('replacementObject', () => ({
 		valid: true,
 		value: replacementObject,
 	})).validate(submittedObject)
 	const submittedArray = [37]
 	const replacementArray = [37]
-	const arrayResult = Schema.from<number[]>((value) =>
+	const arrayResult = Schema.from<number[]>('replacementArray', (value) =>
 		Array.isArray(value) ? { valid: true, value: replacementArray } : { valid: false, errors: [] },
 	).validate(submittedArray)
 
@@ -51,7 +51,9 @@ it('preserves replacement identities for equal-shape object and array outputs', 
 it('preserves replacement object identity when values differ only by positive and negative zero', () => {
 	const submitted = 0
 	const replacement = -0
-	const result = Schema.from<number>((_value) => ({ valid: true, value: replacement })).validate(submitted)
+	const result = Schema.from<number>('negativeZero', (_value) => ({ valid: true, value: replacement })).validate(
+		submitted,
+	)
 
 	expect(result).toEqual({ valid: true, value: replacement })
 	if (result.valid) expect(Object.is(result.value, replacement)).toBe(true)
@@ -59,7 +61,7 @@ it('preserves replacement object identity when values differ only by positive an
 
 it('preserves returned object identity when no nested value changes', () => {
 	const submitted = { text: 'original' }
-	const schema = Schema.from<typeof submitted>((_value) => ({ valid: true, value: submitted }))
+	const schema = Schema.from<typeof submitted>('submitted', (_value) => ({ valid: true, value: submitted }))
 	const result = schema.validate(submitted)
 
 	expect(result).toEqual({ valid: true, value: submitted })
@@ -90,7 +92,7 @@ it('feeds each Rule the latest successful value and keeps that value after a ret
 			}) satisfies Validator<unknown>,
 	})
 	const bound = bindSchema(
-		Schema.from<unknown>(() => ({ valid: true, value: { stage: 0 } })),
+		Schema.from<unknown>('initial', () => ({ valid: true, value: { stage: 0 } })),
 		{ first, second, third },
 		{ type: 'value', arguments: [], descriptors: [] },
 	)
@@ -112,7 +114,7 @@ it('propagates each successful Rule output on success', () => {
 			}) satisfies Validator<unknown>,
 	})
 	const bound = bindSchema(
-		Schema.from<unknown>(() => ({ valid: true, value: { stage: 0 } })),
+		Schema.from<unknown>('initial', () => ({ valid: true, value: { stage: 0 } })),
 		{ advance },
 		{ type: 'value', arguments: [], descriptors: [] },
 	)
@@ -151,7 +153,7 @@ it('compiles each Rule once and runs every Rule while grouping messages by path'
 		},
 	})
 	const bound = bindSchema(
-		Schema.from<unknown>(() => ({ valid: true, value: 'accepted' })),
+		Schema.from<unknown>('accepted', () => ({ valid: true, value: 'accepted' })),
 		{ first, second },
 		{ type: 'value', arguments: [], descriptors: [] },
 	)
@@ -191,7 +193,10 @@ it('skips Rules after base failure and propagates validator exceptions unchanged
 			}) satisfies Validator<unknown>,
 	})
 	const rejecting = bindSchema(
-		Schema.from<unknown>(() => ({ valid: false, errors: [{ path: ['child'], messages: ['invalid'] }] })),
+		Schema.from<unknown>('rejecting', () => ({
+			valid: false,
+			errors: [{ path: ['child'], messages: ['invalid'] }],
+		})),
 		{ rule },
 		{ type: 'value', arguments: [], descriptors: [] },
 	).rule()
@@ -202,7 +207,7 @@ it('skips Rules after base failure and propagates validator exceptions unchanged
 	expect(validations).toBe(0)
 
 	const thrown = new Error('authored exception')
-	const throws = Schema.from<unknown>(() => {
+	const throws = Schema.from<unknown>('throws', () => {
 		throw thrown
 	})
 	let caught: unknown

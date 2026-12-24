@@ -53,7 +53,7 @@ it('uses the inferred factories returned by language.compile with precise common
 })
 
 it('preserves child output types through public nested generic factories', () => {
-	const numeric = Schema.from<number>((value) =>
+	const numeric = Schema.from<number>('number', (value) =>
 		typeof value === 'number' || (typeof value === 'string' && Number.isFinite(Number(value)))
 			? { valid: true, value: Number(value) }
 			: { valid: false, errors: [{ path: [], messages: ['Must be numeric'] }] },
@@ -65,22 +65,22 @@ it('preserves child output types through public nested generic factories', () =>
 	expectTypeOf<Infer<typeof tuple>>().toEqualTypeOf<[number, string]>()
 	expectTypeOf<Infer<typeof nested>>().toEqualTypeOf<{ value: { value: [number, string] }; values: number[] }>()
 	// @ts-expect-error The Schema output is number, even if its runtime candidate is a string.
-	const invalidOutput: Schema<number> = Schema.from<number>(() => ({ valid: true, value: 'not a number' }))
+	const invalidOutput: Schema<number> = Schema.from<number>('number', () => ({ valid: true, value: 'not a number' }))
 	void invalidOutput
 })
 
 it('propagates transformed child values through nested object, list, tuple, and box Types', () => {
-	const trimmed = Schema.from<string>((value) =>
+	const trimmed = Schema.from<string>('string', (value) =>
 		typeof value === 'string'
 			? { valid: true, value: value.trim() }
 			: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 	)
-	const numeric = Schema.from<number>((value) => {
+	const numeric = Schema.from<number>('number', (value) => {
 		if (typeof value === 'number' && Number.isFinite(value)) return { valid: true, value }
 		if (typeof value === 'string' && Number.isFinite(Number(value))) return { valid: true, value: Number(value) }
 		return { valid: false, errors: [{ path: [], messages: ['Must be numeric'] }] }
 	})
-	const optional = Schema.from<string | undefined>((value) =>
+	const optional = Schema.from<string | undefined>('optionalString', (value) =>
 		value === undefined || typeof value === 'string'
 			? { valid: true, value }
 			: { valid: false, errors: [{ path: [], messages: ['Must be text or undefined'] }] },
@@ -93,7 +93,7 @@ it('propagates transformed child values through nested object, list, tuple, and 
 			count: numeric,
 			optional,
 			present: optional,
-			nil: Schema.from<null>((value) =>
+			nil: Schema.from<null>('null', (value) =>
 				value === null
 					? { valid: true, value }
 					: { valid: false, errors: [{ path: [], messages: ['Must be null'] }] },
@@ -165,12 +165,12 @@ it('uses each object accessor value only once when composing transformed fields'
 		},
 		count: '37',
 	}
-	const name = Schema.from<string>((value) =>
+	const name = Schema.from<string>('string', (value) =>
 		typeof value === 'string'
 			? { valid: true, value: value.trim() }
 			: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 	)
-	const count = Schema.from<number>((value) =>
+	const count = Schema.from<number>('number', (value) =>
 		typeof value === 'string' && Number.isFinite(Number(value))
 			? { valid: true, value: Number(value) }
 			: { valid: false, errors: [{ path: [], messages: ['Must be numeric'] }] },
@@ -197,7 +197,7 @@ it('preserves array descriptors and validates indexed getters once when composin
 	Object.defineProperty(submitted, 'label', { value: 'custom', enumerable: false })
 	Object.defineProperty(submitted, metadata, { value: 'symbol', enumerable: false })
 	Object.freeze(submitted)
-	const text = Schema.from<string>((value) =>
+	const text = Schema.from<string>('string', (value) =>
 		typeof value === 'string'
 			? { valid: true, value: value.trim() }
 			: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
@@ -232,7 +232,7 @@ it('preserves array descriptors and validates indexed getters once when composin
 	Object.defineProperty(submitted, '1', { value: ' second ', writable: true, enumerable: true, configurable: true })
 	Object.defineProperty(submitted, 'extra', { value: 'retained', enumerable: false })
 	Object.freeze(submitted)
-	const text = Schema.from<string>((value) =>
+	const text = Schema.from<string>('string', (value) =>
 		typeof value === 'string'
 			? { valid: true, value: value.trim() }
 			: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
@@ -253,12 +253,12 @@ it('preserves array descriptors and validates indexed getters once when composin
 })
 
 it('validates a sparse tuple without creating a present undefined position', () => {
-	const optional = Schema.from<string | undefined>((value) =>
+	const optional = Schema.from<string | undefined>('optionalString', (value) =>
 		typeof value === 'string' || value === undefined
 			? { valid: true, value }
 			: { valid: false, errors: [{ path: [], messages: ['Must be text or undefined'] }] },
 	)
-	const text = Schema.from<string>((value) =>
+	const text = Schema.from<string>('string', (value) =>
 		typeof value === 'string'
 			? { valid: true, value: value.trim() }
 			: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
@@ -272,7 +272,7 @@ it('validates a sparse tuple without creating a present undefined position', () 
 })
 
 it('preserves sparse list positions while composing a different child output', () => {
-	const element = Schema.from<number | undefined>((value) =>
+	const element = Schema.from<number | undefined>('optionalNumber', (value) =>
 		typeof value === 'string' && Number.isFinite(Number(value))
 			? { valid: true, value: Number(value) }
 			: value === undefined
@@ -288,7 +288,7 @@ it('preserves sparse list positions while composing a different child output', (
 })
 
 it('collects failures from every nested child without shifting indexes or returning partial output', () => {
-	const trim = Schema.from<string>((value) =>
+	const trim = Schema.from<string>('string', (value) =>
 		typeof value === 'string'
 			? { valid: true, value: value.trim() }
 			: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
@@ -298,7 +298,7 @@ it('collects failures from every nested child without shifting indexes or return
 			s.box(
 				s.tuple([
 					trim,
-					Schema.from<number>((value) =>
+					Schema.from<number>('number', (value) =>
 						typeof value === 'number'
 							? { valid: true, value }
 							: { valid: false, errors: [{ path: [], messages: ['Must be numeric'] }] },
@@ -324,7 +324,7 @@ it('collects failures from every nested child without shifting indexes or return
 it('composes a successful free-reference-to-pin fixture without resolving a Node', () => {
 	type FreeReference = { source: string; package: string; node: string; selector: string }
 	type PinnedReference = { source: string; package: string; node: string; version: string }
-	const pin = Schema.from<PinnedReference>((value) => {
+	const pin = Schema.from<PinnedReference>('pinnedReference', (value) => {
 		if (typeof value === 'object' && value !== null && 'selector' in value && typeof value.selector === 'string') {
 			const reference = value as FreeReference
 			return {
@@ -428,7 +428,7 @@ it('round-trips common language definitions, metadata, and repeated min applicat
 })
 
 it('composes a public Schema from @gorchestra/schema with language factories', () => {
-	const packageSchema = Schema.from<{ readonly code: string }>((value) => {
+	const packageSchema = Schema.from<{ readonly code: string }>('packageSchema', (value) => {
 		const candidate = value as { readonly code?: unknown } | null
 		return candidate !== null && typeof candidate === 'object' && typeof candidate.code === 'string'
 			? { valid: true, value: candidate as { readonly code: string } }

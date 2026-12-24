@@ -1,14 +1,14 @@
 import { Schema } from '@gorchestra/schema'
 import { expect, it } from 'vitest'
 
-import { objectType } from './object.js'
+import { s } from '../language/index.js'
 
 it('preserves transformed and defaulted own __proto__ fields without changing the output prototype', () => {
-	const field = Schema.from<string>((value) => ({
+	const field = Schema.from<string>('field', (value) => ({
 		valid: true,
 		value: typeof value === 'string' ? value.trim() : 'default',
 	}))
-	const schema = objectType.compile(Object.fromEntries([['__proto__', field]]))
+	const schema = s.object(Object.fromEntries([['__proto__', field]]))
 	const supplied = Object.fromEntries([['__proto__', ' value ']])
 	for (const [input, expected] of [
 		[supplied, 'value'],

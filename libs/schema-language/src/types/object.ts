@@ -1,4 +1,4 @@
-import { Argument, Schema, Type } from '@gorchestra/schema'
+import { Argument, Language, Schema, Type } from '@gorchestra/schema'
 import type { Infer, ValidationError, Validator } from '@gorchestra/schema'
 
 export type ObjectValue<Fields extends Record<string, Schema<unknown, unknown>>> = {
@@ -93,12 +93,12 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates own object fields and retains nested paths', () => {
-		const name = Schema.from<string>((value) =>
+		const name = Schema.from<string>('name', (value) =>
 			typeof value === 'string'
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
-		const object = objectType.compile({ name })
+		const object = Language.from({ object: objectType }).compile().object({ name })
 		expect(object.validate({ name: 2 })).toEqual({
 			valid: false,
 			errors: [{ path: ['name'], messages: ['Must be text'] }],

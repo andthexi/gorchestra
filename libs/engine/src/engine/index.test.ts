@@ -1456,13 +1456,11 @@ it('maps a genuine transaction callback failure to storage and rolls back', asyn
 
 it('maps a genuine Store failure named ClaimAuthorityError to storage and rolls back its staged checkpoint', async () => {
 	const store = new InMemoryStore()
-	const engine = createEngine(store, createResolver(createNode()))
-	const admission = await engine.admit({ node: rootReference, input: 'x' })
-	if (!admission.ok) throw new Error('Expected admission')
-	const acquired = await acquireOldest(engine.fixtureStore, engine.fixtureHeartbeat)
+	const callId = await store.tx(() => store.createCall({ node: { ...rootReference, version: 'v1' }, tree: [] }))
+	const acquired = await acquireOldest(store, { intervalMs: 30_000, timeoutMs: 60_000 })
 	if (!acquired.ok || acquired.value.status !== 'acquired') throw new Error('Expected real claim')
 	const { scope, call, roundOrder, token } = acquired.value
-	const before = await store.getCallWithRounds(call.id)
+	const before = await store.getCallWithRounds(callId)
 	const failure = new Error('backend checkpoint failure')
 	failure.name = 'ClaimAuthorityError'
 	try {
@@ -1477,6 +1475,22 @@ it('maps a genuine Store failure named ClaimAuthorityError to storage and rolls 
 		expect(await scope.close()).toEqual({ type: 'storage' })
 	} finally {
 		await scope.close()
+	}
+})
+
+it('maps ClaimAuthorityError subclasses to claim-lost', async () => {
+	class SpecializedClaimAuthorityError extends ClaimAuthorityError {}
+	const store = new InMemoryStore()
+	await store.tx(() => store.createCall({ node: { ...rootReference, version: 'v1' }, tree: [] }))
+	const acquired = await acquireOldest(store, { intervalMs: 30_000, timeoutMs: 60_000 })
+	if (!acquired.ok || acquired.value.status !== 'acquired') throw new Error('Expected real claim')
+	try {
+		const refusal = new SpecializedClaimAuthorityError('specialized')
+		const result = await acquired.value.scope.transaction(() => Promise.reject(refusal))
+		expect(result).toEqual({ ok: false, error: { type: 'claim-lost' } })
+		expect(await acquired.value.scope.close()).toEqual({ type: 'claim-lost' })
+	} finally {
+		await acquired.value.scope.close()
 	}
 })
 
@@ -1621,7 +1635,7 @@ it('settles an authored throw as a real Node execute failure after prepared and 
 it('settles output validation failure after preserving the raw authored outcome', async () => {
 	const node = Node.from({
 		input: s.string(),
-		output: Schema.from<string>((value) =>
+		output: Schema.from<string>('output', (value) =>
 			value === 'accepted'
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Expected accepted output.'] }] },

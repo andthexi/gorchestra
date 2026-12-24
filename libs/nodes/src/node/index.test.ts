@@ -24,7 +24,7 @@ const observeErrors = (schema: Schema<string>) => {
 	}
 	return schema
 }
-const accepts = <Value>() => Schema.from<Value>((value) => ({ valid: true, value: value as Value }))
+const accepts = <Value>() => Schema.from<Value>('accepted', (value) => ({ valid: true, value: value as Value }))
 const diagnosticSchema = () => {
 	const errors: ValidationError[] = [
 		{ path: [], messages: ['root first', 'duplicate'] },
@@ -32,7 +32,7 @@ const diagnosticSchema = () => {
 		{ path: ['items', 0, 'value'], messages: ['nested', 'nested'] },
 		{ path: ['items', 0, 'literal.key'], messages: ['dotted key'] },
 	]
-	const schema = Schema.from<string>(() => ({ valid: false, errors }))
+	const schema = Schema.from<string>('diagnostic', () => ({ valid: false, errors }))
 	return schema
 }
 const expectedValidationErrors: ValidationError[] = [
@@ -73,13 +73,16 @@ it('passes values from identity validators and does not replay authored behavior
 })
 
 it('feeds transformed prepared and settled values through the four Node value contracts', async () => {
-	const input = Schema.from<string>((value) => ({ valid: true, value: String(value).trim() }))
-	const output = Schema.from<string>((value) => ({ valid: true, value: String(value).trim().toUpperCase() }))
-	const error = Schema.from<{ code: string }>((value) => ({
+	const input = Schema.from<string>('input', (value) => ({ valid: true, value: String(value).trim() }))
+	const output = Schema.from<string>('output', (value) => ({
+		valid: true,
+		value: String(value).trim().toUpperCase(),
+	}))
+	const error = Schema.from<{ code: string }>('error', (value) => ({
 		valid: true,
 		value: { code: (value as { code: string }).code.toUpperCase() },
 	}))
-	const continuation = Schema.from<{ cursor: string }>((value) => ({
+	const continuation = Schema.from<{ cursor: string }>('continuation', (value) => ({
 		valid: true,
 		value: { cursor: (value as { cursor: string }).cursor.trim() },
 	}))
@@ -316,7 +319,7 @@ it('preserves valid validation Failure outcomes and rejects malformed or unknown
 it('retains wait and call pause envelope validation independently of continuation schemas', () => {
 	const node = Node.from({
 		output: accepts<undefined>(),
-		continuation: Schema.from<null>((value) =>
+		continuation: Schema.from<null>('continuation', (value) =>
 			value === null
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Expected null'] }] },
@@ -357,7 +360,7 @@ it('retains wait and call pause envelope validation independently of continuatio
 it('rejects invalid child keys and request shapes while accepting explicit undefined input', () => {
 	const node = Node.from({
 		output: accepts<undefined>(),
-		continuation: Schema.from<null>((value) =>
+		continuation: Schema.from<null>('continuation', (value) =>
 			value === null
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Expected null'] }] },
@@ -548,7 +551,7 @@ it('preserves absent capability and authored input defaults as distinct behavior
 	expect(inputReads).toBe(0)
 
 	let defaultRuns = 0
-	const defaultInputSchema = Schema.from<string | undefined>((value) =>
+	const defaultInputSchema = Schema.from<string | undefined>('input', (value) =>
 		typeof value === 'string' || value === undefined
 			? { valid: true, value }
 			: { valid: false, errors: [{ path: [], messages: ['Expected text'] }] },
@@ -581,7 +584,7 @@ it('preserves absent capability and authored input defaults as distinct behavior
 })
 
 it('validates missing and explicit undefined values independently for outcome payloads', () => {
-	const undefinedSchema = Schema.from<string | undefined>((value) =>
+	const undefinedSchema = Schema.from<string | undefined>('optional', (value) =>
 		value === undefined || typeof value === 'string'
 			? { valid: true, value }
 			: { valid: false, errors: [{ path: [], messages: ['Expected optional text'] }] },
@@ -639,7 +642,7 @@ it('validates missing and explicit undefined values independently for outcome pa
 })
 
 it('contains authored Schema exceptions at their existing phase boundary', () => {
-	const throwing = Schema.from<string>(() => {
+	const throwing = Schema.from<string>('throwing', () => {
 		throw new Error('private schema detail')
 	})
 	const node = Node.from({
@@ -817,7 +820,7 @@ it('enforces JSON-compatible Schema values and outcome capability gates in ordin
 
 it('validates continuation once before inspecting child requests', () => {
 	let continuationCalls = 0
-	const continuation = Schema.from<string>((value) => {
+	const continuation = Schema.from<string>('continuation', (value) => {
 		continuationCalls += 1
 		return value === 'valid'
 			? { valid: true, value }

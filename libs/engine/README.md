@@ -42,7 +42,7 @@ Heartbeat values must be positive and finite, with interval less than timeout. H
 
 The test fixture serializes same-process transactions, stages writes until commit and rolls back escaping failures. It is not cross-process durability or a persistent backend. Wakeup intent readback proves registration and guarded delivery, not autonomous reliable timer transport. Notifications are hints: postcommit publication failure does not undo work or authorize replay. Storage errors do not establish that a write failed to commit; authoritative readback remains necessary.
 
-Store adapters throw the exported `ClaimAuthorityError` for protected-authority refusals and preserve that instance across transaction boundaries. Engine recognizes its private brand, not its mutable name or message; other escaping failures remain storage errors.
+Store adapters throw the exported `ClaimAuthorityError` for protected-authority refusals and preserve the instance across transaction boundaries. Engine recognizes `instanceof ClaimAuthorityError`, not a mutable name or message; other escaping failures remain storage errors.
 
 Expiry is logical fencing, not physical cancellation or effect rollback. Yielded callbacks allow heartbeats; blocking authored code can starve the event loop. Recovery reuses a still-live Store and does not guarantee exactly-once external effects. Production pub/sub, persistent adapters, physical supervision, scheduling transport and Consumer applications are excluded.
 
