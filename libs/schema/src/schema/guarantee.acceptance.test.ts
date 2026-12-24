@@ -262,13 +262,14 @@ it('compiles Type guarantee descriptors once and keeps the original callback cal
 		compile: (): Validator<string> => (value) =>
 			typeof value === 'string' ? valid(value) : invalid('Expected text'),
 	})
+	const s = Language.from({ text, other }).compile()
 
 	expect(reads).toBe(1)
 	expect(text.guarantee).toBe(callback)
 	descriptor.revoke()
-	const required = text.compile()
-	const provided = text.compile()
-	const different = other.compile()
+	const required = s.text()
+	const provided = s.text()
+	const different = s.other()
 
 	expect(required.guarantee(provided)).toBe(true)
 	expect(required.guarantee(different)).toBe(false)
@@ -359,7 +360,7 @@ it('fails conservatively when an authored comparison ignores an unresolved recur
 	expect(s.required().guarantee(s.provided())).toBe(false)
 })
 
-it('supports direct Type compilation guarantees without Language binding', () => {
+it('supports Type guarantees through Language factories', () => {
 	const domain = Type.from({
 		arguments: [Argument.string()],
 		guarantee: Guarantee.domain<readonly [string]>(([value]) => [value]),
@@ -373,11 +374,12 @@ it('supports direct Type compilation guarantees without Language binding', () =>
 		compile: (): Validator<string> => (value) =>
 			typeof value === 'string' ? valid(value) : invalid('Expected text'),
 	})
-	const required = compareType.compile()
-	const provided = compareType.compile()
+	const s = Language.from({ domain, compareType }).compile()
+	const required = s.compareType()
+	const provided = s.compareType()
 
 	expect(required.guarantee(provided)).toBe(true)
-	expect(required.guarantee(domain.compile('hello'))).toBe(true)
+	expect(required.guarantee(s.domain('hello'))).toBe(true)
 })
 
 it('rejects repeated references during portable literal serialization', () => {

@@ -137,7 +137,7 @@ it('round-trips common language definitions, metadata, and repeated min applicat
 })
 
 it('composes a public Schema from @gorchestra/schema with language factories', () => {
-	const packageSchema = Schema.from<{ readonly code: string }>((value) => {
+	const packageSchema = Schema.from<{ readonly code: string }>('packageSchema', (value) => {
 		const candidate = value as { readonly code?: unknown } | null
 		return candidate !== null && typeof candidate === 'object' && typeof candidate.code === 'string'
 			? { valid: true, value: candidate as { readonly code: string } }

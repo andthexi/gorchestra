@@ -11,5 +11,5 @@
 
 - Follow repository package conventions: source exports, package-local Vitest config, and one root-extended TypeScript project containing owned source, tests, and tool config. Internal implementation and tests import source modules through relative paths.
 - Keep Valleyed declared as `latest`; the workspace override owns its resolved version.
-- Keep Argument descriptors and Language registries in JavaScript `#` state. Compose native Valleyed pipes for portable structure and configuration values, retaining custom checks only for identities, exact key admission, and registry-dependent semantics; restore preflight must complete before authored factories run.
+- Keep Argument descriptors in JavaScript `#` state and Language registries as authored typed maps. Typed authoring trusts those definitions while preserving optional argument ordering, required Rule/Schema-member collision checks, finite numeric normalization, optional record omission, and trailing optional trimming; `restore(description: unknown)` retains full shape, key, name, count, nested-value and metadata preflight before authored factories run.
 - Root owns declaration-only emit policy. Keep package declarations and build metadata under its own `node_modules/.cache`; do not add package-local emit policy beyond `noEmitOnError`, output location, or buildinfo path.

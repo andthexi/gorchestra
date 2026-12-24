@@ -1,28 +1,53 @@
+import { v } from 'valleyed'
+import type { Pipe } from 'valleyed'
+
 import type { Arguments } from '../argument/index.js'
-import {
-	checkedDescriptor,
-	validArgumentDescription,
-	check,
-	checkMetadata,
-	normalizedArguments,
-} from '../argument/shared.js'
-import { runtimeRule } from '../rule/shared.js'
-import type { ArgumentDescription, Metadata, PortableValue, SchemaDescription, ValidationResult } from '../shared.js'
-import { isSchema } from './identity.js'
+import { checkedDescriptor, check, checkMetadata, normalizedArguments } from '../argument/shared.js'
+import type { CompiledTypeGuarantee } from '../guarantee/index.js'
+import type { Rule } from '../rule/index.js'
+import { ruleValidatorCompiler, runtimeRule } from '../rule/shared.js'
+import type {
+	ArgumentDescription,
+	Metadata,
+	PortableValue,
+	SchemaDescription,
+	ValidationResult,
+	Validator,
+} from '../shared.js'
 import type { Schema } from './index.js'
 import { encodeUnknownArgument } from './portable.js'
-import { schemaState } from './state.js'
-import type { Binding, RuleLike, SchemaState } from './state.js'
+import type { Binding, RuleApplication, RuleLike, SchemaState } from './state.js'
 import type { AuthoredSchema } from './types.js'
 
-function stateFor(schema: object): SchemaState {
-	return check<SchemaState>(schemaState.get(schema), (input) => input !== undefined, 'Invalid Schema state')
+type SchemaAccess = {
+	read(schema: object): SchemaState
+	write(schema: object, state: SchemaState): void
+}
+let schemaAccess: SchemaAccess | undefined
+
+export function registerSchemaAccess(access: {
+	read(schema: object): SchemaState
+	write(schema: object, state: SchemaState): void
+}): void {
+	schemaAccess = access
+}
+
+function readSchema(schema: object): SchemaState {
+	return check<SchemaAccess>(schemaAccess, (input) => input !== undefined, 'Invalid Schema access').read(schema)
+}
+
+function writeSchema(schema: object, state: SchemaState): void {
+	check<SchemaAccess>(schemaAccess, (input) => input !== undefined, 'Invalid Schema access').write(schema, state)
+}
+
+export function schemaStateForComparison(schema: object): SchemaState {
+	return readSchema(schema)
 }
 
 function defineRuleMethods(schema: Schema<unknown, unknown>, rules: Readonly<Record<string, RuleLike>>): void {
-	for (const name of Object.keys(rules)) {
+	for (const [name, rule] of Object.entries(rules)) {
 		Object.defineProperty(schema, name, {
-			value: (...args: unknown[]) => applySchemaRule(schema, name, args),
+			value: (...args: unknown[]) => applySchemaRule(schema, name, rule as Rule<never>, args),
 			writable: true,
 			enumerable: true,
 			configurable: true,
@@ -31,20 +56,17 @@ function defineRuleMethods(schema: Schema<unknown, unknown>, rules: Readonly<Rec
 }
 
 function encodeArgument(value: unknown, descriptor: ArgumentDescription): PortableValue {
-	check(descriptor, validArgumentDescription, 'Invalid Argument descriptor')
 	switch (descriptor.type) {
 		case 'optional':
-			check(value, (input) => input !== undefined, 'Undefined cannot be serialized inside an argument')
-			return encodeArgument(value, descriptor.argument)
+			return value === undefined ? undefined : encodeArgument(value, descriptor.argument)
 		case 'schema':
 			return (value as Schema<unknown, unknown>).describe()
 		case 'unknown':
 			return encodeUnknownArgument(value)
 		case 'string':
 		case 'boolean':
-			return value as string | boolean
 		case 'number':
-			return Object.is(value, -0) ? 0 : (value as number)
+			return descriptor.type === 'number' && Object.is(value, -0) ? 0 : (value as string | number | boolean)
 		case 'list':
 			return Array.from(value as readonly unknown[], (item) => encodeArgument(item, descriptor.argument))
 		case 'record':
@@ -59,37 +81,27 @@ function encodeArgument(value: unknown, descriptor: ArgumentDescription): Portab
 }
 
 function encodeArguments(values: readonly unknown[], descriptors: Arguments): PortableValue[] {
-	return Array.from(values, (value, index) => encodeArgument(value, checkedDescriptor(descriptors[index])))
+	return Array.from(values, (value, index) => encodeArgument(value, checkedDescriptor(descriptors[index]!)))
 }
 
 function copySchema<Value, Rules>(source: Schema<Value, unknown>, state: SchemaState): AuthoredSchema<Value, Rules> {
-	check(source, (input): input is object => isSchema(input) && schemaState.has(input), 'Invalid Schema state')
 	const factory = source.constructor as typeof Schema
-	const schema = factory.from<Value>((value) => state.validator(value) as ValidationResult<Value>)
-	schemaState.set(schema, state)
+	const schema = factory.from<Value>(state.type, (value) => state.validator(value) as ValidationResult<Value>)
+	writeSchema(schema, state)
 	defineRuleMethods(schema, state.rules)
 	return schema as AuthoredSchema<Value, Rules>
 }
 
 export function describeSchemaState(schema: object): SchemaDescription {
-	const state = stateFor(schema)
-	const binding = check<Binding>(
-		state.binding,
-		(input) => input !== undefined,
-		'Schema has no registered Type identity',
-	)
-	const arguments_ = encodeArguments(binding.arguments, binding.descriptors)
+	const state = readSchema(schema)
+	const arguments_ =
+		state.binding === undefined ? [] : encodeArguments(state.binding.arguments, state.binding.descriptors)
 	const rules = state.applications.map((application) => {
-		const rule = check<RuleLike>(
-			state.rules[application.type],
-			(input) => input !== undefined,
-			`Unknown Rule: ${application.type}`,
-		)
-		const encoded = encodeArguments(application.arguments, runtimeRule(rule).arguments)
+		const encoded = encodeArguments(application.arguments, application.descriptors)
 		return { type: application.type, ...(encoded.length === 0 ? {} : { arguments: encoded }) }
 	})
 	return {
-		type: binding.type,
+		type: state.type,
 		...(arguments_.length === 0 ? {} : { arguments: arguments_ }),
 		...(rules.length === 0 ? {} : { rules }),
 		...state.metadata,
@@ -100,14 +112,12 @@ export function withSchemaMetadata<Value, Rules>(
 	schema: Schema<Value, Rules>,
 	metadata: Metadata,
 ): AuthoredSchema<Value, Rules> {
-	const fields = checkMetadata(metadata)
-	const state = stateFor(schema)
+	const state = readSchema(schema)
 	return copySchema<Value, Rules>(schema, {
 		...state,
 		metadata: {
 			...state.metadata,
-			...(Object.hasOwn(fields, 'label') ? { label: fields.label } : {}),
-			...(Object.hasOwn(fields, 'description') ? { description: fields.description } : {}),
+			...metadata,
 		},
 	})
 }
@@ -115,20 +125,28 @@ export function withSchemaMetadata<Value, Rules>(
 export function applySchemaRule<Value, Rules>(
 	schema: Schema<Value, Rules>,
 	name: string,
+	rule: Rule<never>,
 	supplied: readonly unknown[],
 ): AuthoredSchema<Value, Rules> {
-	const state = stateFor(schema)
-	const rule = check<RuleLike>(state.rules[name], (input) => input !== undefined, `Unknown Rule: ${name}`)
-	const args = normalizedArguments(supplied, runtimeRule(rule).arguments, 'Rule')
-	const compiled: unknown = Reflect.apply(rule.compile, undefined, args)
-	check(compiled, isSchema, 'Rule compile must return a Schema')
-	return copySchema<Value, Rules>(schema, {
-		...state,
-		applications: [
-			...state.applications,
-			{ type: name, arguments: args, schema: compiled as Schema<unknown>, definition: rule },
-		],
-	})
+	const state = readSchema(schema)
+	const runtime = runtimeRule(rule)
+	const args = normalizedArguments(supplied, runtime.arguments)
+	const compile = ruleValidatorCompiler(rule)
+	const validator = check<Validator<unknown>>(
+		Reflect.apply(compile, undefined, args),
+		(input) => typeof input === 'function',
+		`Rule ${name} must return a Validator`,
+	)
+	const factory = schema.constructor as typeof Schema
+	const ruleSchema = factory.from(name, validator)
+	const application: RuleApplication = {
+		type: name,
+		arguments: args,
+		descriptors: runtime.arguments,
+		schema: ruleSchema,
+		definition: rule,
+	}
+	return copySchema<Value, Rules>(schema, { ...state, applications: [...state.applications, application] })
 }
 
 export function bindSchema<Value, Rules extends Readonly<Record<string, RuleLike>>>(
@@ -136,12 +154,80 @@ export function bindSchema<Value, Rules extends Readonly<Record<string, RuleLike
 	rules: Rules,
 	binding: Binding,
 ): AuthoredSchema<Value, Rules> {
-	return copySchema<Value, Rules>(source, { ...stateFor(source), rules, binding })
+	return copySchema<Value, Rules>(source, { ...readSchema(source), type: binding.type, rules, binding })
 }
 
 export function attachSchemaRules<Value, Rules extends Readonly<Record<string, RuleLike>>>(
 	source: Schema<Value, unknown>,
 	rules: Rules,
 ): AuthoredSchema<Value, Rules> {
-	return copySchema<Value, Rules>(source, { ...stateFor(source), rules })
+	return copySchema<Value, Rules>(source, { ...readSchema(source), rules })
+}
+
+export function setCompiledArguments(schema: Schema<unknown>, arguments_: readonly unknown[]): void {
+	writeSchema(schema, { ...readSchema(schema), compiledArguments: arguments_ })
+}
+
+export function takeCompiledArguments(schema: Schema<unknown>): readonly unknown[] {
+	const state = readSchema(schema)
+	const arguments_ = state.compiledArguments ?? []
+	const { compiledArguments: _compiledArguments, ...next } = state
+	writeSchema(schema, next)
+	return arguments_
+}
+
+export function setSchemaGuarantee(
+	schema: Schema<unknown>,
+	definition: object,
+	arguments_: readonly unknown[],
+	guarantee: CompiledTypeGuarantee<readonly unknown[]>,
+): void {
+	const state = readSchema(schema)
+	const domain = guarantee.domain === undefined ? undefined : Reflect.apply(guarantee.domain, undefined, [arguments_])
+	writeSchema(schema, {
+		...state,
+		...(domain === undefined ? {} : { domain }),
+		comparison: {
+			definition,
+			arguments: arguments_,
+			...(guarantee.domain === undefined ? {} : { domain: guarantee.domain }),
+			...(guarantee.compare === undefined ? {} : { compare: guarantee.compare }),
+		},
+	})
+}
+
+export function restoreMetadata(value: unknown): Metadata {
+	return checkMetadata(value)
+}
+
+export function preflightArgument(value: unknown, descriptor: ArgumentDescription): void {
+	check(value, (input) => v.validate(configurationPipe(descriptor), input).valid, 'Invalid configuration argument')
+	check(
+		value,
+		(input) => descriptor.type !== 'number' || (typeof input === 'number' && Number.isFinite(input)),
+		'Invalid configuration argument',
+	)
+}
+
+function configurationPipe(descriptor: ArgumentDescription): Pipe<unknown, unknown> {
+	switch (descriptor.type) {
+		case 'optional':
+			return v.optional(configurationPipe(descriptor.argument))
+		case 'schema':
+			return v.custom(() => true, 'Expected a Schema')
+		case 'unknown':
+			return v.any<unknown>()
+		case 'string':
+			return v.string()
+		case 'number':
+			return v.number().pipe(v.gt(-Infinity), v.lt(Infinity))
+		case 'boolean':
+			return v.boolean()
+		case 'list':
+			return v.array(configurationPipe(descriptor.argument))
+		case 'record':
+			return v.record(v.string(), configurationPipe(descriptor.argument))
+		default:
+			throw new Error('Invalid Argument descriptor')
+	}
 }

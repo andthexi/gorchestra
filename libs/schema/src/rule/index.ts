@@ -1,15 +1,19 @@
 import type { Arguments, InferArguments } from '../argument/index.js'
-import { checkedDescriptor, validDescriptorList, check, isRecord, validMetadataFields } from '../argument/shared.js'
-import { Schema } from '../schema/index.js'
-import type { Metadata, Validator } from '../shared.js'
-import { RuleRuntime } from './shared.js'
-import type { RuleCompare } from './shared.js'
+import { check, checkedDescriptor } from '../argument/shared.js'
+import type { Schema } from '../schema/index.js'
+import type { Metadata, RuleDescription, Validator } from '../shared.js'
+import { registerRuleAccess, runtimeRule } from './shared.js'
+import type { RuleGuarantee } from './shared.js'
 
 export type Compiler = (...args: never[]) => Schema<unknown>
 export type ValidatorCompiler = (...args: never[]) => Validator<unknown>
 export type Compiled<C extends ValidatorCompiler> = C extends (...args: infer Args) => Validator<infer Value>
 	? (...args: Args) => Schema<Value>
 	: never
+export type RuleDefinition<
+	C extends Compiler,
+	Comparison extends (...parameters: never[]) => boolean = RuleGuarantee,
+> = Metadata & { arguments?: Arguments; compile: C; guarantee?: Comparison }
 export type InferredRuleDefinition<Args extends Arguments, C extends ValidatorCompiler> = Metadata & {
 	arguments?: Args
 	compile: C & ((...args: InferArguments<Args>) => Validator<unknown>)
@@ -18,61 +22,89 @@ export type InferredRuleDefinition<Args extends Arguments, C extends ValidatorCo
 		provided: Readonly<InferArguments<NoInfer<Args>>>,
 	) => boolean
 }
-type RuleCompareArguments<Args extends readonly unknown[]> = [Readonly<Args>, Readonly<Args>]
+
+export class RuleInstance<C extends Compiler, Comparison extends (...parameters: never[]) => boolean = RuleGuarantee> {
+	readonly #compile: C
+	readonly #arguments: Arguments
+	readonly #metadata: Metadata
+	readonly #guarantee: Comparison | undefined
+
+	get guarantee(): Comparison | undefined {
+		return this.#guarantee
+	}
+
+	static {
+		registerRuleAccess({
+			read: (rule) => {
+				const instance = rule as RuleInstance<Compiler>
+				return {
+					compile: instance.#compile,
+					runtime: {
+						arguments: instance.#arguments,
+						metadata: instance.#metadata,
+						...(instance.#guarantee === undefined ? {} : { guarantee: instance.#guarantee }),
+					},
+				}
+			},
+		})
+	}
+
+	constructor(definition: RuleDefinition<C, Comparison>) {
+		const args = definition.arguments ?? []
+		let optional = false
+		for (const argument of args) {
+			const descriptor = checkedDescriptor(argument)
+			if (descriptor.type === 'optional') optional = true
+			else check(optional, (input) => input === false, 'Required Rule arguments cannot follow optional arguments')
+		}
+		this.#compile = definition.compile
+		this.#arguments = args
+		this.#metadata = {
+			...(definition.label === undefined ? {} : { label: definition.label }),
+			...(definition.description === undefined ? {} : { description: definition.description }),
+		}
+		this.#guarantee = definition.guarantee
+	}
+
+	describe(): RuleDescription {
+		const runtime = runtimeRule(this)
+		const arguments_ = runtime.arguments.map((argument) => checkedDescriptor(argument))
+		return {
+			...(runtime.metadata.label === undefined ? {} : { label: runtime.metadata.label }),
+			...(runtime.metadata.description === undefined ? {} : { description: runtime.metadata.description }),
+			...(arguments_.length === 0 ? {} : { arguments: arguments_ }),
+		}
+	}
+}
+
 export type Rule<
 	C extends Compiler,
-	Comparison extends (...parameters: never[]) => boolean = RuleCompare,
-> = RuleRuntime<C, Comparison>
-class RuleFactory<
-	C extends Compiler,
-	Comparison extends (...parameters: never[]) => boolean = RuleCompare,
-> extends RuleRuntime<C, Comparison> {
-	private constructor(
-		definition: Metadata & { readonly compile: C; readonly guarantee?: Comparison; readonly arguments: Arguments },
-	) {
-		super({
-			compile: definition.compile,
-			...(definition.guarantee === undefined ? {} : { guarantee: definition.guarantee }),
-			arguments: definition.arguments,
-			metadata: {
-				...(definition.label === undefined ? {} : { label: definition.label }),
-				...(definition.description === undefined ? {} : { description: definition.description }),
-			},
-		})
-	}
-	static from<const Args extends Arguments = [], C extends ValidatorCompiler = ValidatorCompiler>(
-		this: void,
+	Comparison extends (...parameters: never[]) => boolean = RuleGuarantee,
+> = RuleInstance<C, Comparison>
+
+export interface RuleFactory {
+	from<const Args extends Arguments = [], C extends ValidatorCompiler = ValidatorCompiler>(
 		definition: InferredRuleDefinition<Args, C>,
-	): Rule<Compiled<C>, (...parameters: RuleCompareArguments<InferArguments<Args>>) => boolean> {
-		check(definition, validRuleDefinition, 'Invalid Rule definition or argument ordering')
-		const compile = new Proxy(definition.compile, {
-			apply(target, receiver, args: unknown[]) {
-				return Schema.from(Reflect.apply(target, receiver, args) as Validator<unknown>)
-			},
-		}) as unknown as Compiled<C>
-		return new RuleFactory<Compiled<C>, (...parameters: RuleCompareArguments<InferArguments<Args>>) => boolean>({
+	): Rule<
+		Compiled<C>,
+		(required: Readonly<InferArguments<Args>>, provided: Readonly<InferArguments<Args>>) => boolean
+	>
+}
+
+export const Rule: RuleFactory = Object.assign(RuleInstance, {
+	from<const Args extends Arguments = [], C extends ValidatorCompiler = ValidatorCompiler>(
+		definition: InferredRuleDefinition<Args, C>,
+	): Rule<
+		Compiled<C>,
+		(required: Readonly<InferArguments<Args>>, provided: Readonly<InferArguments<Args>>) => boolean
+	> {
+		return new RuleInstance<
+			Compiled<C>,
+			(required: Readonly<InferArguments<Args>>, provided: Readonly<InferArguments<Args>>) => boolean
+		>({
 			...definition,
-			compile,
+			compile: definition.compile as unknown as Compiled<C>,
 			arguments: definition.arguments ?? [],
 		})
-	}
-}
-export const Rule = Object.assign(RuleRuntime, { from: RuleFactory.from })
-function validRuleDefinition(value: unknown): boolean {
-	if (
-		!isRecord(value) ||
-		typeof value.compile !== 'function' ||
-		(value.guarantee !== undefined && typeof value.guarantee !== 'function') ||
-		!validMetadataFields(value)
-	)
-		return false
-	const args = value.arguments === undefined ? [] : value.arguments
-	if (!validDescriptorList(args)) return false
-	let optional = false
-	for (const argument of args) {
-		const descriptor = checkedDescriptor(argument)
-		if (descriptor.type === 'optional') optional = true
-		else if (optional) return false
-	}
-	return true
-}
+	},
+})

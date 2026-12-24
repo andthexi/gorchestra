@@ -1,11 +1,10 @@
+import { runtimeRule } from '../rule/shared.js'
 import type { Schema } from './index.js'
-import { schemaState } from './state.js'
+import { schemaStateForComparison } from './shared.js'
 import type { SchemaState } from './state.js'
 
 function stateFor(schema: object): SchemaState {
-	const state = schemaState.get(schema)
-	if (state === undefined) throw new Error('Invalid Schema state')
-	return state
+	return schemaStateForComparison(schema)
 }
 
 function domainProved(
@@ -21,7 +20,7 @@ function domainProved(
 
 function requiredRulesProved(requirement: SchemaState, provision: SchemaState): boolean {
 	return requirement.applications.every((requiredRule) => {
-		const proof = requiredRule.definition.guarantee
+		const proof = runtimeRule(requiredRule.definition).guarantee
 		return (
 			proof !== undefined &&
 			provision.applications.some(
@@ -46,11 +45,19 @@ export function compareSchemas(required: Schema<unknown, unknown>, provided: Sch
 		const requirement = stateFor(required)
 		const provision = stateFor(provided)
 		if (provision.domain !== undefined) return domainProved(required, provided, provision.domain)
-		const requiredBinding = requirement.comparison ?? requirement.binding
-		const providedBinding = provision.comparison ?? provision.binding
-		if (requiredBinding === undefined || providedBinding === undefined) return false
-		const callback = requiredBinding.definition.guarantee
-		if (callback === undefined) return false
+		const requiredComparison = requirement.comparison
+		const providedComparison = provision.comparison
+		const domain = providedComparison?.domain
+		if (domain !== undefined && providedComparison !== undefined) {
+			const candidates = Reflect.apply(domain, undefined, [providedComparison.arguments])
+			return domainProved(required, provided, candidates)
+		}
+		if (
+			requiredComparison === undefined ||
+			providedComparison === undefined ||
+			requiredComparison.compare === undefined
+		)
+			return false
 		let pairs = active.get(required)
 		if (pairs === undefined) {
 			pairs = new Set()
@@ -59,9 +66,9 @@ export function compareSchemas(required: Schema<unknown, unknown>, provided: Sch
 		pairs.add(provided)
 		try {
 			if (
-				Reflect.apply(callback, undefined, [
-					{ schema: required, type: requiredBinding.definition, arguments: requiredBinding.arguments },
-					{ schema: provided, type: providedBinding.definition, arguments: providedBinding.arguments },
+				Reflect.apply(requiredComparison.compare, undefined, [
+					{ schema: required, type: requiredComparison.definition, arguments: requiredComparison.arguments },
+					{ schema: provided, type: providedComparison.definition, arguments: providedComparison.arguments },
 					compare,
 				]) !== true
 			)

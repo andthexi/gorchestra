@@ -57,7 +57,7 @@ A continuation-capable Node may return a single `pause` outcome carrying its con
 
 `@gorchestra/schema-language` exports `language` and its inferred precompiled `s` factory map. Reuse `s` for common contracts; `language` remains available for descriptions and restoration. The generic `@gorchestra/schema` package is independent of the common-language catalog.
 
-`selected.reference` records the Source, Package, Node and selected version. Pass it to `resolver.load` to acquire the exact Node without repeating selection. Keep source registries, references, Source results, catalogs and Node instances stable after handoff; the resolver validates and retains supplied values rather than defensively copying them.
+`selected.reference` records the Source, Package, Node and selected version. Pass it to `resolver.load` to acquire the exact Node without repeating selection. Typed `resolve` and `load` calls require nonblank identifier strings but retain their exact values; they trust the reference object's shape and extra keys. Keep source registries, references, Source results, catalogs and Node instances stable after handoff; the resolver retains supplied values rather than defensively copying them. Source-result and unknown outcome-boundary protocol pipes remain in force.
 
 ## Workspace conventions
 
