@@ -1,9 +1,7 @@
 import { Argument, Language, Schema, Type } from '@gorchestra/schema'
 import type { Validator } from '@gorchestra/schema'
 
-export type BoxAuthoring = <Value>(child: Schema<Value>) => Schema<{ value: Value }>
-
-export const boxType: Type<BoxAuthoring> = Type.from<BoxAuthoring>({
+export const boxType = Type.from<<Value>(child: Schema<Value>) => Schema<{ value: Value }>>({
 	label: 'Box',
 	arguments: [Argument.schema({ label: 'Value schema' })],
 	compile:
