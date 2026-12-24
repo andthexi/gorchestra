@@ -83,20 +83,22 @@ export class Schema<Value, Rules = Record<never, never>> {
 			default:
 				throw new Error('Invalid Schema validator result')
 		}
+		let currentValue = baseResult.value
 		for (const application of this.#applications) {
-			const ruleResult = application.schema.validate(value)
+			const ruleResult = application.schema.validate(currentValue)
 			switch (ruleResult.valid) {
 				case false:
 					collector.collect(ruleResult.errors)
 					break
 				case true:
+					currentValue = ruleResult.value as Value
 					break
 				default:
 					throw new Error('Invalid Rule validator result')
 			}
 		}
 		return collector.errors.length === 0
-			? { valid: true, value: value as Value }
+			? { valid: true, value: currentValue }
 			: { valid: false, errors: collector.errors }
 	}
 
