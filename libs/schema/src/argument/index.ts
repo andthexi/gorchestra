@@ -1,6 +1,5 @@
 import type { Schema } from '../schema/index.js'
 import type { ArgumentDescription, Metadata } from '../shared.js'
-import { check } from './shared.js'
 
 export class Argument<Value> {
 	declare readonly valueType: Value
@@ -35,17 +34,8 @@ export class Argument<Value> {
 		return new Argument({ type: 'record', argument: argument.describe(), ...metadata })
 	}
 
-	static list<Value>(
-		argument: Argument<Value> & (undefined extends Value ? never : unknown),
-		metadata: Metadata = {},
-	): Argument<readonly Value[]> {
-		const descriptor = argument.describe()
-		check(
-			descriptor,
-			(input) => (input as ArgumentDescription).type !== 'optional',
-			'List elements cannot be optional',
-		)
-		return new Argument({ type: 'list', argument: descriptor, ...metadata })
+	static list<Value>(argument: Argument<Value>, metadata: Metadata = {}): Argument<readonly Value[]> {
+		return new Argument({ type: 'list', argument: argument.describe(), ...metadata })
 	}
 
 	describe(): ArgumentDescription {

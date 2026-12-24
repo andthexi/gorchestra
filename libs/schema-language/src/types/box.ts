@@ -65,7 +65,9 @@ if (import.meta.vitest) {
 				? { valid: true, value: value.trim() }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
-		const box = Language.from({ box: boxType }).compile().box(child)
+		const box = Language.from({ types: { box: boxType }, codecs: {} })
+			.compile()
+			.box(child)
 		const prototype = { inherited: true }
 		const input = Object.create(prototype) as { value: string; extra: string }
 		input.value = ' same '
@@ -107,7 +109,9 @@ if (import.meta.vitest) {
 		})
 		Object.defineProperty(input, metadata, { value: 'symbol', enumerable: false })
 		const child = SchemaInstance.from<string>('child', (value) => ({ valid: true, value: String(value) }))
-		const box = Language.from({ box: boxType }).compile().box(child)
+		const box = Language.from({ types: { box: boxType }, codecs: {} })
+			.compile()
+			.box(child)
 		const result = box.validate(input)
 
 		expect(result).toMatchObject({ valid: true })

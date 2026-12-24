@@ -10,10 +10,16 @@ import type {
 import { validateSchemaAsync, validateSchemaSync } from './execution.js'
 import { describeSchemaState, registerSchemaAccess, withSchemaMetadata } from './shared.js'
 import type { SchemaState } from './state.js'
-import type { AuthoredSchema } from './types.js'
+import type { SchemaWithRules } from './types.js'
 
-export class Schema<Value, Rules = Record<never, never>, Async extends boolean = false> {
+declare const schemaRulesType: unique symbol
+
+export type CompiledSchema<Instance extends Schema<unknown, unknown, boolean>> =
+	Instance extends Schema<unknown, infer Rules, infer Async> ? SchemaWithRules<Instance, Rules, Async> : never
+
+export class Schema<Value, Rules = unknown, Async extends boolean = false> {
 	declare readonly valueType: Value
+	declare readonly [schemaRulesType]: Rules
 	#state: SchemaState
 
 	static {
@@ -43,7 +49,12 @@ export class Schema<Value, Rules = Record<never, never>, Async extends boolean =
 		}
 	}
 
-	static from<Value, OwnAsync extends boolean = false, ChildAsync extends boolean = false>(
+	static from<
+		Value,
+		OwnAsync extends boolean = false,
+		ChildAsync extends boolean = false,
+		Rules = Record<never, never>,
+	>(
 		type: string,
 		validator: (
 			value: unknown,
@@ -52,8 +63,8 @@ export class Schema<Value, Rules = Record<never, never>, Async extends boolean =
 		...flags: [OwnAsync] extends [false]
 			? [ownAsync?: false, childAsync?: ChildAsync]
 			: [ownAsync: OwnAsync, childAsync?: ChildAsync]
-	): Schema<Value, Record<never, never>, true extends OwnAsync ? OwnAsync : ChildAsync> {
-		return new this<Value, Record<never, never>, true extends OwnAsync ? OwnAsync : ChildAsync>(
+	): Schema<Value, Rules, true extends OwnAsync ? OwnAsync : ChildAsync> {
+		return new this<Value, Rules, true extends OwnAsync ? OwnAsync : ChildAsync>(
 			type,
 			validator,
 			flags[0] === true,
@@ -74,12 +85,11 @@ export class Schema<Value, Rules = Record<never, never>, Async extends boolean =
 		return validateSchemaAsync(this, value)
 	}
 
-	metadata(metadata: Metadata): AuthoredSchema<Value, Rules, Async> {
-		return withSchemaMetadata(this as Schema<Value, Rules, boolean>, metadata) as AuthoredSchema<
-			Value,
-			Rules,
-			Async
-		>
+	metadata<CurrentRules>(
+		this: Schema<Value, CurrentRules, Async>,
+		metadata: Metadata,
+	): CompiledSchema<Schema<Value, CurrentRules, Async>> {
+		return withSchemaMetadata(this, metadata)
 	}
 
 	describe(): SchemaDescription {

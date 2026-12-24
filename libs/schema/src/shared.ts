@@ -1,19 +1,10 @@
 import type { Schema } from './schema/index.js'
 
 export type Metadata = { label?: string; description?: string }
-export type AppliedRuleDescription = { type: string; arguments?: PortableValue[] }
-export type PortableValue =
-	| null
-	| undefined
-	| boolean
-	| number
-	| string
-	| (Metadata & { type: string; arguments?: PortableValue[]; rules?: AppliedRuleDescription[] })
-	| PortableValue[]
-	| { [key: string]: PortableValue }
+export type AppliedRuleDescription = { type: string; arguments?: unknown[] }
 export type SchemaDescription = Metadata & {
 	type: string
-	arguments?: PortableValue[]
+	arguments?: unknown[]
 	rules?: AppliedRuleDescription[]
 }
 export type RuleDescription = Metadata & { arguments?: ArgumentDescription[] }

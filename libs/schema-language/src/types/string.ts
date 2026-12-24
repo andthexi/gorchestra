@@ -1,10 +1,10 @@
 import { Language, Type } from '@gorchestra/schema'
-import type { Schema, SchemaWithRules, Validator } from '@gorchestra/schema'
+import type { CompiledSchema, Schema, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 
 export const stringType = Type.from<
-	() => SchemaWithRules<Schema<string>, { min: typeof minimumLength }>,
+	() => CompiledSchema<Schema<string, { min: typeof minimumLength }>>,
 	{ min: typeof minimumLength }
 >({
 	label: 'String',
@@ -19,7 +19,7 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates strings and applies its minimum-length rule', () => {
-		const string = Language.from({ string: stringType }).compile().string
+		const string = Language.from({ types: { string: stringType }, codecs: {} }).compile().string
 		expect(string().validate('long')).toEqual({ valid: true, value: 'long' })
 		expect(string().min(2).validate('x')).toMatchObject({
 			valid: false,

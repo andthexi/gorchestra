@@ -6,7 +6,7 @@ import type { Arguments } from '../argument/index.js'
 import { checkedDescriptor, check, checkMetadata, normalizedArguments } from '../argument/shared.js'
 import type { Rule } from '../rule/index.js'
 import { ruleCompiler, runtimeRule } from '../rule/shared.js'
-import type { ArgumentDescription, Metadata, PortableValue, SchemaDescription, Validator } from '../shared.js'
+import type { ArgumentDescription, Metadata, SchemaDescription, Validator } from '../shared.js'
 import type { Schema } from './index.js'
 import type { Binding, RuleApplication, RuleLike, SchemaState } from './state.js'
 import type { AppliedAsync, AuthoredSchema } from './types.js'
@@ -43,7 +43,7 @@ function defineRuleMethods(schema: Schema<unknown, unknown, boolean>, rules: Rea
 	}
 }
 
-function encodeArgument(value: unknown, descriptor: ArgumentDescription): PortableValue {
+function encodeArgument(value: unknown, descriptor: ArgumentDescription): unknown {
 	switch (descriptor.type) {
 		case 'optional':
 			return value === undefined ? undefined : encodeArgument(value, descriptor.argument)
@@ -52,21 +52,22 @@ function encodeArgument(value: unknown, descriptor: ArgumentDescription): Portab
 		case 'string':
 		case 'boolean':
 		case 'number':
-			return descriptor.type === 'number' && Object.is(value, -0) ? 0 : (value as string | number | boolean)
+			return descriptor.type === 'number' && Object.is(value, -0) ? 0 : value
 		case 'list':
 			return Array.from(value as readonly unknown[], (item) => encodeArgument(item, descriptor.argument))
 		case 'record':
 			return Object.fromEntries(
-				Object.entries(value as Record<string, unknown>)
-					.filter(([, item]) => !(descriptor.argument.type === 'optional' && item === undefined))
-					.map(([key, item]) => [key, encodeArgument(item, descriptor.argument)]),
+				Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+					key,
+					encodeArgument(item, descriptor.argument),
+				]),
 			)
 		default:
 			throw new Error('Invalid Argument descriptor')
 	}
 }
 
-function encodeArguments(values: readonly unknown[], descriptors: Arguments): PortableValue[] {
+function encodeArguments(values: readonly unknown[], descriptors: Arguments): unknown[] {
 	return Array.from(values, (value, index) => encodeArgument(value, checkedDescriptor(descriptors[index]!)))
 }
 

@@ -1,5 +1,5 @@
 import { Argument, Language, Schema as SchemaInstance, Type } from '@gorchestra/schema'
-import type { SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
+import type { CompiledSchema, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 import { arrayIndexValue, arrayWithOutputs } from '../shared/array-output.js'
@@ -9,7 +9,7 @@ import { collectChildren, prefixError } from './shared.js'
 export const listType = Type.from<
 	<Value, Async extends boolean>(
 		element: SchemaInstance<Value, unknown, Async>,
-	) => SchemaWithRules<SchemaInstance<Value[], { min: typeof minimumLength }, Async>, { min: typeof minimumLength }>,
+	) => CompiledSchema<SchemaInstance<Value[], { min: typeof minimumLength }, Async>>,
 	{ min: typeof minimumLength }
 >({
 	label: 'List',
@@ -50,7 +50,9 @@ if (import.meta.vitest) {
 				value: value === undefined ? 'default' : typeof value === 'string' ? value.trim() : 'other',
 			}
 		})
-		const list = Language.from({ list: listType }).compile().list(element)
+		const list = Language.from({ types: { list: listType }, codecs: {} })
+			.compile()
+			.list(element)
 		const empty: unknown[] = []
 		const sparse: unknown[] = []
 		Object.setPrototypeOf(sparse, { 0: 'inherited' })
@@ -76,10 +78,19 @@ if (import.meta.vitest) {
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
-		const list = Language.from({ list: listType }).compile().list(element)
+		const list = Language.from({ types: { list: listType }, codecs: {} })
+			.compile()
+			.list(element)
 		expect(list.validate(['ok', 2])).toEqual({
 			valid: false,
 			errors: [{ path: [1], messages: ['Must be text'] }],
+		})
+		const sparse: unknown[] = []
+		sparse.length = 2
+		sparse[1] = 'ok'
+		expect(list.validate(sparse)).toEqual({
+			valid: false,
+			errors: [{ path: [0], messages: ['Must be text'] }],
 		})
 	})
 }

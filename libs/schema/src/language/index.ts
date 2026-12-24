@@ -9,9 +9,10 @@ import {
 	isRecord,
 	validMetadataFields,
 } from '../argument/shared.js'
+import type { Codec } from '../codec/index.js'
 import type { Compiler } from '../rule/index.js'
 import { runtimeRule } from '../rule/shared.js'
-import type { Schema } from '../schema/index.js'
+import type { CompiledSchema, Schema } from '../schema/index.js'
 import {
 	applySchemaRule,
 	bindSchema,
@@ -20,11 +21,11 @@ import {
 	takeCompiledArguments,
 } from '../schema/shared.js'
 import type { RuleLike, RuntimeRules } from '../schema/state.js'
-import type { AuthoredSchema } from '../schema/types.js'
 import type { ArgumentDescription, RuleDescription } from '../shared.js'
 import type { Type } from '../type/index.js'
 import { compileType, runtimeTypeArguments, runtimeTypeRules } from '../type/shared.js'
 
+const languageEncodingPipe = v.object({ codec: v.string(), value: v.string() })
 const ruleDescriptionPipe = v.object({ type: v.string(), arguments: v.optional(v.array(v.any<unknown>())) })
 const schemaDescriptionPipe = v.fromJson(
 	v.object({
@@ -91,14 +92,30 @@ function validatePositionalArguments(
 }
 
 export type RegisteredType = Type<Compiler, RuntimeRules>
-export class Language<const Types extends Record<string, RegisteredType>> {
+export class Language<const Types extends Record<string, RegisteredType>, const Codecs extends Record<string, Codec>> {
 	readonly #types: Types
-	protected constructor(types: Types) {
+	readonly #codecs: Codecs
+	protected constructor(types: Types, codecs: Codecs) {
 		this.#types = types
+		this.#codecs = codecs
 	}
 
-	static from<const Types extends Record<string, RegisteredType>>(types: Types): Language<Types> {
-		return new Language(types)
+	static from<
+		const Types extends Record<string, RegisteredType>,
+		const Codecs extends Record<string, Codec>,
+	>(definition: { types: Types; codecs: Codecs }): Language<Types, Codecs> {
+		return new Language(definition.types, definition.codecs)
+	}
+
+	encode(value: unknown, codec: keyof Codecs & string): { codec: keyof Codecs & string; value: string } {
+		check(codec, (key) => typeof key === 'string' && Object.hasOwn(this.#codecs, key), 'Unknown Codec')
+		return { codec, value: this.#codecs[codec]!.encode(value) }
+	}
+
+	decode(encoding: unknown): unknown {
+		const envelope = v.assert(languageEncodingPipe, encoding)
+		check(envelope.codec, (key) => typeof key === 'string' && Object.hasOwn(this.#codecs, key), 'Unknown Codec')
+		return this.#codecs[envelope.codec as keyof Codecs & string]!.decode(envelope.value)
 	}
 
 	compile(): {
@@ -190,7 +207,7 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 			type: name,
 			arguments: arguments_,
 			descriptors: runtimeTypeArguments(definition),
-		}) as AuthoredSchema<unknown, unknown, boolean>
+		}) as CompiledSchema<Schema<unknown, unknown, boolean>>
 		const rules = runtimeTypeRules(definition)
 		const applications = (Object.hasOwn(node, 'rules') ? node.rules : []) as readonly Record<string, unknown>[]
 		for (const application of applications) {
@@ -225,9 +242,10 @@ export class Language<const Types extends Record<string, RegisteredType>> {
 				return (value as readonly unknown[]).map((item) => this.#decodeArgument(item, descriptor.argument))
 			case 'record':
 				return Object.fromEntries(
-					Object.entries(value as Record<string, unknown>)
-						.filter(([, item]) => !(descriptor.argument.type === 'optional' && item === undefined))
-						.map(([key, item]) => [key, this.#decodeArgument(item, descriptor.argument)]),
+					Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+						key,
+						this.#decodeArgument(item, descriptor.argument),
+					]),
 				)
 			case 'string':
 			case 'number':

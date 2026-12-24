@@ -29,7 +29,7 @@ it('retains applied capability, metadata, ordered failures, and restored async b
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['text'] }] },
 	})
-	const language = Language.from({ text })
+	const language = Language.from({ types: { text }, codecs: {} })
 	const s = language.compile()
 	const available = s.text()
 	const checked = available.check('first').check('second', 'custom').sync().metadata({ label: 'Checked' })
@@ -107,7 +107,7 @@ it('discovers Schema children through list, record, and optional descriptors wit
 		arguments: [Argument.record(Argument.list(Argument.schema())), Argument.optional(Argument.schema())],
 		compile: () => () => ({ valid: true, value: 'ok' }),
 	})
-	const s = Language.from({ inspect }).compile()
+	const s = Language.from({ types: { inspect }, codecs: {} }).compile()
 	const nested = s.inspect({ nested: [child] })
 	const optional = s.inspect({}, child)
 	expect(nested.async).toBe(true)
@@ -127,7 +127,7 @@ it('requires own async declarations for inferred Types and preserves synchronous
 		async: true,
 		compile: () => async (value) => ({ valid: true, value: await Promise.resolve(String(value)) }),
 	})
-	const s = Language.from({ type }).compile()
+	const s = Language.from({ types: { type }, codecs: {} }).compile()
 	const schema = s.type()
 	expectTypeOf<typeof schema.async>().toEqualTypeOf<true>()
 	expect(schema).toBeInstanceOf(Schema)
@@ -169,7 +169,7 @@ it('declares a composite Type’s own async work independently of synchronous Sc
 	const child = Schema.from<string>('child', (value) =>
 		typeof value === 'string' ? { valid: true, value } : { valid: false, errors: [] },
 	)
-	const schema = Language.from({ type }).compile().type(child)
+	const schema = Language.from({ types: { type }, codecs: {} }).compile().type(child)
 	expectTypeOf<typeof schema.async>().toEqualTypeOf<true>()
 	expect(() => {
 		// @ts-expect-error Own async work forbids synchronous execution even with sync children.

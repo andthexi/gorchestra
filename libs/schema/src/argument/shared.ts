@@ -59,12 +59,6 @@ function normalizeContainerValues(
 
 export function normalizedArguments(supplied: readonly unknown[], descriptors: Arguments): unknown[] {
 	const args = [...supplied]
-	while (
-		args.length > 0 &&
-		args[args.length - 1] === undefined &&
-		descriptors[args.length - 1]?.describe().type === 'optional'
-	)
-		args.pop()
 	for (let index = 0; index < Math.min(args.length, descriptors.length); index += 1)
 		args[index] = normalizeTypedArgument(args[index], descriptors[index]!.describe())
 	return args
@@ -84,12 +78,8 @@ function normalizeTypedArgument(value: unknown, descriptor: ArgumentDescription)
 				(item) => normalizeTypedArgument(item, descriptor.argument),
 			)
 		case 'record':
-			return normalizeContainerValues(
-				value,
-				Object.entries(value as Record<string, unknown>).filter(
-					([, item]) => !(descriptor.argument.type === 'optional' && item === undefined),
-				),
-				(item) => normalizeTypedArgument(item, descriptor.argument),
+			return normalizeContainerValues(value, Object.entries(value as Record<string, unknown>), (item) =>
+				normalizeTypedArgument(item, descriptor.argument),
 			)
 		case 'string':
 		case 'boolean':

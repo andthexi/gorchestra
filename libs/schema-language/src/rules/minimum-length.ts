@@ -1,5 +1,5 @@
 import { Argument, Language, Rule, Type } from '@gorchestra/schema'
-import type { Schema, SchemaWithRules, Validator } from '@gorchestra/schema'
+import type { CompiledSchema, Schema, Validator } from '@gorchestra/schema'
 
 export const minimumLength = Rule.from({
 	label: 'Minimum length',
@@ -20,12 +20,14 @@ if (import.meta.vitest) {
 
 	it('validates string and list lengths with optional custom messages', () => {
 		type Rules = { min: typeof minimumLength }
-		type Authoring = () => SchemaWithRules<Schema<string | readonly unknown[], Rules>, Rules>
+		type Authoring = () => CompiledSchema<Schema<string | readonly unknown[], Rules>>
 		const minimumLengthType = Type.from<Authoring, Rules>({
 			rules: { min: minimumLength },
 			compile: () => (value: unknown) => ({ valid: true, value: value as string | readonly unknown[] }),
 		})
-		const min = Language.from({ value: minimumLengthType }).compile().value().min
+		const min = Language.from({ types: { value: minimumLengthType }, codecs: {} })
+			.compile()
+			.value().min
 		expect(min(3).validate('text')).toEqual({ valid: true, value: 'text' })
 		expect(min(2).validate('x')).toEqual({
 			valid: false,

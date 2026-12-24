@@ -1,5 +1,5 @@
 import { Argument, Language, Schema as SchemaInstance, Type } from '@gorchestra/schema'
-import type { Infer, SchemaWithRules, ValidationError, Validator } from '@gorchestra/schema'
+import type { CompiledSchema, Infer, ValidationError, Validator } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
 import { arrayIndexValue, arrayWithOutputs } from '../shared/array-output.js'
@@ -14,13 +14,12 @@ type TupleCapability<Elements extends readonly SchemaInstance<unknown, unknown, 
 export const tupleType = Type.from<
 	<const Elements extends readonly SchemaInstance<unknown, unknown, boolean>[]>(
 		elements: Elements,
-	) => SchemaWithRules<
+	) => CompiledSchema<
 		SchemaInstance<
 			{ -readonly [Index in keyof Elements]: Infer<Elements[Index]> },
 			{ min: typeof minimumLength },
 			number extends Elements['length'] ? boolean : true extends Elements[number]['async'] ? true : false
-		>,
-		{ min: typeof minimumLength }
+		>
 	>,
 	{ min: typeof minimumLength }
 >({
@@ -70,11 +69,11 @@ if (import.meta.vitest) {
 			valid: true,
 			value: value === undefined ? 'default' : typeof value === 'string' ? value.trim() : 'other',
 		}))
-		const tuple = Language.from({ tuple: tupleType })
+		const tuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
 			.compile()
 			.tuple([optional] as const)
 		const emptyInput: unknown[] = []
-		const emptyTuple = Language.from({ tuple: tupleType })
+		const emptyTuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
 			.compile()
 			.tuple([] as const)
 		const sparse: unknown[] = []
@@ -95,16 +94,68 @@ if (import.meta.vitest) {
 		})
 	})
 
+	it('returns new arrays for empty tuples', () => {
+		const tuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
+			.compile()
+			.tuple([] as const)
+		const input: unknown[] = []
+		const result = tuple.validate(input)
+
+		expect(result).toEqual({ valid: true, value: [] })
+		if (result.valid) expect(result.value).not.toBe(input)
+	})
+
+	it('validates tuple holes as undefined and returns dense new arrays', () => {
+		const optional = SchemaInstance.from<string | undefined>('optional', (value) => ({
+			valid: true,
+			value: value === undefined ? 'default' : typeof value === 'string' ? value : 'other',
+		}))
+		const tuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
+			.compile()
+			.tuple([optional] as const)
+		const sparse: unknown[] = []
+		sparse.length = 1
+
+		const result = tuple.validate(sparse)
+		expect(result).toEqual({ valid: true, value: ['default'] })
+		if (result.valid) {
+			expect(result.value).not.toBe(sparse)
+			expect(Object.hasOwn(result.value, 0)).toBe(true)
+		}
+		expect(Object.hasOwn(sparse, 0)).toBe(false)
+
+		const rejecting = Language.from({ types: { tuple: tupleType }, codecs: {} })
+			.compile()
+			.tuple([
+				SchemaInstance.from<string>('required', (value) =>
+					typeof value === 'string'
+						? { valid: true, value }
+						: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
+				),
+			] as const)
+		expect(rejecting.validate(sparse)).toEqual({
+			valid: false,
+			errors: [{ path: [0], messages: ['Must be text'] }],
+		})
+	})
+
 	it('validates tuple positions and exact heterogeneous length', () => {
 		const element = SchemaInstance.from<string>('element', (value) =>
 			typeof value === 'string'
 				? { valid: true, value }
 				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
 		)
-		const tuple = Language.from({ tuple: tupleType })
+		const tuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
 			.compile()
 			.tuple([element] as const)
 		expect(tuple.validate([2])).toEqual({ valid: false, errors: [{ path: [0], messages: ['Must be text'] }] })
-		expect(tuple.validate(['ok', 'extra'])).toMatchObject({ valid: false })
+		const input = ['ok']
+		const result = tuple.validate(input)
+		expect(result).toEqual({ valid: true, value: input })
+		if (result.valid) expect(result.value).not.toBe(input)
+		expect(tuple.validate(['ok', 'extra'])).toEqual({
+			valid: false,
+			errors: [{ path: [], messages: ['Must be a tuple of exactly 1 element'] }],
+		})
 	})
 }

@@ -3,8 +3,7 @@ import { expect, expectTypeOf, it } from 'vitest'
 import { Argument } from '../argument/index.js'
 import { Language } from '../language/index.js'
 import { Rule } from '../rule/index.js'
-import type { Schema } from '../schema/index.js'
-import type { SchemaWithRules } from '../schema/types.js'
+import type { CompiledSchema, Schema } from '../schema/index.js'
 import type { Validator } from '../shared.js'
 import { Type } from './index.js'
 
@@ -18,7 +17,7 @@ const minimumItems = Rule.from({
 				: { valid: false, errors: [{ path: [], messages: ['Too few items'] }] },
 })
 type ListRules = { min: typeof minimumItems }
-type ListAuthoring = <Value>(child: Schema<Value>) => SchemaWithRules<Schema<Value[]>, ListRules>
+type ListAuthoring = <Value>(child: Schema<Value>) => CompiledSchema<Schema<Value[], ListRules>>
 const listType = Type.from<ListAuthoring, ListRules>({
 	arguments: [Argument.schema()],
 	rules: { min: minimumItems },
@@ -45,9 +44,12 @@ const numberType = Type.from({
 })
 
 it('preserves direct, Language and nested list values through Rule chaining', () => {
-	const s = Language.from({ list: listType, number: numberType }).compile()
+	const s = Language.from({ types: { list: listType, number: numberType }, codecs: {} }).compile()
 	const numbers = s.list(s.number()).min(2)
-	const direct = Language.from({ list: listType, number: numberType }).compile().list(s.number()).min(2)
+	const direct = Language.from({ types: { list: listType, number: numberType }, codecs: {} })
+		.compile()
+		.list(s.number())
+		.min(2)
 	const nested = s.list(numbers).min(1)
 	expectTypeOf(numbers).toExtend<Schema<number[]>>()
 	expectTypeOf(direct).toExtend<Schema<number[]>>()
@@ -78,12 +80,12 @@ it('preserves direct, Language and nested list values through Rule chaining', ()
 it('keeps former internal operation names available as Rule methods', () => {
 	const rule = Rule.from({ compile: () => (value: unknown) => ({ valid: true, value: value as string }) })
 	type Rules = { bind: typeof rule; applyRule: typeof rule }
-	type Authoring = () => SchemaWithRules<Schema<string>, Rules>
+	type Authoring = () => CompiledSchema<Schema<string, Rules>>
 	const type = Type.from<Authoring, Rules>({
 		rules: { bind: rule, applyRule: rule },
 		compile: () => (value: unknown) => ({ valid: true, value: value as string }),
 	})
-	const s = Language.from({ text: type }).compile()
+	const s = Language.from({ types: { text: type }, codecs: {} }).compile()
 	expect(s.text().bind().describe()).toEqual({ type: 'text', rules: [{ type: 'bind' }] })
 	expect(s.text().applyRule().describe()).toEqual({ type: 'text', rules: [{ type: 'applyRule' }] })
 })
@@ -98,7 +100,7 @@ it('forwards supplied arguments without runtime argument-count validation', () =
 			return () => ({ valid: true, value })
 		},
 	})
-	const factory = Language.from({ number: type }).compile().number
+	const factory = Language.from({ types: { number: type }, codecs: {} }).compile().number
 	const compiled = Reflect.apply(factory, undefined, [1, 'extra']) as Schema<number>
 	expect(compiled.validate(1)).toEqual({ valid: true, value: 1 })
 	expect(observed).toEqual([1, 'extra'])
@@ -106,7 +108,7 @@ it('forwards supplied arguments without runtime argument-count validation', () =
 	expect(observed).toEqual([])
 	const invalidRegistry = (): void => {
 		// @ts-expect-error Language registries require actual Type instances.
-		Language.from({ fake: { describe: () => ({}) } })
+		Language.from({ types: { fake: { describe: () => ({}) } }, codecs: {} })
 	}
 	void invalidRegistry
 })
