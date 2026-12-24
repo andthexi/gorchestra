@@ -153,7 +153,8 @@ it('propagates transformed child values through nested object, list, tuple, and 
 	expect(Reflect.get(successful.value.value, 'inherited')).toBe(Reflect.get(value.value, 'inherited'))
 	expect(Reflect.get(successful.value, 'boxHidden')).toBe('box hidden value')
 	expect(value).toEqual(before)
-	expect(Object.hasOwn(successful.value.value, 'optional')).toBe(false)
+	expect(Object.hasOwn(successful.value.value, 'optional')).toBe(true)
+	expect(successful.value.value.optional).toBeUndefined()
 })
 
 it('uses each object accessor value only once when composing transformed fields', () => {
@@ -188,6 +189,7 @@ it('preserves array descriptors and validates indexed getters once when composin
 	let reads = 0
 	const metadata = Symbol('metadata')
 	const submitted: unknown[] = []
+	Object.setPrototypeOf(submitted, { inheritedIndex: 'ignored' })
 	Object.defineProperty(submitted, '0', {
 		get: () => ((reads += 1) === 1 ? ' first ' : 'changed on repeat'),
 		enumerable: true,
@@ -208,6 +210,7 @@ it('preserves array descriptors and validates indexed getters once when composin
 	expect(reads).toBe(1)
 	if (!result.valid) throw new Error('Expected transformed list')
 	expect(result.value).not.toBe(submitted)
+	expect(Object.getPrototypeOf(result.value)).toBe(Object.getPrototypeOf(submitted))
 	expect(Object.getOwnPropertyDescriptor(result.value, '0')).toMatchObject({ value: 'first' })
 	expect(Object.getOwnPropertyDescriptor(result.value, 'label')).toMatchObject({
 		value: 'custom',
@@ -243,6 +246,7 @@ it('preserves array descriptors and validates indexed getters once when composin
 	expect(reads).toBe(1)
 	if (!result.valid) throw new Error('Expected transformed tuple')
 	expect(result.value).not.toBe(submitted)
+	expect(Object.getPrototypeOf(result.value)).toBe(Object.getPrototypeOf(submitted))
 	expect(Object.getOwnPropertyDescriptor(result.value, '0')).toMatchObject({ value: 'first' })
 	expect(Object.getOwnPropertyDescriptor(result.value, 'extra')).toMatchObject({
 		value: 'retained',
@@ -252,7 +256,7 @@ it('preserves array descriptors and validates indexed getters once when composin
 	expect(Object.getOwnPropertyDescriptor(submitted, '0')?.get !== undefined).toBe(true)
 })
 
-it('validates a sparse tuple without creating a present undefined position', () => {
+it('validates a sparse tuple as undefined and materializes a dense position', () => {
 	const optional = Schema.from<string | undefined>('optionalString', (value) =>
 		typeof value === 'string' || value === undefined
 			? { valid: true, value }
@@ -268,10 +272,13 @@ it('validates a sparse tuple without creating a present undefined position', () 
 	const result = s.tuple([optional, text] as const).validate(submitted)
 
 	expect(result).toEqual({ valid: true, value: [undefined, 'value'] })
-	if (result.valid) expect(0 in result.value).toBe(false)
+	if (result.valid) {
+		expect(0 in result.value).toBe(true)
+		expect(result.value).not.toBe(submitted)
+	}
 })
 
-it('preserves sparse list positions while composing a different child output', () => {
+it('validates sparse list positions as undefined and materializes dense outputs', () => {
 	const element = Schema.from<number | undefined>('optionalNumber', (value) =>
 		typeof value === 'string' && Number.isFinite(Number(value))
 			? { valid: true, value: Number(value) }
@@ -284,7 +291,10 @@ it('preserves sparse list positions while composing a different child output', (
 	const result = s.list(element).validate(sparse)
 
 	expect(result).toEqual({ valid: true, value: [undefined, 5] })
-	if (result.valid) expect(0 in result.value).toBe(false)
+	if (result.valid) {
+		expect(Object.hasOwn(result.value, 0)).toBe(true)
+		expect(result.value).not.toBe(sparse)
+	}
 })
 
 it('collects failures from every nested child without shifting indexes or returning partial output', () => {
@@ -353,7 +363,12 @@ it('validates nested object, list, tuple, and box values without mutating submit
 	const result = profile.validate(value)
 
 	expect(result).toEqual({ valid: true, value })
-	if (result.valid) expect(result.value).toBe(value)
+	if (result.valid) {
+		expect(result.value).not.toBe(value)
+		expect(result.value.tags).not.toBe(value.tags)
+		expect(result.value.location).not.toBe(value.location)
+		expect(result.value.location.value).not.toBe(value.location.value)
+	}
 	expect(value).toEqual(before)
 
 	const invalid = {

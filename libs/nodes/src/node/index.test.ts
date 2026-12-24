@@ -119,7 +119,7 @@ it('feeds transformed prepared and settled values through the four Node value co
 	expect(effects).toBe(1)
 })
 
-it('preserves the identity of nested object inputs and outputs', () => {
+it('preserves nested object values while returning new containers', () => {
 	const callerInput = { name: 'Ada', profile: { score: 7 } }
 	const node = Node.from({
 		input: s.object({ name: s.string(), profile: s.object({ score: s.number() }) }),
@@ -128,11 +128,15 @@ it('preserves the identity of nested object inputs and outputs', () => {
 	})
 	const prepared = node.prepare({ getInput: () => callerInput })
 	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
-	expect(prepared.input).toBe(callerInput)
+	expect(prepared.input).toEqual(callerInput)
+	expect(prepared.input).not.toBe(callerInput)
+	expect(prepared.input.profile).not.toBe(callerInput.profile)
 	const raw = { status: 'success', value: callerInput } as const
 	const processed = node.settle({ getOutput: () => raw })
 	if (processed.status !== 'success') throw new Error('Expected processed success')
-	expect(processed.value).toBe(callerInput)
+	expect(processed.value).toEqual(callerInput)
+	expect(processed.value).not.toBe(callerInput)
+	expect(processed.value.profile).not.toBe(callerInput.profile)
 })
 
 it('rejects invalid declared input before authored behavior and invalid output during settlement', async () => {
@@ -248,7 +252,7 @@ it('forwards grouped validation paths, message order, and the original errors ar
 	expect(JSON.stringify(continuationFailure)).not.toContain('private rejected continuation')
 })
 
-it('preserves extra input properties instead of stripping validated object values', () => {
+it('preserves extra input properties while returning new object containers', () => {
 	const callerInput = { name: 'Ada', extra: 'preserved' }
 	const node = Node.from({
 		input: s.object({ name: s.string() }),
@@ -257,10 +261,12 @@ it('preserves extra input properties instead of stripping validated object value
 	})
 	const prepared = node.prepare({ getInput: () => callerInput })
 	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
-	expect(prepared.input).toBe(callerInput)
+	expect(prepared.input).toEqual(callerInput)
+	expect(prepared.input).not.toBe(callerInput)
 	const processed = node.settle({ getOutput: () => ({ status: 'success', value: callerInput }) })
 	if (processed.status !== 'success') throw new Error('Expected processed success')
-	expect(processed.value).toBe(callerInput)
+	expect(processed.value).toEqual(callerInput)
+	expect(processed.value).not.toBe(callerInput)
 	expect((processed.value as typeof callerInput).extra).toBe('preserved')
 })
 
