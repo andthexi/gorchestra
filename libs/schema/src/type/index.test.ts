@@ -47,7 +47,10 @@ const numberType = Type.from({
 it('preserves direct, Language and nested list values through Rule chaining', () => {
 	const s = Language.from({ types: { list: listType, number: numberType }, codecs: {} }).compile()
 	const numbers = s.list(s.number()).min(2)
-	const direct = listType.compile(s.number()).min(2)
+	const direct = Language.from({ types: { list: listType, number: numberType }, codecs: {} })
+		.compile()
+		.list(s.number())
+		.min(2)
 	const nested = s.list(numbers).min(1)
 	expectTypeOf(numbers).toExtend<Schema<number[]>>()
 	expectTypeOf(direct).toExtend<Schema<number[]>>()
@@ -67,6 +70,12 @@ it('preserves direct, Language and nested list values through Rule chaining', ()
 		rules: [{ type: 'min', arguments: [2] }],
 	})
 	expect(s.list(s.number()).describe()).toEqual({ type: 'list', arguments: [{ type: 'number' }] })
+	expect('compile' in listType).toBe(false)
+	const inaccessibleCompiler = (): void => {
+		// @ts-expect-error Type compilers are only available through Language-created factories.
+		listType.compile satisfies never
+	}
+	void inaccessibleCompiler
 })
 
 it('keeps former internal operation names available as Rule methods', () => {
@@ -80,4 +89,27 @@ it('keeps former internal operation names available as Rule methods', () => {
 	const s = Language.from({ types: { text: type }, codecs: {} }).compile()
 	expect(s.text().bind().describe()).toEqual({ type: 'text', rules: [{ type: 'bind' }] })
 	expect(s.text().applyRule().describe()).toEqual({ type: 'text', rules: [{ type: 'applyRule' }] })
+})
+
+it('forwards supplied arguments without runtime argument-count validation', () => {
+	let observed: readonly unknown[] = []
+	const type = Type.from({
+		arguments: [Argument.number()],
+		compile: (...args: [value: number]): Validator<number> => {
+			observed = args
+			const [value] = args
+			return () => ({ valid: true, value })
+		},
+	})
+	const factory = Language.from({ types: { number: type }, codecs: {} }).compile().number
+	const compiled = Reflect.apply(factory, undefined, [1, 'extra']) as Schema<number>
+	expect(compiled.validate(1)).toEqual({ valid: true, value: 1 })
+	expect(observed).toEqual([1, 'extra'])
+	Reflect.apply(factory, undefined, [])
+	expect(observed).toEqual([])
+	const invalidRegistry = (): void => {
+		// @ts-expect-error Language registries require actual Type instances.
+		Language.from({ types: { fake: { describe: () => ({}) } }, codecs: {} })
+	}
+	void invalidRegistry
 })

@@ -1,42 +1,39 @@
 import type { Schema } from '../schema/index.js'
 import type { ArgumentDescription, Metadata } from '../shared.js'
-import { checkMetadata, checkedDescriptor, registerArgument } from './shared.js'
 
 export class Argument<Value> {
 	declare readonly valueType: Value
 	readonly #description: ArgumentDescription
 	protected constructor(description: ArgumentDescription) {
 		this.#description = description
-		registerArgument(this)
 	}
 
 	static string(metadata: Metadata = {}): Argument<string> {
-		return new Argument({ type: 'string', ...checkMetadata(metadata) })
+		return new Argument({ type: 'string', ...metadata })
 	}
 
 	static number(metadata: Metadata = {}): Argument<number> {
-		return new Argument({ type: 'number', ...checkMetadata(metadata) })
+		return new Argument({ type: 'number', ...metadata })
 	}
 
 	static boolean(metadata: Metadata = {}): Argument<boolean> {
-		return new Argument({ type: 'boolean', ...checkMetadata(metadata) })
+		return new Argument({ type: 'boolean', ...metadata })
 	}
 
 	static schema<Value = unknown>(metadata: Metadata = {}): Argument<Schema<Value, unknown>> {
-		return new Argument({ type: 'schema', ...checkMetadata(metadata) })
+		return new Argument({ type: 'schema', ...metadata })
 	}
 
 	static optional<Value>(argument: Argument<Value>, metadata: Metadata = {}): Argument<Value | undefined> {
-		return new Argument({ type: 'optional', argument: checkedDescriptor(argument), ...checkMetadata(metadata) })
+		return new Argument({ type: 'optional', argument: argument.describe(), ...metadata })
 	}
 
 	static record<Value>(argument: Argument<Value>, metadata: Metadata = {}): Argument<Record<string, Value>> {
-		return new Argument({ type: 'record', argument: checkedDescriptor(argument), ...checkMetadata(metadata) })
+		return new Argument({ type: 'record', argument: argument.describe(), ...metadata })
 	}
 
 	static list<Value>(argument: Argument<Value>, metadata: Metadata = {}): Argument<readonly Value[]> {
-		const descriptor = checkedDescriptor(argument)
-		return new Argument({ type: 'list', argument: descriptor, ...checkMetadata(metadata) })
+		return new Argument({ type: 'list', argument: argument.describe(), ...metadata })
 	}
 
 	describe(): ArgumentDescription {

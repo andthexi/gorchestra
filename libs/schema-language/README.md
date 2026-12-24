@@ -2,6 +2,8 @@
 
 Private ESM package for shared Gorchestra schema Types and Rules, separate from the generic validation-only `@gorchestra/schema` framework. It provides the existing common string, number, list, box, tuple, and object Types, the `min` Rule where defined, and a public `language` with inferred compiled factories `s`. The `language` registers `json` for ordinary JSON-compatible values and `devalue` for richer supported values; use explicit codec keys for every encoding. `language.decode(envelope)` uses its recorded codec key and returns `unknown`. `createLanguage(codecs)` is a package-local factory for independent Languages that share the catalog while receiving compatible codecs.
 
+`Type.from` definitions keep their internal validator callbacks private. Register Types in a `Language` and use its compiled factories, which supply the registered Type name to Schema descriptions; standalone Schemas are created with `Schema.from(type, validator)`.
+
 `json` uses native `JSON.stringify` and `JSON.parse` semantics. Use it only when its JSON-safe domain and omission/coercion behavior are acceptable: own `undefined` object fields disappear, array `undefined` becomes `null`, and a root `undefined` has no JSON string representation and is rejected. JSON parse/stringify errors propagate.
 
 `devalue` uses the pinned `devalue` package's `stringify` and `parse` functions. Its supported values include nested `undefined`, own object fields, and array positions, preserving the distinction from missing members and `null`. Unsupported values and devalue errors propagate; do not use `uneval` or `eval`. Retain compatible decoding behavior for stored `devalue` values when updating this dependency, because the registered key selects the decoder for already-written data.

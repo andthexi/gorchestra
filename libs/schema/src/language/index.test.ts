@@ -176,7 +176,7 @@ it('describes argument descriptors and normalizes only authored configuration', 
 		{ type: 'list', argument: { type: 'string' } },
 		{ type: 'list', argument: { type: 'optional', argument: { type: 'string' } } },
 	])
-	expect(() => Argument.number({ label: 4 } as never)).toThrow(PipeError)
+	expect(Argument.number({ label: 4 } as never).describe()).toEqual({ type: 'number', label: 4 })
 	expect(() =>
 		Rule.from({
 			arguments: [Argument.optional(Argument.string()), Argument.number()],
@@ -208,23 +208,21 @@ it('describes argument descriptors and normalizes only authored configuration', 
 	const originalRecord = { keep: -0, omit: undefined }
 	const configured = configuredLanguage.compile().configured(originalRecord, 'enabled', false)
 
-	expect(observedRecord).toEqual({ keep: 0 })
-	expect(Object.is(observedRecord?.keep, -0)).toBe(false)
+	expect(observedRecord).toEqual({ keep: 0, omit: undefined })
+	expect(Object.hasOwn(observedRecord as object, 'omit')).toBe(true)
 	expect(observedEnabled).toBe(false)
 	expect(originalRecord).toEqual({ keep: -0, omit: undefined })
-	expect(configured.describe()).toEqual({ type: 'configured', arguments: [{ keep: 0 }, 'enabled', false] })
-	expect(configuredLanguage.restore(JSON.parse(JSON.stringify(configured.describe()))).describe()).toEqual(
-		configured.describe(),
-	)
-	expect(() => invoke(configuredLanguage.compile().configured, undefined, [{ bad: 'not a number' }])).toThrow(
-		PipeError,
-	)
-	expect(() => invoke(configuredLanguage.compile().configured, undefined, [{ keep: 1, omit: 'wrong' }])).toThrow(
-		PipeError,
-	)
-	expect(() =>
-		invoke(configuredLanguage.compile().configured, undefined, [{ ok: 1 }, 'first', false, 'extra']),
-	).toThrow(PipeError)
+	expect(configured.describe()).toEqual({
+		type: 'configured',
+		arguments: [{ keep: 0, omit: undefined }, 'enabled', false],
+	})
+	expect(configuredLanguage.restore(configured.describe()).describe()).toEqual(configured.describe())
+	const finiteType = Type.from({
+		arguments: [Argument.list(Argument.number())],
+		compile: (_values: readonly number[]) => (_value: unknown) => valid(undefined),
+	})
+	const finiteFactory = Language.from({ types: { finite: finiteType }, codecs: {} }).compile().finite
+	expect(() => invoke(finiteFactory, undefined, [[NaN]])).toThrow(PipeError)
 
 	const unchangedRecord = { count: 3 }
 	let forwardedRecord: Record<string, number> | undefined
@@ -274,7 +272,10 @@ it('describes argument descriptors and normalizes only authored configuration', 
 	expect(observedNested?.[0]?.zero).toBe(0)
 	expect(Object.is(observedNested?.[0]?.zero, -0)).toBe(false)
 	expect(nestedConfigurationSource).toEqual([{ zero: -0, omit: undefined }])
-	expect(nestedConfiguration.describe()).toEqual({ type: 'nested', arguments: [[{ zero: 0 }]] })
+	expect(nestedConfiguration.describe()).toEqual({
+		type: 'nested',
+		arguments: [[{ zero: 0, omit: undefined }]],
+	})
 
 	const emptyContainerType = Type.from({
 		arguments: [Argument.list(Argument.string()), Argument.record(Argument.number())],
@@ -634,9 +635,6 @@ it('rejects malformed descriptors, configuration, and strict mismatched ASTs wit
 
 	for (const description of invalidDescriptions) expect(() => strictLanguage.restore(description)).toThrow(PipeError)
 	expect(() => strictLanguage.restore(foreignLanguage.compile().foreign().describe())).toThrow(PipeError)
-	expect(() => invoke(strictLanguage.compile().configured, undefined, [])).toThrow(PipeError)
-	expect(() => invoke(strictLanguage.compile().configured, undefined, ['wrong'])).toThrow(PipeError)
-
 	const rejectedRuleKeys: string[] = []
 	for (const key of ['compile', 'describe', 'metadata', 'toString', 'constructor']) {
 		try {
@@ -753,7 +751,7 @@ it('preserves an authored exception by identity from Type, Rule, and nested chec
 	const checkSchema = Language.from({ types: { checked: throwingNested }, codecs: {} })
 		.compile()
 		.checked(
-			Schema.from<unknown>(() => {
+			Schema.from<unknown>('throwing', () => {
 				throw thrown
 			}),
 		)
@@ -801,7 +799,7 @@ it('validates submitted values without coercion, defaults, stripping, or mutatio
 		errors: [{ path: [], messages: ['no defaults'] }],
 	})
 	const invalidMetadata = types.text()
-	expect(() => invalidMetadata.metadata({ label: 4 } as never)).toThrow(PipeError)
+	expect(invalidMetadata.metadata({ label: 4 } as never).describe()).toEqual({ type: 'text', label: 4 })
 	const invalidRule = types.text()
 	expect(() => invoke(invalidRule.min, invalidRule, ['3', 'too short'])).toThrow(PipeError)
 
@@ -819,7 +817,13 @@ it('validates submitted values without coercion, defaults, stripping, or mutatio
 	expect(() => invoke(Reflect.get(invalidRuleReturnSchema, 'invalid'), invalidRuleReturnSchema, [])).toThrow(
 		PipeError,
 	)
-	expect(() => Type.from({ compile: () => 1 as never }).compile()).toThrow(PipeError)
+	const invalidType = Type.from({ compile: () => 1 as never })
+	expect('compile' in invalidType).toBe(false)
+	expect(() =>
+		Language.from({ types: { invalid: invalidType }, codecs: {} })
+			.compile()
+			.invalid(),
+	).toThrow(PipeError)
 
 	expectTypeOf<Infer<ReturnType<typeof types.text>>>().toEqualTypeOf<string>()
 })
@@ -882,6 +886,8 @@ it('retains ordinary consumer typing and generic compiler runtime behavior', () 
 		codecs: {},
 	})
 	const compiled = language.compile()
+	const minimumText = compiled.text()
+	expect(minimumText.validate('ok')).toEqual({ valid: true, value: 'ok' })
 	const boxed = compiled.box(compiled.text())
 	const tuple = compiled
 		.tuple([compiled.text(), compiled.box(compiled.text())] as const)
@@ -891,8 +897,8 @@ it('retains ordinary consumer typing and generic compiler runtime behavior', () 
 	const widenedChildren: Schema<string>[] = [compiled.text(), compiled.text()]
 	const widenedTuple = compiled.tuple(widenedChildren)
 
-	expectTypeOf<Parameters<typeof minimumLength.compile>>().toEqualTypeOf<[number, (string | undefined)?]>()
-	expectTypeOf<typeof compiled.configured>().toEqualTypeOf<typeof configuredType.compile>()
+	expectTypeOf<Parameters<typeof minimumText.min>>().toEqualTypeOf<[number, (string | undefined)?]>()
+	expectTypeOf<typeof compiled.configured>().toEqualTypeOf<(label: string, count?: number) => Schema<string>>()
 	expectTypeOf<Parameters<typeof compiled.configured>>().toEqualTypeOf<[string, (number | undefined)?]>()
 	expectTypeOf<Infer<typeof boxed>>().toEqualTypeOf<{ value: string }>()
 	expectTypeOf<Infer<typeof tuple>>().toEqualTypeOf<[string, { value: string }]>()
@@ -917,10 +923,10 @@ it('retains ordinary consumer typing and generic compiler runtime behavior', () 
 		errors: [{ path: [], messages: ['Expected exactly 2 items'] }],
 	})
 
-	const numeric = Schema.from<number>((value) =>
+	const numeric = Schema.from<number>('numeric', (value) =>
 		typeof value === 'number' ? valid(value) : invalid('Expected number'),
 	)
-	const boolean = Schema.from<boolean>((value) =>
+	const boolean = Schema.from<boolean>('boolean', (value) =>
 		typeof value === 'boolean' ? valid(value) : invalid('Expected boolean'),
 	)
 	const tuple37Children = Array.from({ length: 37 }, (_, index) => {

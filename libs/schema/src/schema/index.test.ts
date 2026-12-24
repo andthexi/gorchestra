@@ -1,5 +1,6 @@
 import { expect, expectTypeOf, it } from 'vitest'
 
+import type { Validator } from '../shared.js'
 import { Schema } from './index.js'
 import type { Infer } from './types.js'
 
@@ -47,7 +48,7 @@ it('preserves deep value modifiers and retains the original nested payload', () 
 		list: [person],
 		union: { kind: 'person', person },
 	}
-	const schema = Schema.from<DeepValue>((value) =>
+	const schema = Schema.from<DeepValue>('deep', (value) =>
 		value === submitted
 			? { valid: true, value: submitted }
 			: { valid: false, errors: [{ path: [], messages: ['Unexpected payload'] }] },
@@ -59,6 +60,21 @@ it('preserves deep value modifiers and retains the original nested payload', () 
 	expect(checked.value).toBe(submitted)
 	expect(checked.value.tuple[0]).toBe(person)
 	expect(schema.validate({})).toEqual({ valid: false, errors: [{ path: [], messages: ['Unexpected payload'] }] })
+})
+
+it('describes standalone Schemas with their supplied name and retains the name in subclasses', () => {
+	class NamedSchema<Value> extends Schema<Value> {
+		static override from<Value>(name: string, validator: Validator<Value>): NamedSchema<Value> {
+			return new NamedSchema<Value>(name, validator)
+		}
+	}
+	const standalone = Schema.from<string>('standalone', (value) => ({ valid: true, value: value as string }))
+	const subclass = NamedSchema.from<number>('subclass', (value) => ({ valid: true, value: value as number }))
+	expect(standalone.describe()).toEqual({ type: 'standalone' })
+	expect(subclass.describe()).toEqual({ type: 'subclass' })
+	const copied = subclass.metadata({ label: 'Copied' })
+	expect(copied).toBeInstanceOf(NamedSchema)
+	expect(copied.describe()).toEqual({ type: 'subclass', label: 'Copied' })
 })
 
 it('retains brands, nominal and callable identities, builtins and recursive values', () => {
@@ -75,7 +91,7 @@ it('retains brands, nominal and callable identities, builtins and recursive valu
 	}
 	const recursive: Recursive = { person, next: { person } }
 	const values = { nominal, callable, builtins, recursive }
-	const schema = Schema.from<typeof values>((value) => ({ valid: true, value: value as typeof values }))
+	const schema = Schema.from<typeof values>('values', (value) => ({ valid: true, value: value as typeof values }))
 	expectTypeOf<Infer<Schema<BrandedString>>>().toEqualTypeOf<BrandedString>()
 	expectTypeOf<Infer<Schema<NominalPerson>>>().toEqualTypeOf<NominalPerson>()
 	expectTypeOf<Infer<Schema<(person: Person) => Date>>>().toEqualTypeOf<(person: Person) => Date>()

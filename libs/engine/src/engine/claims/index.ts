@@ -48,7 +48,7 @@ class ClaimScope {
 					this.#closeSlot()
 				return { ok: true, value }
 			} catch (error) {
-				this.#failure = ClaimAuthorityError.is(error) ? { type: 'claim-lost' } : { type: 'storage' }
+				this.#failure = error instanceof ClaimAuthorityError ? { type: 'claim-lost' } : { type: 'storage' }
 				this.#closeSlot()
 				return { ok: false, error: this.#failure }
 			}

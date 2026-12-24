@@ -1,4 +1,5 @@
 import type { NodeResolver } from '@gorchestra/nodes'
+import { v } from 'valleyed'
 
 import type { Result } from '../result.js'
 import type { CallWithRounds, EngineError, Store, TerminalStoreOutcome } from '../types/index.js'
@@ -14,23 +15,31 @@ import type { AdmitRequest, ClaimContext, EngineConfiguration } from './types.js
 
 export type { AdmitRequest, EngineConfiguration } from './types.js'
 
+const heartbeatMessage =
+	'Heartbeat interval and timeout must be finite, positive, and interval must be less than timeout'
+const heartbeatPipe = v
+	.any<EngineConfiguration['heartbeat']>()
+	.pipe(
+		v.custom(
+			({ intervalMs, timeoutMs }) =>
+				Number.isFinite(intervalMs) &&
+				intervalMs > 0 &&
+				Number.isFinite(timeoutMs) &&
+				timeoutMs > 0 &&
+				intervalMs < timeoutMs,
+			heartbeatMessage,
+		),
+	)
+
 export abstract class Engine {
 	protected readonly store: Store
 	protected readonly resolver: NodeResolver
 	#heartbeat: { intervalMs: number; timeoutMs: number }
 
 	constructor(configuration: EngineConfiguration) {
-		const { intervalMs, timeoutMs } = configuration.heartbeat
-		if (
-			!Number.isFinite(intervalMs) ||
-			intervalMs <= 0 ||
-			!Number.isFinite(timeoutMs) ||
-			timeoutMs <= 0 ||
-			intervalMs >= timeoutMs
-		)
-			throw new TypeError(
-				'Heartbeat interval and timeout must be finite, positive, and interval must be less than timeout',
-			)
+		const heartbeat = v.validate(heartbeatPipe, configuration.heartbeat)
+		if (!heartbeat.valid) throw new TypeError(heartbeatMessage)
+		const { intervalMs, timeoutMs } = heartbeat.value
 		this.store = configuration.store
 		this.resolver = configuration.resolver
 		this.#heartbeat = { intervalMs, timeoutMs }

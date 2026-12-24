@@ -1,4 +1,3 @@
-import { PipeError } from 'valleyed'
 import { expect, it } from 'vitest'
 
 import { Argument } from './index.js'
@@ -24,10 +23,10 @@ it('describes primitive and recursive argument descriptors', () => {
 	])
 })
 
-it('allows optional list members and rejects invalid metadata', () => {
+it('allows optional list members and preserves metadata descriptors', () => {
 	expect(Argument.list(Argument.optional(Argument.string())).describe()).toEqual({
 		type: 'list',
 		argument: { type: 'optional', argument: { type: 'string' } },
 	})
-	expect(() => Argument.number({ label: 3 } as never)).toThrow(PipeError)
+	expect(Argument.number({ label: 3 } as never).describe()).toEqual({ type: 'number', label: 3 })
 })

@@ -1,8 +1,8 @@
 import type { Arguments, InferArguments } from '../argument/index.js'
-import { checkedDescriptor, validDescriptorList, check, isRecord, validMetadataFields } from '../argument/shared.js'
-import { Schema } from '../schema/index.js'
+import { check, checkedDescriptor } from '../argument/shared.js'
+import type { Schema } from '../schema/index.js'
 import type { Metadata, RuleDescription, Validator } from '../shared.js'
-import { registerRuleRuntime, runtimeRule } from './shared.js'
+import { registerRuleAccess, runtimeRule } from './shared.js'
 
 export type Compiler = (...args: never[]) => Schema<unknown>
 export type ValidatorCompiler = (...args: never[]) => Validator<unknown>
@@ -14,28 +14,44 @@ export type InferredRuleDefinition<Args extends Arguments, C extends ValidatorCo
 	arguments?: Args
 	compile: C & ((...args: InferArguments<Args>) => Validator<unknown>)
 }
+
 export class Rule<C extends Compiler> {
-	readonly compile: C
+	readonly #compile: C
+	readonly #arguments: Arguments
+	readonly #metadata: Metadata
+
+	static {
+		registerRuleAccess({
+			read: (rule) => {
+				const instance = rule as Rule<Compiler>
+				return {
+					compile: instance.#compile,
+					runtime: { arguments: instance.#arguments, metadata: instance.#metadata },
+				}
+			},
+		})
+	}
 
 	protected constructor(definition: RuleDefinition<C>) {
-		check(definition, validRuleDefinition, 'Invalid Rule definition or argument ordering')
-		this.compile = definition.compile
-		const metadata = {
+		const args = definition.arguments ?? []
+		let optional = false
+		for (const argument of args) {
+			const descriptor = checkedDescriptor(argument)
+			if (descriptor.type === 'optional') optional = true
+			else check(optional, (input) => input === false, 'Required Rule arguments cannot follow optional arguments')
+		}
+		this.#compile = definition.compile
+		this.#arguments = args
+		this.#metadata = {
 			...(definition.label === undefined ? {} : { label: definition.label }),
 			...(definition.description === undefined ? {} : { description: definition.description }),
 		}
-		registerRuleRuntime(this, definition.arguments ?? [], metadata)
 	}
 
 	static from<const Args extends Arguments, C extends ValidatorCompiler>(
 		definition: InferredRuleDefinition<Args, C>,
 	): Rule<Compiled<C>> {
-		const compile = new Proxy(definition.compile, {
-			apply(target, receiver, args: unknown[]) {
-				return Schema.from(Reflect.apply(target, receiver, args) as Validator<unknown>)
-			},
-		}) as unknown as Compiled<C>
-		return new Rule<Compiled<C>>({ ...definition, compile })
+		return new Rule<Compiled<C>>(definition as unknown as RuleDefinition<Compiled<C>>)
 	}
 
 	describe(): RuleDescription {
@@ -47,17 +63,4 @@ export class Rule<C extends Compiler> {
 			...(arguments_.length === 0 ? {} : { arguments: arguments_ }),
 		}
 	}
-}
-
-function validRuleDefinition(value: unknown): boolean {
-	if (!isRecord(value) || typeof value.compile !== 'function' || !validMetadataFields(value)) return false
-	const args = value.arguments === undefined ? [] : value.arguments
-	if (!validDescriptorList(args)) return false
-	let optional = false
-	for (const argument of args) {
-		const descriptor = checkedDescriptor(argument)
-		if (descriptor.type === 'optional') optional = true
-		else if (optional) return false
-	}
-	return true
 }

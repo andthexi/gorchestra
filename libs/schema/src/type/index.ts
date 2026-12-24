@@ -1,19 +1,22 @@
 import type { Arguments } from '../argument/index.js'
-import { check, isRecord, validDescriptorList } from '../argument/shared.js'
+import { check } from '../argument/shared.js'
 import { Rule } from '../rule/index.js'
 import type { Compiler, Compiled, InferredRuleDefinition, ValidatorCompiler } from '../rule/index.js'
+import { ruleCompiler, runtimeRule } from '../rule/shared.js'
 import { Schema } from '../schema/index.js'
 import type { RuntimeRules } from '../schema/state.js'
 import type { Metadata, RuleDescription, Validator } from '../shared.js'
-import { compileTypeCallable, registerTypeRuntime, runtimeTypeRules } from './shared.js'
+import { registerTypeAccess, runtimeTypeRules } from './shared.js'
 
 export type ValueOf<Instance> = Instance extends Schema<infer Value, unknown> ? Value : never
 export type PlainCompiler<Authoring extends Compiler> = (
 	...args: Parameters<Authoring>
 ) => Validator<ValueOf<ReturnType<Authoring>>>
 export type Compatible<Authoring extends Compiler, Rules extends RuntimeRules> = {
-	[Key in keyof Rules]: ValueOf<ReturnType<Authoring>> extends ValueOf<ReturnType<Rules[Key]['compile']>>
-		? Rules[Key]
+	[Key in keyof Rules]: Rules[Key] extends Rule<infer RuleCompiler>
+		? ValueOf<ReturnType<Authoring>> extends ValueOf<ReturnType<RuleCompiler>>
+			? Rules[Key]
+			: never
 		: never
 }
 export type TypeDefinition<Authoring extends Compiler, Rules extends RuntimeRules> = Metadata & {
@@ -26,24 +29,37 @@ export class Type<
 	Authoring extends Compiler,
 	Rules extends RuntimeRules = Record<never, never>,
 > extends Rule<Authoring> {
+	readonly #rules: Rules
+
+	static {
+		registerTypeAccess((type) => {
+			const instance = type as Type<Compiler, RuntimeRules>
+			return {
+				rules: instance.#rules,
+				arguments: runtimeRule(instance).arguments,
+				compile: ruleCompiler(instance),
+			}
+		})
+	}
+
 	protected constructor(definition: TypeDefinition<Authoring, Rules>) {
 		const descriptors = definition.arguments ?? []
-		const rules = definition.rules ?? {}
-		const members = Schema.from(() => ({ valid: true, value: undefined }))
-		check(
-			rules,
-			(input) =>
-				isRecord(input) &&
-				Object.keys(input).every((name) => !(name in members) && input[name] instanceof Rule),
-			'Invalid Type Rules or Schema member collision',
-		)
-		const compile = new Proxy(definition.compile, {
-			apply(target, receiver, supplied: unknown[]) {
-				return compileTypeCallable(target as ValidatorCompiler, descriptors, rules, receiver, supplied)
-			},
-		}) as unknown as Authoring
-		super({ ...definition, compile })
-		registerTypeRuntime(this, rules, descriptors)
+		const rules = definition.rules ?? ({} as Rules)
+		let optional = false
+		for (const argument of descriptors) {
+			const descriptor = argument.describe()
+			if (descriptor.type === 'optional') optional = true
+			else check(optional, (input) => input === false, 'Required Type arguments cannot follow optional arguments')
+		}
+		const members = Schema.from('', () => ({ valid: true, value: undefined }))
+		for (const name of Object.keys(rules))
+			check(
+				name,
+				(input) => typeof input === 'string' && !(input in members),
+				'Rule names cannot collide with Schema members',
+			)
+		super({ ...definition, compile: definition.compile as unknown as Authoring })
+		this.#rules = rules
 	}
 
 	static override from<const Args extends Arguments, C extends ValidatorCompiler>(
@@ -56,7 +72,6 @@ export class Type<
 		definition: TypeDefinition<Authoring, Rules> & { rules: Rules & Compatible<Authoring, Rules> },
 	): Type<Authoring, Rules>
 	static override from(definition: TypeDefinition<Compiler, RuntimeRules>): Type<Compiler, RuntimeRules> {
-		check(definition.arguments ?? [], validDescriptorList, 'Invalid Type descriptors')
 		return new Type(definition)
 	}
 
