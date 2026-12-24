@@ -1,5 +1,5 @@
 import { Node } from '@gorchestra/nodes'
-import { v } from 'valleyed'
+import { s } from '@gorchestra/schema-language'
 import { expect, it } from 'vitest'
 
 import { createEngineTestFixture } from '../../testing/engine-test-fixture.js'
@@ -7,7 +7,7 @@ import { createEngineTestFixture } from '../../testing/engine-test-fixture.js'
 it('runs a real prepared Node and persists its raw execution before settlement', async () => {
 	let effects = 0
 	const node = Node.from({
-		output: v.string(),
+		output: s.string(),
 		run: () => {
 			effects += 1
 			return { status: 'success', value: 'executed' }

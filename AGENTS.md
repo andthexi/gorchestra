@@ -22,12 +22,14 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 - After meaningful changes, update the closest owning AGENTS.md and any affected parent or child indexes.
 - Keep AGENTS.md files concise, current, operational, and focused on stable contracts rather than diary entries.
 - Keep maintained documentation self-contained: include necessary context, rationale and evidence in its owning document, and cite durable sources rather than temporary planning notes or local archives.
+- A material change to an accepted architectural decision or an unresolved consequential choice discovered during implementation blocks affected work and requires the operator's decision. Present the problem, alternatives, recommendation, consequences and proposed record before accepting or implementing that choice. An execution handoff authorizes ordinary in-plan implementation choices and their records within scope; recording a previously approved decision does not reopen it.
 
 ## Work Guidance
 
 ### Domain map
 
-- **Core** is reusable Portfolio-level orchestration, implemented in `libs/core` and documented in `docs/core`.
+- **Core** is the deprecated Portfolio-level orchestration package in `libs/core`, documented in `docs/core`; neither subtree is authorized for changes in this effort.
+- **Schema** is the generic validation-only framework in `libs/schema`; `libs/schema-language` owns separate shared Gorchestra Types and Rules. Both are documented in `docs/schema`.
 - **Nodes** is the reusable package boundary for authored executable Nodes and explicit Source/Package acquisition, bootstrapped in `libs/nodes` and documented in `docs/nodes`; its package README records implementation status.
 - **Engine** owns Calls, Rounds, the Store contract and execution lifecycle in `libs/engine`; its package guidance records implementation status and unimplemented lifecycle boundaries.
 - **Consumers** are application layers that consume Core and provide user experience, authentication, authorization, and deployment-specific runtime concerns.
@@ -41,6 +43,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 ### Global modeling preferences
 
 - Do not export a variable, function, type, or class from a file until another module or public package surface needs it; keep declarations file-local by default.
+- Apply the module-boundary and export rules retroactively across all non-Core libraries, not only newly edited modules. `libs/core` is deprecated and excluded from this cleanup; leave `libs/core` and `docs/core` unchanged until explicitly authorized.
 - Follow the canonical source-module and testing rules in [project rules](docs/RULES.md). Keep root guidance concise; child AGENTS files own package-specific application details.
 - Keep operation flow inline at its owning entry point. A file-local production helper referenced only once by that same module is presumed unnecessary and should be inlined; retain a helper only when it is reused or its interface hides substantial complexity. Apply the same rule to one-use test-registration wrappers, while retaining reusable test fixtures that improve setup readability.
 - Core lifecycle data shapes use `field: RuntimeRecord` for runtime lifecycle timestamps, direct domain-named `AuditStamp` fields for consumer-authorized operations, and domain-specific embedded records when a lifecycle moment has additional fields.
@@ -81,6 +84,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 ## Child DOX Index
 
 - `docs/AGENTS.md` — documentation contracts, context docs, ADR rules, and documentation child index.
+- `docs/schema/AGENTS.md` — generic Schema framework, separate common-language owners, and qualifying ADRs; start at [context](docs/schema/CONTEXT.md). Package tests: `pnpm --filter @gorchestra/schema test` and `pnpm --filter @gorchestra/schema-language test`.
 - `docs/RULES.md` — canonical project-wide source-module and testing conventions.
 - `libs/AGENTS.md` — workspace package contracts and package child index.
 - `docs/nodes/AGENTS.md` — accepted Nodes language and architectural decisions at `libs/nodes`; start at [context](docs/nodes/CONTEXT.md) and relevant [ADRs](docs/nodes/adr/).

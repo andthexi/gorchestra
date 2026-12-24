@@ -1,4 +1,4 @@
-import { v } from 'valleyed'
+import { s } from '@gorchestra/schema-language'
 import { expect, it } from 'vitest'
 
 import { Node } from '../node/index.js'
@@ -11,8 +11,8 @@ it('selects an opaque version, acquires its Node, and reloads the exact pin', as
 	let acquisitions = 0
 	let executions = 0
 	const greeting = Node.from({
-		input: v.string().pipe((value) => value.trim()),
-		output: v.string().pipe((value) => value.toUpperCase()),
+		input: s.string(),
+		output: s.string(),
 		run: (context) => {
 			executions += 1
 			return { status: 'success', value: `hello ${context.getInput()}` }
@@ -92,7 +92,7 @@ it('selects an opaque version, acquires its Node, and reloads the exact pin', as
 	expect(acquisitions).toBe(1)
 	expect(executions).toBe(0)
 
-	const prepared = resolved.node.prepare({ getInput: () => '  world  ' })
+	const prepared = resolved.node.prepare({ getInput: () => 'world' })
 	expect(prepared).toEqual({ status: 'success', input: 'world' })
 	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
 
@@ -105,7 +105,7 @@ it('selects an opaque version, acquires its Node, and reloads the exact pin', as
 	expect(executions).toBe(1)
 
 	const processed = resolved.node.settle({ getOutput: () => raw })
-	expect(processed).toEqual({ status: 'success', value: 'HELLO WORLD' })
+	expect(processed).toEqual({ status: 'success', value: 'hello world' })
 	expect(resolved.node.settle({ getOutput: () => raw })).toEqual(processed)
 	expect(executions).toBe(1)
 
@@ -132,7 +132,7 @@ it('maps a Source Node absence precisely and acquires an existing pinned Node wi
 	let selections = 0
 	let acquisitions = 0
 	const node = Node.from({
-		output: v.string(),
+		output: s.string(),
 		run: () => {
 			nodeEffects += 1
 			return { status: 'success', value: 'unused' }
@@ -185,7 +185,7 @@ it('maps a Source Node absence precisely and acquires an existing pinned Node wi
 
 it('maps operation-specific absence and preserves safe acquisition failures', async () => {
 	const node = Node.from({
-		output: v.string(),
+		output: s.string(),
 		run: () => ({ status: 'success', value: 'unused' }),
 	})
 	class OutcomeSource extends Source {

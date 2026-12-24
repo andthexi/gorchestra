@@ -1,13 +1,16 @@
+export type { JSONCompatible, JSONPipe, JSONValue, ChildRequest, NodeReference, PinnedNodeReference } from './protocol'
 export { Node } from './node'
+export type { AnyNode } from './node'
 export type {
-	ContractPipe,
+	ContractSchema,
 	NodeOutcome,
 	Pause,
 	PreparedNodeInput,
 	ExecutionContext,
 	FailureDetails,
+	NodeValidationFailure,
+	ValidationError,
 	ExecutionFailure,
-	ChildRequest,
 	ChildOutcome,
 	ChildOutcomeError,
 	SettledNodeOutcome,
@@ -20,4 +23,3 @@ export { Source } from './source'
 export type { NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from './source'
 export type { LoadResult, ResolutionError, ResolveResult } from './resolver'
 export { NodeResolver } from './resolver'
-export type { JSONCompatible, JSONPipe, JSONValue, NodeReference, PinnedNodeReference } from './protocol'

@@ -1,6 +1,6 @@
 import { Node, NodeResolver, Source } from '@gorchestra/nodes'
-import type { LoadResult, SourceResult } from '@gorchestra/nodes'
-import { v } from 'valleyed'
+import type { AnyNode, LoadResult, SourceResult } from '@gorchestra/nodes'
+import { s } from '@gorchestra/schema-language'
 
 import { admit } from '../engine/admission/index.js'
 import { createEngineTestHarness } from './engine-harness.js'
@@ -52,7 +52,7 @@ class FixtureSource extends Source {
 }
 
 export async function createEngineTestFixture(
-	node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'done' }) }),
+	node: AnyNode = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'done' }) }),
 ) {
 	const store = new InMemoryStore()
 	const resolver = new NodeResolver({ sources: { catalog: new FixtureSource(node) } })

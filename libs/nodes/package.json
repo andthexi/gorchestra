@@ -9,6 +9,8 @@
 		"test": "vitest run --config vitest.config.ts"
 	},
 	"dependencies": {
+		"@gorchestra/schema": "workspace:*",
+		"@gorchestra/schema-language": "workspace:*",
 		"valleyed": "latest"
 	}
 }

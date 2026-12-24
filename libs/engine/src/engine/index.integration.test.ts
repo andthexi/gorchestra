@@ -1,6 +1,6 @@
 import { Node, NodeResolver, Source } from '@gorchestra/nodes'
 import type { LoadResult } from '@gorchestra/nodes'
-import { v } from 'valleyed'
+import { s } from '@gorchestra/schema-language'
 import { expect, it, vi } from 'vitest'
 
 import { createEngineTestHarness } from '../testing/engine-harness.js'
@@ -129,18 +129,10 @@ async function consumeRound(engine: Engine, store: InMemoryStore, id: string, or
 
 it('settles untimed wait and resumes exactly once with processed continuation and prepared input', async () => {
 	const effects: unknown[] = []
-	let preparations = 0
-	let continuations = 0
 	const node = Node.from({
-		input: v.string().pipe((value) => {
-			preparations += 1
-			return value.toUpperCase()
-		}),
-		output: v.string(),
-		continuation: v.string().pipe((value) => {
-			continuations += 1
-			return `${value}-processed`
-		}),
+		input: s.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: (context) => {
 			const turn = context.getTurn()
 			effects.push(turn)
@@ -162,7 +154,7 @@ it('settles untimed wait and resumes exactly once with processed continuation an
 	expect(paused?.call.settled).toBeUndefined()
 	expect(paused?.rounds[0]?.settled?.outcome).toEqual({
 		status: 'pause',
-		continuation: 'next-processed',
+		continuation: 'next',
 		pause: { type: 'wait' },
 	})
 	expect(await store.getWakeupIntents()).toEqual([])
@@ -171,11 +163,9 @@ it('settles untimed wait and resumes exactly once with processed continuation an
 		{ ok: true, value: false },
 	])
 	const terminal = await consumeRound(engine, store, id, 1)
-	expect(terminal?.call.settled?.outcome).toEqual({ status: 'success', value: 'HELLO:next-processed' })
+	expect(terminal?.call.settled?.outcome).toEqual({ status: 'success', value: 'hello:next' })
 	expect(terminal?.rounds[1]?.settled?.outcome).toEqual(terminal?.call.settled?.outcome)
-	expect(effects).toEqual([{ type: 'start' }, { type: 'resume', continuation: 'next-processed' }])
-	expect(preparations).toBe(1)
-	expect(continuations).toBe(1)
+	expect(effects).toEqual([{ type: 'start' }, { type: 'resume', continuation: 'next' }])
 	expect(await engine.resume(id, 1)).toEqual({ ok: true, value: false })
 	expect(await engine.resume(id, 99)).toEqual({
 		ok: false,
@@ -186,8 +176,8 @@ it('settles untimed wait and resumes exactly once with processed continuation an
 it('registers scheduled settlement atomically and gates delivery by original execution time including equality', async () => {
 	const clock = vi.spyOn(Date, 'now').mockReturnValue(10_000)
 	const node = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: (context) =>
 			context.getTurn().type === 'start'
 				? { status: 'pause', continuation: 'next', pause: { type: 'schedule', duration: 100 } }
@@ -227,8 +217,8 @@ it('registers scheduled settlement atomically and gates delivery by original exe
 
 it('rolls back scheduled settlement when wakeup registration fails', async () => {
 	const node = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: () => ({ status: 'pause', continuation: 'next', pause: { type: 'schedule', duration: 100 } }),
 	})
 	const { engine, store } = fixture({ entry: node })
@@ -260,8 +250,8 @@ it('admits keyed children atomically and joins concurrent terminal siblings befo
 	let started = 0
 	const outcomes: unknown[] = []
 	const child = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: async (context) => {
 			started += 1
 			if (started === 2) childrenStarted.resolve()
@@ -270,8 +260,8 @@ it('admits keyed children atomically and joins concurrent terminal siblings befo
 		},
 	})
 	const parent = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: async (context) => {
 			if (context.getTurn().type === 'start')
 				return {
@@ -331,8 +321,8 @@ it('admits keyed children atomically and joins concurrent terminal siblings befo
 
 it('returns every child resolution failure in request order without admitting a partial family', async () => {
 	const parent = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: () => ({
 			status: 'pause',
 			continuation: 'next',
@@ -360,7 +350,7 @@ it('recovers saved execution without authored replay after settlement failure', 
 	const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
 	let effects = 0
 	const node = Node.from({
-		output: v.string(),
+		output: s.string(),
 		run: () => {
 			effects += 1
 			return { status: 'success', value: 'saved' }
@@ -396,7 +386,7 @@ it('interrupts prepared work without a saved return and never replays the author
 	const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
 	let effects = 0
 	const node = Node.from({
-		output: v.string(),
+		output: s.string(),
 		run: () => {
 			effects += 1
 			return { status: 'success', value: 'uncertain' }
@@ -427,10 +417,10 @@ it('interrupts prepared work without a saved return and never replays the author
 
 it('rejects parent-wide duplicate keys before child Source I/O on a later Round', async () => {
 	let childSelections = 0
-	const child = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'child' }) })
+	const child = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'child' }) })
 	const parent = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: () => ({
 			status: 'pause',
 			continuation: 'next',
@@ -466,8 +456,8 @@ it('retains the original schedule across repeated recovery losses and never cons
 	const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
 	const turns: string[] = []
 	const node = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: (context) => {
 			const turn = context.getTurn()
 			turns.push(turn.type)
@@ -523,14 +513,10 @@ it('retains the original schedule across repeated recovery losses and never cons
 
 it('prepares unprepared replacement work once after an operational pinned-load failure', async () => {
 	const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
-	let preparations = 0
 	let effects = 0
 	const node = Node.from({
-		input: v.string().pipe((value) => {
-			preparations += 1
-			return value.toUpperCase()
-		}),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: (context) => {
 			effects += 1
 			return { status: 'success', value: context.getInput() }
@@ -554,9 +540,8 @@ it('prepares unprepared replacement work once after an operational pinned-load f
 		await attempt(engine, store, engine.testResolver)
 		expect((await store.getCall(admitted.value.id))?.settled?.outcome).toEqual({
 			status: 'success',
-			value: 'VALUE',
+			value: 'value',
 		})
-		expect(preparations).toBe(1)
 		expect(effects).toBe(1)
 	} finally {
 		resolver.load = load
@@ -566,19 +551,15 @@ it('prepares unprepared replacement work once after an operational pinned-load f
 
 it('rolls back the entire child family and recovers admission with replacement-Round provenance before child preparation', async () => {
 	const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
-	let preparations = 0
 	let parentEffects = 0
 	const child = Node.from({
-		input: v.string().pipe((value) => {
-			preparations += 1
-			return value
-		}),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: (context) => ({ status: 'success', value: context.getInput() }),
 	})
 	const parent = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: () => {
 			parentEffects += 1
 			return {
@@ -620,10 +601,8 @@ it('rolls back the entire child family and recovers admission with replacement-R
 		expect(children.every((entry) => entry.prepared === undefined && entry.admitted.node.version === 'v1')).toBe(
 			true,
 		)
-		expect(preparations).toBe(0)
 		expect(parentEffects).toBe(1)
 		await attempt(engine, store, engine.testResolver)
-		expect(preparations).toBe(1)
 	} finally {
 		store.createCall = create
 		clock.mockRestore()
@@ -635,8 +614,8 @@ it('retains request order despite reversed resolution completion and gives final
 	const releaseFirst = deferred()
 	const secondCompleted = deferred()
 	const parent = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: () => ({
 			status: 'pause',
 			continuation: 'next',
@@ -699,8 +678,8 @@ it.each(['executed', 'settled', 'resume'] as const)(
 		const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
 		let effects = 0
 		const node = Node.from({
-			output: v.string(),
-			continuation: v.string(),
+			output: s.string(),
+			continuation: s.string(),
 			run: (context) => {
 				effects += 1
 				return boundary === 'resume' && context.getTurn().type === 'start'
@@ -774,9 +753,9 @@ it.each(['left', 'right'] as const)(
 		const entered = { left: deferred(), right: deferred() }
 		const release = { left: deferred(), right: deferred() }
 		const child = Node.from({
-			input: v.string(),
-			output: v.string(),
-			error: v.string(),
+			input: s.string(),
+			output: s.string(),
+			error: s.string(),
 			run: async (context) => {
 				const key = context.getInput()
 				if (key !== 'left' && key !== 'right') throw new Error('Unexpected key')
@@ -789,8 +768,8 @@ it.each(['left', 'right'] as const)(
 		})
 		const observed: unknown[] = []
 		const parent = Node.from({
-			output: v.string(),
-			continuation: v.string(),
+			output: s.string(),
+			continuation: s.string(),
 			run: async (context) => {
 				if (context.getTurn().type === 'start')
 					return {
@@ -868,16 +847,16 @@ it.each(['left', 'right'] as const)(
 it('keeps a paused child pending and joins its later terminal Round without filtering provenance', async () => {
 	let parentEffects = 0
 	const child = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: (context) =>
 			context.getTurn().type === 'start'
 				? { status: 'pause', continuation: 'later', pause: { type: 'wait' } }
 				: { status: 'success', value: 'child terminal' },
 	})
 	const parent = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: (context) => {
 			parentEffects += 1
 			return context.getTurn().type === 'start'
@@ -910,8 +889,8 @@ it('does not reuse consumed original execution when an ordinary resumed Round lo
 	const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
 	let effects = 0
 	const node = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: (context) => {
 			effects += 1
 			return context.getTurn().type === 'start'
@@ -961,7 +940,7 @@ it.each(['renewal', 'settlement', 'successor'] as const)(
 	'defeats stale expired discovery after a competing %s',
 	async (change) => {
 		const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
-		const node = Node.from({ output: v.string(), run: () => ({ status: 'success', value: 'done' }) })
+		const node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'done' }) })
 		const { engine, store } = fixture({ entry: node })
 		const resolver = runtime(engine, store, engine.testResolver).resolver
 		const load = resolver.load.bind(resolver)
@@ -1021,8 +1000,8 @@ it('reconciles on real cadence while physically busy without taking a second ass
 	const firstSettled = deferred()
 	const effects: string[] = []
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: async (context) => {
 			effects.push(context.getInput())
 			if (context.getInput() === 'busy') {
@@ -1078,13 +1057,13 @@ it('reconciles on real cadence while physically busy without taking a second ass
 it('retains child outcomes and key scope across two parent batches then settles wait without inspecting its own children', async () => {
 	const observed: unknown[] = []
 	const child = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: (context) => ({ status: 'success', value: context.getInput() }),
 	})
 	const parent = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: async (context) => {
 			const turn = context.getTurn()
 			const key = turn.type === 'start' ? 'first' : turn.continuation
@@ -1141,8 +1120,8 @@ it('collects failed child resolutions in request order when Sources complete in 
 	const firstRelease = deferred()
 	const secondComplete = deferred()
 	const parent = Node.from({
-		output: v.string(),
-		continuation: v.string(),
+		output: s.string(),
+		continuation: s.string(),
 		run: () => ({
 			status: 'pause',
 			continuation: 'next',
@@ -1198,16 +1177,16 @@ it.each(['prepare', 'load'] as const)(
 		let childEffects = 0
 		let outcome: unknown
 		const child = Node.from({
-			input: v.string(),
-			output: v.string(),
+			input: s.string(),
+			output: s.string(),
 			run: () => {
 				childEffects += 1
 				return { status: 'success', value: 'unexpected' }
 			},
 		})
 		const parent = Node.from({
-			output: v.string(),
-			continuation: v.string(),
+			output: s.string(),
+			continuation: s.string(),
 			run: async (context) => {
 				if (context.getTurn().type === 'start')
 					return {

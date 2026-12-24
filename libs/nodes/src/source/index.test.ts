@@ -1,3 +1,4 @@
+import { s } from '@gorchestra/schema-language'
 import { v } from 'valleyed'
 import { expect, it } from 'vitest'
 
@@ -9,7 +10,7 @@ import {
 	listNodesResultPipe,
 	listPackagesResultPipe,
 	listVersionsResultPipe,
-} from './index.js'
+} from './shared.js'
 
 function isValid<PipeType extends Parameters<typeof v.validate>[0]>(pipe: PipeType, value: unknown): boolean {
 	return v.validate(pipe, value).valid
@@ -49,7 +50,7 @@ it('validates success results with nonblank untrimmed identities and empty descr
 	expect(
 		v.validate(getNodeResultPipe, {
 			status: 'success',
-			value: Node.from({ output: v.undefined(), run: () => ({ status: 'success', value: undefined }) }),
+			value: Node.from({ output: s.box(s.number()), run: () => ({ status: 'success', value: { value: 1 } }) }),
 		}),
 	).toMatchObject({ valid: true })
 })
@@ -106,7 +107,7 @@ it('rejects malformed metadata, unsupported results, and extra own keys', () => 
 })
 
 it('accepts native Node instances in successful getNode results and rejects malformed values', () => {
-	const node = Node.from({ output: v.undefined(), run: () => ({ status: 'success', value: undefined }) })
+	const node = Node.from({ output: s.box(s.number()), run: () => ({ status: 'success', value: { value: 1 } }) })
 	const accepted = v.validate(getNodeResultPipe, { status: 'success', value: node })
 	if (!accepted.valid) throw new Error(JSON.stringify(accepted.error.messages))
 	if (accepted.value.status !== 'success') throw new Error('Expected Node success result')

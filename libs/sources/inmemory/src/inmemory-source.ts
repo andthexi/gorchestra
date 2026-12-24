@@ -1,22 +1,10 @@
 import { Node, Source } from '@gorchestra/nodes'
-import type {
-	Node as NodeInstance,
-	NodeMetadata,
-	PackageMetadata,
-	PackageVersionMetadata,
-	SourceResult,
-} from '@gorchestra/nodes'
-import { PipeError, v, type Pipe, type PipeOutput } from 'valleyed'
+import type { AnyNode, NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from '@gorchestra/nodes'
+import { PipeError, v, type PipeOutput } from 'valleyed'
 
 const packageKeyPipe = v.string().pipe(v.min(1))
 const versionKeyPipe = v.string().pipe(v.min(1))
 const nodeKeyPipe = v.string().pipe(v.min(1))
-type SourceNode = NodeInstance<
-	Pipe<unknown, unknown> | undefined,
-	Pipe<unknown, unknown>,
-	Pipe<unknown, unknown> | undefined,
-	Pipe<unknown, unknown> | undefined
->
 
 export type InMemorySourceCatalog = Record<
 	string,
@@ -26,18 +14,7 @@ export type InMemorySourceCatalog = Record<
 			string,
 			{
 				description?: string
-				nodes: Record<
-					string,
-					{
-						description?: string
-						node: NodeInstance<
-							Pipe<unknown, unknown> | undefined,
-							Pipe<unknown, unknown>,
-							Pipe<unknown, unknown> | undefined,
-							Pipe<unknown, unknown> | undefined
-						>
-					}
-				>
+				nodes: Record<string, { description?: string; node: AnyNode }>
 			}
 		>
 	}
@@ -46,7 +23,7 @@ export type InMemorySourceCatalog = Record<
 const packageDescriptionPipe = v.defaults(v.string(), '')
 const versionDescriptionPipe = v.defaults(v.string(), '')
 const nodeDescriptionPipe = v.defaults(v.string(), '')
-const nodePipe = v.instanceOf<SourceNode>(Node as unknown as abstract new (...args: unknown[]) => SourceNode)
+const nodePipe = v.instanceOf<AnyNode>(Node as unknown as abstract new (...args: unknown[]) => AnyNode)
 const nodeEntryPipe = v.object({ node: nodePipe, description: nodeDescriptionPipe })
 const nodeCatalogPipe = v.record(nodeKeyPipe, nodeEntryPipe)
 const versionEntryPipe = v.object({ nodes: nodeCatalogPipe, description: versionDescriptionPipe })
@@ -60,7 +37,7 @@ const validateCatalog = v.compile(catalogPipe, { allErrors: true })
 type Catalog = PipeOutput<typeof catalogPipe>
 type PackageEntry = PipeOutput<typeof packageEntryPipe>
 type VersionEntry = PipeOutput<typeof versionEntryPipe>
-type NodeEntry = PipeOutput<typeof nodeEntryPipe>
+type NodeEntry = PipeOutput<typeof nodeEntryPipe> & { node: AnyNode }
 
 export class InMemorySource extends Source {
 	readonly #catalog: Catalog
@@ -138,17 +115,7 @@ export class InMemorySource extends Source {
 		packageId: string,
 		version: string,
 		nodeName: string,
-	): Promise<
-		SourceResult<
-			NodeInstance<
-				Pipe<unknown, unknown> | undefined,
-				Pipe<unknown, unknown>,
-				Pipe<unknown, unknown> | undefined,
-				Pipe<unknown, unknown> | undefined
-			>,
-			'package' | 'version' | 'node'
-		>
-	> {
+	): Promise<SourceResult<AnyNode, 'package' | 'version' | 'node'>> {
 		if (!Object.hasOwn(this.#catalog, packageId)) return Promise.resolve({ status: 'not-found', target: 'package' })
 		const versions = (this.#catalog[packageId] as PackageEntry).versions
 		if (!Object.hasOwn(versions, version)) return Promise.resolve({ status: 'not-found', target: 'version' })

@@ -1,20 +1,8 @@
-import { v, type Pipe } from 'valleyed'
-
-import type { Node as NodeType } from '../node'
-import { Node } from '../node/index.js'
-import { nonblankStringPipe, strictObjectPipe } from '../protocol'
+import type { AnyNode } from '../node/index.js'
 
 export type PackageMetadata = { id: string; description: string; defaultVersion: string }
 export type PackageVersionMetadata = { version: string; description: string }
 export type NodeMetadata = { name: string; description: string }
-
-type SourceNode = NodeType<
-	Pipe<unknown, unknown> | undefined,
-	Pipe<unknown, unknown>,
-	Pipe<unknown, unknown> | undefined,
-	Pipe<unknown, unknown> | undefined
->
-
 export type SourceResult<Value, Target extends 'package' | 'version' | 'node' = 'package' | 'version' | 'node'> =
 	{ status: 'success'; value: Value } | { status: 'not-found'; target: Target } | { status: 'failure'; error: string }
 
@@ -31,83 +19,5 @@ export abstract class Source {
 		packageId: string,
 		version: string,
 		nodeName: string,
-	): Promise<
-		SourceResult<
-			NodeType<
-				Pipe<unknown, unknown> | undefined,
-				Pipe<unknown, unknown>,
-				Pipe<unknown, unknown> | undefined,
-				Pipe<unknown, unknown> | undefined
-			>,
-			'package' | 'version' | 'node'
-		>
-	>
+	): Promise<SourceResult<AnyNode, 'package' | 'version' | 'node'>>
 }
-
-const packageMetadataPipe = strictObjectPipe({
-	id: nonblankStringPipe,
-	description: v.string(),
-	defaultVersion: nonblankStringPipe,
-})
-const packageVersionMetadataPipe = strictObjectPipe({
-	version: nonblankStringPipe,
-	description: v.string(),
-})
-const nodeMetadataPipe = strictObjectPipe({
-	name: nonblankStringPipe,
-	description: v.string(),
-})
-const nodePipe = v.instanceOf<SourceNode>(Node as unknown as abstract new (...args: unknown[]) => SourceNode)
-const nodeSuccessPipe = strictObjectPipe({ status: v.eq('success'), value: nodePipe })
-
-const sourceFailurePipe = strictObjectPipe({ status: v.eq('failure'), error: v.string() })
-const notFoundPackagePipe = strictObjectPipe({ status: v.eq('not-found'), target: v.in(['package']) })
-const notFoundPackageVersionPipe = strictObjectPipe({ status: v.eq('not-found'), target: v.in(['package', 'version']) })
-const notFoundPackageVersionNodePipe = strictObjectPipe({
-	status: v.eq('not-found'),
-	target: v.in(['package', 'version', 'node']),
-})
-const packageMetadataSuccessPipe = strictObjectPipe({ status: v.eq('success'), value: packageMetadataPipe })
-const packageVersionMetadataSuccessPipe = strictObjectPipe({
-	status: v.eq('success'),
-	value: packageVersionMetadataPipe,
-})
-const packageMetadataListSuccessPipe = strictObjectPipe({
-	status: v.eq('success'),
-	value: v.array(packageMetadataPipe),
-})
-const packageVersionMetadataListSuccessPipe = strictObjectPipe({
-	status: v.eq('success'),
-	value: v.array(packageVersionMetadataPipe),
-})
-const nodeMetadataListSuccessPipe = strictObjectPipe({ status: v.eq('success'), value: v.array(nodeMetadataPipe) })
-
-export const listPackagesResultPipe = v.discriminate((result) => result.status, {
-	success: packageMetadataListSuccessPipe,
-	failure: sourceFailurePipe,
-})
-export const getPackageResultPipe = v.discriminate((result) => result.status, {
-	success: packageMetadataSuccessPipe,
-	'not-found': notFoundPackagePipe,
-	failure: sourceFailurePipe,
-})
-export const listVersionsResultPipe = v.discriminate((result) => result.status, {
-	success: packageVersionMetadataListSuccessPipe,
-	'not-found': notFoundPackagePipe,
-	failure: sourceFailurePipe,
-})
-export const getVersionResultPipe = v.discriminate((result) => result.status, {
-	success: packageVersionMetadataSuccessPipe,
-	'not-found': notFoundPackageVersionPipe,
-	failure: sourceFailurePipe,
-})
-export const listNodesResultPipe = v.discriminate((result) => result.status, {
-	success: nodeMetadataListSuccessPipe,
-	'not-found': notFoundPackageVersionPipe,
-	failure: sourceFailurePipe,
-})
-export const getNodeResultPipe = v.discriminate((result) => result.status, {
-	success: nodeSuccessPipe,
-	'not-found': notFoundPackageVersionNodePipe,
-	failure: sourceFailurePipe,
-})

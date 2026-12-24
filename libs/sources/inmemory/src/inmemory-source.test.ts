@@ -1,13 +1,16 @@
 import { Node } from '@gorchestra/nodes'
+import { s } from '@gorchestra/schema-language'
 import { PipeError, v } from 'valleyed'
 import { expect, it } from 'vitest'
 
 import { InMemorySource } from './inmemory-source.js'
 
+const contractSchema = s.string()
+
 function makeNode() {
 	return Node.from({
-		output: v.undefined(),
-		run: () => ({ status: 'success', value: undefined }),
+		output: contractSchema,
+		run: () => ({ status: 'success', value: '' }),
 	})
 }
 
@@ -56,7 +59,9 @@ it('rejects catalogs without a validated own version and native-invalid particip
 
 it('rejects malformed Node leaves through a native PipeError in nested constructor validation', () => {
 	const node = {}
-	const nodePipe = v.instanceOf(Node as unknown as abstract new (...args: unknown[]) => ReturnType<typeof makeNode>)
+	const nodePipe = v.instanceOf<ReturnType<typeof makeNode>>(
+		Node as unknown as abstract new (...args: unknown[]) => ReturnType<typeof makeNode>,
+	)
 	const nodeEntryPipe = v.object({ node: nodePipe })
 	const nodeCatalogPipe = v.record(v.string().pipe(v.min(1)), nodeEntryPipe)
 	const validLeaf = v.validate(nodePipe, node)
@@ -168,24 +173,24 @@ it('defaults descriptions, preserves explicit descriptions, Node instances and i
 	expect(acquired.value).toBe(node)
 })
 
-it('accepts native constructor and prototype values through the catalog without executing them during acquisition', async () => {
-	const acceptedNodes: unknown[] = [{ constructor: Node }, Object.create(Node.prototype)]
+it('uses native Node instance admission without executing Nodes during acquisition', async () => {
+	const admittedNodes: unknown[] = [{ constructor: Node }, Object.create(Node.prototype)]
 	const source = new InMemorySource({
 		pkg: {
 			versions: {
-				v1: {
-					nodes: Object.fromEntries(acceptedNodes.map((node, index) => [`node-${index}`, { node }])),
-				},
+				v1: { nodes: Object.fromEntries(admittedNodes.map((node, index) => [`node-${index}`, { node }])) },
 			},
 		},
 	} as never)
 
-	for (const [index, node] of acceptedNodes.entries()) {
+	for (const [index, node] of admittedNodes.entries()) {
 		const acquired = await source.getNode('pkg', 'v1', `node-${index}`)
 		expect(acquired).toEqual({ status: 'success', value: node })
-		if (acquired.status !== 'success') throw new Error('Expected acquired native-accepted value')
+		if (acquired.status !== 'success') throw new Error('Expected native instance admission')
 		expect(acquired.value).toBe(node)
 	}
+	const invalidCatalog = { pkg: { versions: { v1: { nodes: { invalid: { node: {} } } } } } } as never
+	expect(() => new InMemorySource(invalidCatalog)).toThrow(PipeError)
 })
 
 it('preserves ordinary own constructor and toString keys without registering inherited entries', async () => {
@@ -281,13 +286,15 @@ it('uses native object-key order and exact opaque selector matching without fall
 it('keeps all browsing and acquisition separate from authored Node execution', async () => {
 	let effects = 0
 	const node = Node.from({
-		output: v.undefined(),
+		output: contractSchema,
 		run: () => {
 			effects += 1
-			return { status: 'success', value: undefined }
+			return { status: 'success', value: '' }
 		},
 	})
-	const source = new InMemorySource({ pkg: { versions: { v1: { nodes: { entry: { node } } } } } })
+	const source = new InMemorySource({
+		pkg: { versions: { v1: { nodes: { entry: { node } } } } },
+	})
 
 	expect(await source.listPackages()).toMatchObject({ status: 'success' })
 	expect(await source.getPackage('pkg')).toMatchObject({ status: 'success' })

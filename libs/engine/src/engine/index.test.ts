@@ -3,7 +3,8 @@ import { setImmediate as yieldTurn } from 'node:timers/promises'
 
 import type { SourceResult } from '@gorchestra/nodes'
 import { Node, NodeResolver, Source } from '@gorchestra/nodes'
-import { v } from 'valleyed'
+import { Schema } from '@gorchestra/schema'
+import { s } from '@gorchestra/schema-language'
 import { expect, it, vi } from 'vitest'
 
 import { ClaimAuthorityError } from '../claim-authority/index.js'
@@ -161,8 +162,8 @@ class TestEngine extends Engine {
 
 function createNode(onRun: () => void = () => {}) {
 	return Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: (context) => {
 			onRun()
 			return { status: 'success', value: context.getInput() }
@@ -491,8 +492,8 @@ it('runs only a committed acquisition winner through the claim work-entry gate o
 		let preparedCount = 0
 		let authoredEffects = 0
 		const node = Node.from({
-			input: v.string(),
-			output: v.string(),
+			input: s.string(),
+			output: s.string(),
 			run: (context) => {
 				authoredEffects += 1
 				return { status: 'success', value: context.getInput() }
@@ -770,8 +771,8 @@ it.each(['checkpoint', 'heartbeat'] as const)(
 			const authoredStarted = deferred()
 			let authoredEffects = 0
 			const node = Node.from({
-				input: v.string(),
-				output: v.string(),
+				input: s.string(),
+				output: s.string(),
 				run: async () => {
 					authoredEffects += 1
 					authoredStarted.resolve()
@@ -951,8 +952,8 @@ it('advances two independently committed claim scopes while both authored Nodes 
 		const started: Array<ReturnType<typeof deferred<boolean>>> = [deferred<boolean>(), deferred<boolean>()]
 		const nodes = [0, 1].map((index) =>
 			Node.from({
-				input: v.string(),
-				output: v.string(),
+				input: s.string(),
+				output: s.string(),
 				run: async () => {
 					started[index]?.resolve(true)
 					await releases[index]?.promise
@@ -965,7 +966,7 @@ it('advances two independently committed claim scopes while both authored Nodes 
 		)
 		const admissions = await Promise.all(
 			engines.map((engine) =>
-				engine.admit({ node: { source: 'catalog', package: 'pkg', node: 'entry' }, input: 'input' }),
+				engine.admit({ node: { source: 'catalog', package: 'pkg', node: 'entry' }, input: '  input  ' }),
 			),
 		)
 		for (const admission of admissions) if (!admission.ok) throw new Error('Expected admissions')
@@ -1063,8 +1064,8 @@ it('forwards either two-scope pre-signal acquisition failure and drains the held
 		try {
 			const nodes = [0, 1].map((index) =>
 				Node.from({
-					input: v.string(),
-					output: v.string(),
+					input: s.string(),
+					output: s.string(),
 					run: async () => {
 						effects[index] = (effects[index] ?? 0) + 1
 						started[index]?.resolve()
@@ -1079,7 +1080,7 @@ it('forwards either two-scope pre-signal acquisition failure and drains the held
 			)
 			const admissions = await Promise.all(
 				engines.map((engine) =>
-					engine.admit({ node: { source: 'catalog', package: 'pkg', node: 'entry' }, input: 'input' }),
+					engine.admit({ node: { source: 'catalog', package: 'pkg', node: 'entry' }, input: '  input  ' }),
 				),
 			)
 			for (const admission of admissions) if (!admission.ok) throw new Error('Expected admissions')
@@ -1199,8 +1200,8 @@ it('renews a real claim while fixture-owned Node work yields outside the local q
 	try {
 		let runInvocations = 0
 		const node = Node.from({
-			input: v.string(),
-			output: v.string(),
+			input: s.string(),
+			output: s.string(),
 			run: async () => {
 				runInvocations += 1
 				authoredYielded = true
@@ -1455,13 +1456,11 @@ it('maps a genuine transaction callback failure to storage and rolls back', asyn
 
 it('maps a genuine Store failure named ClaimAuthorityError to storage and rolls back its staged checkpoint', async () => {
 	const store = new InMemoryStore()
-	const engine = createEngine(store, createResolver(createNode()))
-	const admission = await engine.admit({ node: rootReference, input: 'x' })
-	if (!admission.ok) throw new Error('Expected admission')
-	const acquired = await acquireOldest(engine.fixtureStore, engine.fixtureHeartbeat)
+	const callId = await store.tx(() => store.createCall({ node: { ...rootReference, version: 'v1' }, tree: [] }))
+	const acquired = await acquireOldest(store, { intervalMs: 30_000, timeoutMs: 60_000 })
 	if (!acquired.ok || acquired.value.status !== 'acquired') throw new Error('Expected real claim')
 	const { scope, call, roundOrder, token } = acquired.value
-	const before = await store.getCallWithRounds(call.id)
+	const before = await store.getCallWithRounds(callId)
 	const failure = new Error('backend checkpoint failure')
 	failure.name = 'ClaimAuthorityError'
 	try {
@@ -1479,13 +1478,29 @@ it('maps a genuine Store failure named ClaimAuthorityError to storage and rolls 
 	}
 })
 
+it('maps ClaimAuthorityError subclasses to claim-lost', async () => {
+	class SpecializedClaimAuthorityError extends ClaimAuthorityError {}
+	const store = new InMemoryStore()
+	await store.tx(() => store.createCall({ node: { ...rootReference, version: 'v1' }, tree: [] }))
+	const acquired = await acquireOldest(store, { intervalMs: 30_000, timeoutMs: 60_000 })
+	if (!acquired.ok || acquired.value.status !== 'acquired') throw new Error('Expected real claim')
+	try {
+		const refusal = new SpecializedClaimAuthorityError('specialized')
+		const result = await acquired.value.scope.transaction(() => Promise.reject(refusal))
+		expect(result).toEqual({ ok: false, error: { type: 'claim-lost' } })
+		expect(await acquired.value.scope.close()).toEqual({ type: 'claim-lost' })
+	} finally {
+		await acquired.value.scope.close()
+	}
+})
+
 it('executes the admitted pinned initial root through committed phases and reads back its terminal result', async () => {
 	const effectLog: string[] = []
 	const loadedVersions: string[] = []
 	const missingChildResults: unknown[] = []
 	const node = Node.from({
-		input: v.string().pipe((value) => value.trim()),
-		output: v.string().pipe((value) => value.toUpperCase()),
+		input: s.string(),
+		output: s.string(),
 		run: async (context) => {
 			effectLog.push(context.getInput())
 			const missing = await context.getChildOutcome('missing')
@@ -1514,7 +1529,7 @@ it('executes the admitted pinned initial root through committed phases and reads
 		ok: true,
 		value: { status: 'entered', value: { ok: true, value: { status: 'terminal' } } },
 	})
-	expect(effectLog).toEqual(['input'])
+	expect(effectLog).toEqual(['  input  '])
 	expect(loadedVersions).toEqual(['v1'])
 	expect(missingChildResults).toEqual([
 		{
@@ -1527,9 +1542,9 @@ it('executes the admitted pinned initial root through committed phases and reads
 	])
 	const after = await store.getCallWithRounds(admitted.value.id)
 	if (!after || !('executed' in after.rounds[0]!)) throw new Error('Expected committed executed Round')
-	expect(after.call.prepared).toMatchObject({ input: 'input' })
-	expect(after.rounds[0].executed.outcome).toEqual({ status: 'success', value: 'raw:input' })
-	expect(after.rounds[0].settled?.outcome).toEqual({ status: 'success', value: 'RAW:INPUT' })
+	expect(after.call.prepared).toMatchObject({ input: '  input  ' })
+	expect(after.rounds[0].executed.outcome).toEqual({ status: 'success', value: 'raw:  input  ' })
+	expect(after.rounds[0].settled?.outcome).toEqual({ status: 'success', value: 'raw:  input  ' })
 	expect(after.call.settled?.outcome).toEqual(after.rounds[0].settled?.outcome)
 	expect(after.rounds[0].queued).toEqual(before.rounds[0]?.queued)
 	expect(after.rounds[0].claimed?.token).toEqual(expect.any(String))
@@ -1543,8 +1558,8 @@ it('executes the admitted pinned initial root through committed phases and reads
 it('terminally settles real prepare validation failure without later phase effects', async () => {
 	let authoredEffects = 0
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: () => {
 			authoredEffects += 1
 			return { status: 'success', value: 'unused' }
@@ -1556,7 +1571,7 @@ it('terminally settles real prepare validation failure without later phase effec
 	const entered = await enterActualInitialRoot(store, engine.fixtureResolver, engine.fixtureHeartbeat)
 	const expected = {
 		status: 'failure',
-		error: { code: 'validation', boundary: 'input', issues: [{ message: 'is not a string' }] },
+		error: { code: 'validation', boundary: 'input', errors: [{ path: [], messages: ['Must be a string'] }] },
 	}
 	expect(entered).toMatchObject({
 		ok: true,
@@ -1575,9 +1590,9 @@ it('terminally settles real prepare validation failure without later phase effec
 
 it('settles an authored domain error through its real error Pipe and persists matching terminal records', async () => {
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
-		error: v.string().pipe((value) => value.toUpperCase()),
+		input: s.string(),
+		output: s.string(),
+		error: s.string(),
 		run: () => ({ status: 'error', error: 'domain failure' }),
 	})
 	const { store, engine, id } = await createAdmittedRoot(node, 'input')
@@ -1590,13 +1605,13 @@ it('settles an authored domain error through its real error Pipe and persists ma
 	if (!after || !('executed' in after.rounds[0]!)) throw new Error('Expected committed executed Round')
 	expect(after.call.prepared).toMatchObject({ input: 'input' })
 	expect(after.rounds[0].executed.outcome).toEqual({ status: 'error', error: 'domain failure' })
-	expectTerminalPair(after, { status: 'error', error: 'DOMAIN FAILURE' })
+	expectTerminalPair(after, { status: 'error', error: 'domain failure' })
 })
 
 it('settles an authored throw as a real Node execute failure after prepared and executed checkpoints', async () => {
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: () => {
 			throw new Error('authored throw')
 		},
@@ -1619,8 +1634,12 @@ it('settles an authored throw as a real Node execute failure after prepared and 
 
 it('settles output validation failure after preserving the raw authored outcome', async () => {
 	const node = Node.from({
-		input: v.string(),
-		output: v.custom<string>((value) => value === 'accepted', 'Expected accepted output.'),
+		input: s.string(),
+		output: Schema.from<string>('output', (value) =>
+			value === 'accepted'
+				? { valid: true, value }
+				: { valid: false, errors: [{ path: [], messages: ['Expected accepted output.'] }] },
+		),
 		run: () => ({ status: 'success', value: 'rejected' }),
 	})
 	const { store, engine, id } = await createAdmittedRoot(node, 'input')
@@ -1635,7 +1654,11 @@ it('settles output validation failure after preserving the raw authored outcome'
 	expect(after.rounds[0].executed.outcome).toEqual({ status: 'success', value: 'rejected' })
 	expectTerminalPair(after, {
 		status: 'failure',
-		error: { code: 'validation', boundary: 'output', issues: [{ message: 'Expected accepted output.' }] },
+		error: {
+			code: 'validation',
+			boundary: 'output',
+			errors: [{ path: [], messages: ['Expected accepted output.'] }],
+		},
 	})
 })
 
@@ -1643,8 +1666,8 @@ it('settles pinned-load failure against the admitted reference without authored 
 	let authoredEffects = 0
 	const loadedReferences: Array<{ packageId: string; version: string }> = []
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: () => {
 			authoredEffects += 1
 			return { status: 'success', value: 'unused' }
@@ -1698,8 +1721,8 @@ it('holds preparation staged until commit and authored work observes the committ
 	let id = ''
 	const store = new InMemoryStore()
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: async () => {
 			authoredEffects += 1
 			const visible = await store.getCallWithRounds(id)
@@ -1803,8 +1826,8 @@ it('keeps pinned Source loading and authored execution outside Store tx and Clai
 	const store = new InMemoryStore()
 	let admittedId = ''
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: async () => {
 			authoredEffects += 1
 			runStarted.resolve()
@@ -1830,7 +1853,7 @@ it('keeps pinned Source loading and authored execution outside Store tx and Clai
 		},
 	})
 	const admissionEngine = createEngine(store, createResolver(node))
-	const admission = await admissionEngine.admit({ node: rootReference, input: 'input' })
+	const admission = await admissionEngine.admit({ node: rootReference, input: '  input  ' })
 	if (!admission.ok) throw new Error('Expected committed admission')
 	admittedId = admission.value.id
 	const engine = createEngine(store, sourceResolver)
@@ -1879,8 +1902,8 @@ it('commits executed before real Node.settle receives the raw outcome', async ()
 	let settlementCalls = 0
 	let settlementInput: unknown
 	const node = Node.from({
-		input: v.string(),
-		output: v.string().pipe((value) => value.toUpperCase()),
+		input: s.string(),
+		output: s.string(),
 		run: () => ({ status: 'success', value: 'raw' }),
 	})
 	const { store, engine, id } = await createAdmittedRoot(node, 'input')
@@ -1936,7 +1959,7 @@ it('commits executed before real Node.settle receives the raw outcome', async ()
 		})
 		expect(settlementCalls).toBe(1)
 		expect(settlementInput).toEqual(raw)
-		expectTerminalPair(await store.getCallWithRounds(id), { status: 'success', value: 'RAW' })
+		expectTerminalPair(await store.getCallWithRounds(id), { status: 'success', value: 'raw' })
 	} finally {
 		releaseExecutionStage.resolve()
 		releaseAfterExecutionCommit.resolve()
@@ -1958,8 +1981,8 @@ it('maps an actual protected prepare-commit expiry to claim-lost and rolls back 
 	const releasePreparation = deferred()
 	let authoredEffects = 0
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: () => {
 			authoredEffects += 1
 			return { status: 'success', value: 'unused' }
@@ -2015,8 +2038,8 @@ it('maps a named real Store precommit exception to storage and rolls back staged
 	const failure = new Error('real Store transaction failed before commit')
 	let authoredEffects = 0
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: () => {
 			authoredEffects += 1
 			return { status: 'success', value: 'unused' }
@@ -2062,12 +2085,12 @@ it('keeps the matching terminal Call and Round invisible while their real transa
 	let activeCallId = ''
 	const store = new InMemoryStore()
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: () => ({ status: 'success', value: 'terminal' }),
 	})
 	const engine = createEngine(store, createResolver(node), undefined, { intervalMs: 50_000, timeoutMs: 60_000 })
-	const admission = await engine.admit({ node: rootReference, input: 'input' })
+	const admission = await engine.admit({ node: rootReference, input: '  input  ' })
 	if (!admission.ok) throw new Error('Expected committed admission')
 	activeCallId = admission.value.id
 	const originalSaveRoundSettled = store.saveRoundSettled
@@ -2185,8 +2208,8 @@ it('keeps the actual consume loop alive through hints and consumes the next root
 	let publications = 0
 	let unsubscribes = 0
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: async (context) => {
 			effects.push(context.getInput())
 			if (effects.length === 1) {
@@ -2285,8 +2308,8 @@ it('uses real competing consumes to select one claim and prevents a busy winner 
 	let discoveryOpen = true
 	let claimHeld = false
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: async (context) => {
 			const input = context.getInput()
 			effects.push(input)
@@ -2406,8 +2429,8 @@ it('keeps two consume calls on one Engine isolated and scans after timed subscri
 	let subscriptionAttempts = 0
 	let scans = 0
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: (context) => {
 			effects.push(context.getInput())
 			return { status: 'success', value: context.getInput() }
@@ -2574,8 +2597,8 @@ it('drains actual attempt and subscription cleanup independently on managed cons
 		return clear(timer)
 	})
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: async () => {
 			runStarted.resolve()
 			await releaseRun.promise
@@ -2668,16 +2691,16 @@ it('resolves a managed idle exit without leaving its actual timer or subscriptio
 it('returns child terminal outcomes directly and propagates a refused child read as claim-lost', async () => {
 	const observedOutcomes: unknown[] = []
 	const parentNode = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: async (context) => {
 			observedOutcomes.push(await context.getChildOutcome('child'))
 			return { status: 'success', value: 'parent' }
 		},
 	})
 	const childNode = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: () => ({ status: 'success', value: 'child terminal' }),
 	})
 	const store = new InMemoryStore()
@@ -2716,8 +2739,8 @@ it('returns child terminal outcomes directly and propagates a refused child read
 	const refusalObserved: unknown[] = []
 	let refusedScope: ClaimScopePort | undefined
 	const refusalNode = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: async (context) => {
 			refusalObserved.push(await context.getChildOutcome('refused'))
 			return { status: 'success', value: 'parent' }
@@ -2761,8 +2784,8 @@ it('closes the ClaimScope after an explicit expired-child guard and rejects queu
 	const observedExpiry: boolean[] = []
 	let authoredEffects = 0
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: async (context) => {
 			authoredEffects += 1
 			now = 61_001
@@ -2780,7 +2803,7 @@ it('closes the ClaimScope after an explicit expired-child guard and rejects queu
 	let queuedHeartbeat: ReturnType<ClaimScopePort['heartbeat']> | undefined
 	Date.now = () => now
 	try {
-		const admission = await engine.admit({ node: rootReference, input: 'input' })
+		const admission = await engine.admit({ node: rootReference, input: '  input  ' })
 		if (!admission.ok) throw new Error('Expected committed root admission')
 		store.isDue = async (deadline) => {
 			const due = await originalIsDue(deadline)
@@ -2822,7 +2845,7 @@ it('closes the ClaimScope after an explicit expired-child guard and rejects queu
 		expect(laterOperationEntered).toBe(false)
 		expect(await scope.close()).toEqual({ type: 'claim-lost' })
 		const after = await store.getCallWithRounds(admission.value.id)
-		expect(after?.call.prepared).toMatchObject({ input: 'input' })
+		expect(after?.call.prepared).toMatchObject({ input: '  input  ' })
 		expect(after?.call.settled).toBeUndefined()
 		expect(after?.rounds[0]?.settled).toBeUndefined()
 		if (after && 'executed' in after.rounds[0]!) expect(after.rounds[0].executed).toBeUndefined()
@@ -2849,8 +2872,8 @@ it('forwards a handled consumer-attempt failure before an unreachable stage and 
 	let failNextScan = false
 	let observeRetryAttempt = false
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: (context) => {
 			effects.push(context.getInput())
 			return { status: 'success', value: context.getInput() }
@@ -2949,8 +2972,8 @@ it('keeps the actual consumer live after precommit storage rollback and processe
 	const callbacks: Array<() => void> = []
 	const effects: string[] = []
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: (context) => {
 			effects.push(context.getInput())
 			return { status: 'success', value: context.getInput() }
@@ -3057,8 +3080,8 @@ it.each([1, 2, 3])('keeps same-Engine consumers competing for one root (%i)', as
 	let secondCallId: string | undefined
 	let claimHeld = false
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: async (context) => {
 			const input = context.getInput()
 			effects.push({ consumer: consumerContext.getStore(), input })
@@ -3357,8 +3380,8 @@ it('delays subscription retry until timed scan and handles the next root after c
 	let firstRootId = ''
 	let callback: (() => void) | undefined
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: (context) => {
 			effects.push(context.getInput())
 			return { status: 'success', value: context.getInput() }
@@ -3437,8 +3460,8 @@ it('commits a prepare failure before claim release and drains a queued real hear
 	const releaseTerminal = deferred()
 	let heartbeatWrites = 0
 	const node = Node.from({
-		input: v.string(),
-		output: v.string(),
+		input: s.string(),
+		output: s.string(),
 		run: () => ({ status: 'success', value: 'unused' }),
 	})
 	const engine = createEngine(store, createResolver(node), undefined, { intervalMs: 10, timeoutMs: 1_000 }, () => {
@@ -3469,7 +3492,7 @@ it('commits a prepare failure before claim release and drains a queued real hear
 		releaseTerminal.resolve()
 		expectTerminalPair(await terminal, {
 			status: 'failure',
-			error: { code: 'validation', boundary: 'input', issues: [{ message: 'is not a string' }] },
+			error: { code: 'validation', boundary: 'input', errors: [{ path: [], messages: ['Must be a string'] }] },
 		})
 		await vi.waitFor(() => expect([...engineResponsibility(engine).consumers][0]?.waiting).toBe(true))
 		expect(heartbeatWrites).toBe(0)

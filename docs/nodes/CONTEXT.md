@@ -25,9 +25,16 @@ A reference naming the explicit Source, Package, Node and selected exact version
 **Node Metadata**:
 A Node's lookup name and description, separate from its executable instance.
 
+**AnyNode**:
+An erased type for a heterogeneous Node value crossing Source, resolver, and provider-catalog boundaries. Precise Nodes constructed with `Node.from` assign directly to `AnyNode`; this does not widen their inferred local type. Runtime admission continues to use Valleyed's native `v.instanceOf(Node)` check.
+
+**Schema**:
+A reusable value validator. Node input, output, domain-error, and continuation contracts use Schemas without transforming the submitted value; raw and processed payloads retain the same value type. The generic framework and Gorchestra's shared Types and Rules are separate packages.
+
 ## Relationships
 
 - **Package → Node**: A Package exports Nodes that supply executable behavior; usages and AST descriptions do not construct alternate Node implementations.
 - **Source → Package Version → Node**: A Source provides Package and version metadata, interprets selectors when selecting a version, and retrieves a Node at an exact version and name. Metadata browsing remains separate from Node execution.
 - **Node → host**: A Node owns stateless `prepare`, `execute` and `settle` phases; its authored callback is `run`. The host supplies structural contexts and owns Call/Round admission, retained evidence, wait/schedule resumption and keyed child admission/terminal joins. Child keys are scoped to the parent Call across its Rounds.
 - **Node Reference → Pinned Node Reference**: Resolving a request captures the selected version as a separate pinned identity; later exact loading uses that captured identity rather than repeating selection.
+- **Node → Schema**: A Node declares Schemas for its four value contracts. Valleyed remains in use for protocol, acquisition, child-request, and outcome-envelope validation.
