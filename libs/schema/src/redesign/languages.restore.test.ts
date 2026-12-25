@@ -1,25 +1,26 @@
 import { PipeError, v } from 'valleyed'
 import { expect, it } from 'vitest'
 
-import { MaybeString, MaybeSchema, MaybeList } from './arguments.fixtures.test.js'
+import { MaybeList, MaybeSchema, MaybeString } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
 import { Codec } from './codecs.js'
 import { Language } from './languages.js'
 import { Rule } from './rules.js'
 import { Schema, type SchemaDescription, type SchemaFactory } from './schemas.js'
 import { Type, type TypeAuthoring } from './types.js'
+import { type UseFactory } from './uses.js'
 
-const append = Rule.from<SchemaFactory<string, [suffix: string], false>>({
+const append = Rule.from<UseFactory<string, [suffix: string], false>>({
 	arguments: [Argument.string()],
 	async: false,
 	compile: (suffix) => (value, ctx) => ctx.valid(String(value) + suffix),
 })
-const upper = Rule.from<SchemaFactory<string, [], false>>({
+const upper = Rule.from<UseFactory<string, [], false>>({
 	arguments: [],
 	async: false,
 	compile: () => (value, ctx) => ctx.valid(String(value).toUpperCase()),
 })
-const replace = Rule.from<SchemaFactory<string, [child: Schema<unknown, Record<never, never>, boolean>], false>>({
+const replace = Rule.from<UseFactory<string, [child: Schema<unknown, Record<never, never>, boolean>], false>>({
 	arguments: [Argument.schema<unknown, boolean>()],
 	async: false,
 	compile: (child) => (_value, ctx) => ctx.valid(child.describe().type),
@@ -68,18 +69,18 @@ it('restores Type arguments, ordered one-use Rules, and instance metadata', asyn
 	expect(await restored.validateAsync('x')).toEqual({ valid: true, value: 'PREFIX:XA' })
 	const reversed = language.restore({
 		type: 'text',
-		rules: [{ type: 'upper' }, { type: 'append', arguments: ['a'] }],
+		uses: [{ type: 'upper' }, { type: 'append', arguments: ['a'] }],
 	})
 	expect(await reversed.validateAsync('x')).toEqual({ valid: true, value: 'Xa' })
 	const labeled = language.restore({
 		type: 'text',
-		rules: [{ type: 'append', arguments: ['!'], label: 'Rule', description: 'Application' }],
+		uses: [{ type: 'append', arguments: ['!'], label: 'Rule', description: 'Application' }],
 		label: 'Parent',
 		description: 'Root',
 	})
 	expect(labeled.describe()).toStrictEqual({
 		type: 'text',
-		rules: [{ type: 'append', arguments: ['!'], label: 'Rule', description: 'Application' }],
+		uses: [{ type: 'append', arguments: ['!'], label: 'Rule', description: 'Application' }],
 		label: 'Parent',
 		description: 'Root',
 	})
@@ -144,12 +145,42 @@ it('restores Schema arguments supplied to Rules', async () => {
 	const restored = language.restore({
 		type: 'text',
 		arguments: [],
-		rules: [{ type: 'replace', arguments: [child.describe()] }],
+		uses: [{ type: 'replace', arguments: [child.describe()] }],
 	})
 
 	expect(restored.describe()).toStrictEqual(original.describe())
 	expect(restored.async).toBe(false)
 	expect(await restored.validateAsync('ignored')).toEqual({ valid: true, value: 'number' })
+})
+
+it('restores a Schema used as a use with its nested uses', async () => {
+	const upper = Rule.from<UseFactory<string, [], false>>({
+		arguments: [],
+		async: false,
+		compile: () => (value, ctx) => ctx.valid(String(value).toUpperCase()),
+	})
+	const child = Type.from<TypeAuthoring<string, [], false, { upper: typeof upper }>, { upper: typeof upper }>({
+		arguments: [],
+		async: false,
+		compile: () => (value, ctx) => ctx.valid(String(value)),
+		rules: { upper },
+	})
+	const parent = Type.from<TypeAuthoring<string, [], false, { child: typeof child }>, { child: typeof child }>({
+		arguments: [],
+		async: false,
+		compile: () => (value, ctx) => ctx.valid(String(value)),
+		rules: { child },
+	})
+	const nested = child.use('child')().upper().metadata({ label: 'Child' })
+	const original = parent.use('parent')().chain('child', nested)
+	const nestedLanguage = Language.from({ types: { parent }, codecs: {} })
+	const restored = nestedLanguage.restore(original.describe())
+
+	expect(restored.describe()).toEqual({
+		type: 'parent',
+		uses: [{ type: 'child', label: 'Child', uses: [{ type: 'upper' }] }],
+	})
+	expect(await restored.validateAsync('value')).toEqual({ valid: true, value: 'VALUE' })
 })
 
 it('preflights Rule names and restored arguments before compiling the owning Type', () => {
@@ -172,18 +203,18 @@ it('preflights Rule names and restored arguments before compiling the owning Typ
 	})
 	const countedLanguage = Language.from({ types: { counted }, codecs: {} })
 
-	expect(() => countedLanguage.restore({ type: 'counted', rules: [{ type: 'unknown' }] })).toThrow(PipeError)
-	expect(() => countedLanguage.restore({ type: 'counted', rules: [{ type: 'upper' }, { type: 'upper' }] })).toThrow(
+	expect(() => countedLanguage.restore({ type: 'counted', uses: [{ type: 'unknown' }] })).toThrow(PipeError)
+	expect(() => countedLanguage.restore({ type: 'counted', uses: [{ type: 'upper' }, { type: 'upper' }] })).toThrow(
 		PipeError,
 	)
-	expect(() => countedLanguage.restore({ type: 'counted', rules: [{ type: 'append' }] })).toThrow(
+	expect(() => countedLanguage.restore({ type: 'counted', uses: [{ type: 'append' }] })).toThrow(
 		expect.objectContaining({
 			messages: expect.arrayContaining([
 				expect.objectContaining({ message: 'Missing required Rule arguments' }),
 			]) as unknown,
 		}),
 	)
-	expect(() => countedLanguage.restore({ type: 'counted', rules: [{ type: 'append', arguments: [3] }] })).toThrow(
+	expect(() => countedLanguage.restore({ type: 'counted', uses: [{ type: 'append', arguments: [3] }] })).toThrow(
 		PipeError,
 	)
 	expect(() => countedLanguage.restore({ type: 'counted', arguments: [3] })).toThrow(
@@ -194,7 +225,7 @@ it('preflights Rule names and restored arguments before compiling the owning Typ
 		}),
 	)
 	expect(compilations).toBe(0)
-	const restored = countedLanguage.restore({ type: 'counted', rules: [{ type: 'append', arguments: ['!'] }] })
+	const restored = countedLanguage.restore({ type: 'counted', uses: [{ type: 'append', arguments: ['!'] }] })
 	expect(restored).toBeInstanceOf(Schema)
 	expect(compilations).toBe(1)
 	expect(executions).toBe(0)
@@ -205,7 +236,7 @@ it.each(['missing', 'toString', 'constructor', '__proto__'])('rejects unregister
 })
 
 it.each(['missing', 'toString', 'constructor', '__proto__'])('rejects unregistered Rule names: %s', (type) => {
-	expect(() => language.restore({ type: 'text', arguments: [], rules: [{ type, arguments: [] }] })).toThrow(PipeError)
+	expect(() => language.restore({ type: 'text', arguments: [], uses: [{ type, arguments: [] }] })).toThrow(PipeError)
 })
 
 it.each([
@@ -215,8 +246,8 @@ it.each([
 	{},
 	{ type: 3 },
 	{ type: 'text', arguments: {} },
-	{ type: 'text', arguments: [], rules: {} },
-	{ type: 'text', arguments: [], rules: [null] },
+	{ type: 'text', arguments: [], uses: {} },
+	{ type: 'text', arguments: [], uses: [null] },
 	{ type: 'text', arguments: [], label: 3 },
 	{ type: 'text', arguments: [], description: false },
 ])('rejects malformed recipes at the recipe pipe boundary: %j', (recipe) => {
@@ -224,23 +255,28 @@ it.each([
 })
 
 it('strips undeclared recipe fields without using them as capabilities', () => {
-	const recipe = { type: 'text', arguments: [], async: true, rules: [{ type: 'upper', arguments: [], async: true }] }
+	const recipe = {
+		type: 'text',
+		arguments: [],
+		async: true,
+		uses: [{ type: 'upper', arguments: [], async: true }],
+	}
 	const restored = language.restore(recipe)
 
 	expect(restored.async).toBe(false)
-	expect(restored.describe()).toStrictEqual({ type: 'text', rules: [{ type: 'upper' }] })
+	expect(restored.describe()).toStrictEqual({ type: 'text', uses: [{ type: 'upper' }] })
 })
 
 it('does not mutate or consume the supplied recipe', () => {
 	const arguments_ = ['prefix:']
 	const ruleArguments = ['!']
-	const application = { type: 'append', arguments: ruleArguments }
-	const rules = [application]
-	const recipe: SchemaDescription = { type: 'text', arguments: arguments_, rules, label: 'Immutable' }
+	const use = { type: 'append', arguments: ruleArguments }
+	const uses = [use]
+	const recipe: SchemaDescription = { type: 'text', arguments: arguments_, uses, label: 'Immutable' }
 	Object.freeze(arguments_)
 	Object.freeze(ruleArguments)
-	Object.freeze(application)
-	Object.freeze(rules)
+	Object.freeze(use)
+	Object.freeze(uses)
 	Object.freeze(recipe)
 	const first = language.restore(recipe)
 	const second = language.restore(recipe)
@@ -274,7 +310,7 @@ it('wraps compiler failures as PipeError without retrying', () => {
 it('wraps applied Rule compiler failures as PipeError without retrying', () => {
 	const failure = new Error('Rule compiler failed')
 	let calls = 0
-	const broken = Rule.from<SchemaFactory<string, [], false>>({
+	const broken = Rule.from<UseFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -289,7 +325,7 @@ it('wraps applied Rule compiler failures as PipeError without retrying', () => {
 	const brokenLanguage = Language.from({ types: { text: withBroken }, codecs: {} })
 
 	expect(() =>
-		brokenLanguage.restore({ type: 'text', arguments: [], rules: [{ type: 'broken', arguments: [] }] }),
+		brokenLanguage.restore({ type: 'text', arguments: [], uses: [{ type: 'broken', arguments: [] }] }),
 	).toThrow(
 		expect.objectContaining({
 			messages: expect.arrayContaining([expect.objectContaining({ message: failure.message })]) as unknown,

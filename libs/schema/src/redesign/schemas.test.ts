@@ -4,8 +4,9 @@ import { MaybeString, MaybeSchema } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
 import { ArgumentValue } from './argumentValues.js'
 import { Rule } from './rules.js'
-import { Schema, type SchemaFactory } from './schemas.js'
+import { Schema } from './schemas.js'
 import { Type, type TypeAuthoring } from './types.js'
+import { Use, type UseFactory } from './uses.js'
 import { Validator, type Runnable, type ValidatorFn } from './validators.js'
 
 const text = new Validator<string, [], false>(
@@ -26,13 +27,12 @@ function factory<Value, Args extends unknown[], Async extends boolean>(
 	},
 ) {
 	return (...args: Args) =>
-		Schema.from({
+		Use.from({
 			type: name,
 			validator,
 			arguments: args.map((value, index) => descriptors[index]!.value(value)) as {
 				[Index in keyof Args]: ArgumentValue<Args[Index], unknown>
 			},
-			rules: {},
 		})
 }
 
@@ -43,7 +43,7 @@ it('binds argument values once and keeps metadata copies independent', () => {
 		return (value, ctx) => ctx.valid(prefix + String(value))
 	}, false)
 	const args: [ArgumentValue<string, string>] = [Argument.string().value('prefix:')]
-	const original = Schema.from({ type: 'prefixed', validator: prefixed, arguments: args, rules: {} })
+	const original = Schema.from({ type: 'prefixed', validator: prefixed, arguments: args, availableUses: {} })
 	const described = original.metadata({ label: 'Prefixed' })
 	args[0] = Argument.string().value('changed:')
 	const description = { type: 'prefixed', arguments: ['prefix:'] }
@@ -80,7 +80,7 @@ it('compiles raw values once without describing arguments or recompiling metadat
 				return value
 			}),
 		],
-		rules: {
+		availableUses: {
 			min: (value: number) =>
 				Schema.from({
 					type: 'min',
@@ -91,7 +91,7 @@ it('compiles raw values once without describing arguments or recompiling metadat
 							return value
 						}),
 					],
-					rules: {},
+					availableUses: {},
 				}),
 		},
 	})
@@ -105,7 +105,7 @@ it('compiles raw values once without describing arguments or recompiling metadat
 	expect(checked.describe()).toEqual({
 		type: 'prefixed',
 		arguments: ['prefix:'],
-		rules: [{ type: 'min', arguments: [8] }],
+		uses: [{ type: 'min', arguments: [8] }],
 		label: 'Checked',
 	})
 	expect(descriptions).toBe(2)
@@ -121,13 +121,13 @@ it('preserves omitted optional arguments and explicitly supplied undefined value
 		type: 'omitted',
 		validator: configurable,
 		arguments: [Argument.string().value('prefix:')],
-		rules: {},
+		availableUses: {},
 	})
 	const explicit = Schema.from({
 		type: 'explicit',
 		validator: configurable,
 		arguments: [Argument.string().value('prefix:'), new MaybeString().value(undefined)],
-		rules: {},
+		availableUses: {},
 	})
 
 	expect(arities).toEqual([1, 2])
@@ -149,7 +149,7 @@ it('keeps configuration argument types independent of the validated value type',
 		type: 'minimumText',
 		validator: minimum,
 		arguments: [Argument.number().value(2)],
-		rules: {},
+		availableUses: {},
 	})
 
 	expect(schema.validate('abc')).toEqual({ valid: true, value: 'abc' })
@@ -157,7 +157,7 @@ it('keeps configuration argument types independent of the validated value type',
 })
 
 it('provides immutable fluent chains and describes only names, values, and instance metadata', () => {
-	const minimum = Rule.from<SchemaFactory<string, [minimum: number], false>>({
+	const minimum = Rule.from<UseFactory<string, [minimum: number], false>>({
 		label: 'Minimum length',
 		description: 'Minimum characters',
 		arguments: [Argument.number({ label: 'Minimum' })],
@@ -167,7 +167,7 @@ it('provides immutable fluent chains and describes only names, values, and insta
 				? ctx.valid(value)
 				: ctx.invalid([{ path: [], messages: ['Too short'] }]),
 	})
-	const maximum = Rule.from<SchemaFactory<string, [maximum: number], false>>({
+	const maximum = Rule.from<UseFactory<string, [maximum: number], false>>({
 		label: 'Maximum length',
 		arguments: [Argument.number({ label: 'Maximum' })],
 		async: false,
@@ -180,7 +180,10 @@ it('provides immutable fluent chains and describes only names, values, and insta
 		type: 'string',
 		validator: text,
 		arguments: [],
-		rules: { min: factory('min', minimum, [Argument.number()]), max: factory('max', maximum, [Argument.number()]) },
+		availableUses: {
+			min: factory('min', minimum, [Argument.number()]),
+			max: factory('max', maximum, [Argument.number()]),
+		},
 	})
 	const checked = original.min(2).max(4).metadata({ description: 'Short text' })
 
@@ -193,7 +196,7 @@ it('provides immutable fluent chains and describes only names, values, and insta
 	expect(original.describe()).toEqual({ type: 'string' })
 	expect(checked.describe()).toEqual({
 		type: 'string',
-		rules: [
+		uses: [
 			{ type: 'min', arguments: [2] },
 			{ type: 'max', arguments: [4] },
 		],
@@ -220,7 +223,10 @@ it('removes used methods at runtime while preserving unused methods and original
 		type: 'string',
 		validator: text,
 		arguments: [],
-		rules: { min: factory('min', minimum, [Argument.number()]), max: factory('max', maximum, [Argument.number()]) },
+		availableUses: {
+			min: factory('min', minimum, [Argument.number()]),
+			max: factory('max', maximum, [Argument.number()]),
+		},
 	})
 	const first = original.min(1)
 	const annotated = first.metadata({ label: 'First' })
@@ -238,16 +244,16 @@ it('removes used methods at runtime while preserving unused methods and original
 	expect(complete.describe()).toEqual({
 		type: 'string',
 		label: 'First',
-		rules: [
+		uses: [
 			{ type: 'min', arguments: [1] },
 			{ type: 'max', arguments: [3] },
 		],
 	})
-	expect(original.min(2).describe().rules).toEqual([{ type: 'min', arguments: [2] }])
+	expect(original.min(2).describe().uses).toEqual([{ type: 'min', arguments: [2] }])
 })
 
 it('uses a Type’s factories while returning detached reconstruction recipes', () => {
-	const minimum = Rule.from<SchemaFactory<string, [minimum: number], false>>({
+	const minimum = Rule.from<UseFactory<string, [minimum: number], false>>({
 		label: 'Minimum length',
 		arguments: [Argument.number({ label: 'Minimum' })],
 		async: false,
@@ -273,15 +279,15 @@ it('uses a Type’s factories while returning detached reconstruction recipes', 
 		type: 'string',
 		validator: type,
 		arguments: [maximum.value(4)],
-		rules: { min: factory('min', type.rules.min, [Argument.number()]) },
+		availableUses: { min: factory('min', type.rules.min, [Argument.number()]) },
 	}).min(3)
-	const expected = { type: 'string', arguments: [4], rules: [{ type: 'min', arguments: [3] }] }
+	const expected = { type: 'string', arguments: [4], uses: [{ type: 'min', arguments: [3] }] }
 	const description = schema.describe()
 
 	expect(description).toEqual(expected)
 	description.arguments![0] = 99
-	description.rules![0]!.type = 'Changed'
-	description.rules![0]!.arguments![0] = 99
+	description.uses![0]!.type = 'Changed'
+	description.uses![0]!.arguments![0] = 99
 	expect(schema.describe()).toEqual(expected)
 	expect(minimum.describe().arguments?.[0]?.label).toBe('Minimum')
 	expect(maximum.describe().label).toBe('Maximum')
@@ -300,7 +306,7 @@ it('describes nested Schema values in lists and records without executing them',
 			true,
 		),
 		arguments: [],
-		rules: {},
+		availableUses: {},
 	}).metadata({ label: 'Child' })
 	const parent = Schema.from({
 		type: 'parent',
@@ -318,7 +324,7 @@ it('describes nested Schema values in lists and records without executing them',
 			Argument.record(Argument.schema<string, true>()).value({ named: child }),
 			new MaybeSchema<string, true>(true).value(undefined),
 		],
-		rules: {},
+		availableUses: {},
 	})
 	const expectedChild = { type: 'child', label: 'Child' }
 
@@ -365,7 +371,7 @@ it('propagates an argument describer failure without executing its value', () =>
 				throw failure
 			}),
 		],
-		rules: {},
+		availableUses: {},
 	})
 
 	expect(() => parent.describe()).toThrow(failure)
@@ -373,7 +379,7 @@ it('propagates an argument describer failure without executing its value', () =>
 })
 
 it('binds a Type used as a Rule without applying or serializing its available definitions', () => {
-	const unapplied = Rule.from<SchemaFactory<string, [], false>>({
+	const unapplied = Rule.from<UseFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => (_value, ctx) => ctx.invalid([{ path: [], messages: ['Must not run'] }]),
@@ -396,18 +402,18 @@ it('binds a Type used as a Rule without applying or serializing its available de
 		type: 'string',
 		validator: text,
 		arguments: [],
-		rules: { constraint: factory('constraint', constraint, [Argument.number()]) },
+		availableUses: { constraint: factory('constraint', constraint, [Argument.number()]) },
 	}).constraint(2)
 
 	expect(schema.validate('text')).toEqual({ valid: true, value: 'text' })
-	expect(schema.describe().rules).toEqual([{ type: 'constraint', arguments: [2] }])
+	expect(schema.describe().uses).toEqual([{ type: 'constraint', arguments: [2] }])
 	expect(constraint.describe().label).toBe('Type constraint')
 	expect(constraint.describe().rules).toEqual({ unapplied: unapplied.describe() })
 })
 
 it('describes only supplied Rule values and preserves optional argument arity', () => {
 	const arities: number[] = []
-	const check = Rule.from<SchemaFactory<string, [minimum: number, message?: string], false>>({
+	const check = Rule.from<UseFactory<string, [minimum: number, message?: string], false>>({
 		label: 'Check',
 		arguments: [Argument.number(), new MaybeString({ label: 'Message' })],
 		async: false,
@@ -423,16 +429,16 @@ it('describes only supplied Rule values and preserves optional argument arity', 
 		type: 'string',
 		validator: text,
 		arguments: [],
-		rules: { check: factory('check', check, [Argument.number(), new MaybeString()]) },
+		availableUses: { check: factory('check', check, [Argument.number(), new MaybeString()]) },
 	})
 	const omitted = original.check(2)
 	const explicit = original.check(2, undefined)
 	const custom = original.check(2, 'Custom')
 
 	expect(arities).toEqual([1, 2, 2])
-	expect(omitted.describe().rules).toEqual([{ type: 'check', arguments: [2] }])
-	expect(explicit.describe().rules?.[0]?.arguments).toEqual([2, undefined])
-	expect(custom.describe().rules?.[0]?.arguments).toEqual([2, 'Custom'])
+	expect(omitted.describe().uses).toEqual([{ type: 'check', arguments: [2] }])
+	expect(explicit.describe().uses?.[0]?.arguments).toEqual([2, undefined])
+	expect(custom.describe().uses?.[0]?.arguments).toEqual([2, 'Custom'])
 	expect(custom.validate('x')).toEqual({
 		valid: false,
 		error: expect.objectContaining({ errors: [{ path: [], messages: ['Custom'] }] }) as unknown,
@@ -441,7 +447,7 @@ it('describes only supplied Rule values and preserves optional argument arity', 
 
 it.each([false, true])('preserves outputs, Rule order, and merged failures in async mode=%s', async (async) => {
 	const calls: string[] = []
-	const trim = Rule.from<SchemaFactory<string, [], false>>({
+	const trim = Rule.from<UseFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => {
@@ -449,7 +455,7 @@ it.each([false, true])('preserves outputs, Rule order, and merged failures in as
 			return ctx.valid(String(value).trim())
 		},
 	})
-	const fail = Rule.from<SchemaFactory<string, [message: string], false>>({
+	const fail = Rule.from<UseFactory<string, [message: string], false>>({
 		arguments: [Argument.string()],
 		async: false,
 		compile: (message) => (_value, ctx) => {
@@ -457,7 +463,7 @@ it.each([false, true])('preserves outputs, Rule order, and merged failures in as
 			return ctx.invalid([{ path: ['field'], messages: [message] }])
 		},
 	})
-	const observe = Rule.from<SchemaFactory<string, [], false>>({
+	const observe = Rule.from<UseFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => {
@@ -469,7 +475,7 @@ it.each([false, true])('preserves outputs, Rule order, and merged failures in as
 		type: 'string',
 		validator: text,
 		arguments: [],
-		rules: {
+		availableUses: {
 			trim: factory('trim', trim, []),
 			first: factory('first', fail, [Argument.string()]),
 			second: factory('second', fail, [Argument.string()]),
@@ -498,7 +504,7 @@ it.each([false, true])('preserves outputs, Rule order, and merged failures in as
 
 it('promotes applied async Rules and retains capability after removing their methods', async () => {
 	let calls = 0
-	const delayed = Rule.from<SchemaFactory<string, [], true>>({
+	const delayed = Rule.from<UseFactory<string, [], true>>({
 		label: 'Delayed',
 		arguments: [],
 		async: true,
@@ -511,7 +517,7 @@ it('promotes applied async Rules and retains capability after removing their met
 		type: 'string',
 		validator: text,
 		arguments: [],
-		rules: { delayed: factory('delayed', delayed, []) },
+		availableUses: { delayed: factory('delayed', delayed, []) },
 	})
 	const checked = original.delayed().metadata({ label: 'Async' })
 
@@ -521,7 +527,7 @@ it('promotes applied async Rules and retains capability after removing their met
 	expect(() => Reflect.apply(checked.validate, checked, ['value'])).toThrow(/asynchronous Schema/)
 	expect('delayed' in checked).toBe(false)
 	expect(calls).toBe(0)
-	expect(checked.describe().rules).toEqual([{ type: 'delayed' }])
+	expect(checked.describe().uses).toEqual([{ type: 'delayed' }])
 	expect(await checked.validateAsync('value')).toEqual({ valid: true, value: 'value' })
 	expect(calls).toBe(1)
 })
@@ -538,7 +544,7 @@ it('executes children through the selected context without inspecting argument c
 			true,
 		),
 		arguments: [],
-		rules: {},
+		availableUses: {},
 	})
 	const composite = new Validator<string, [child: Schema<string, Record<never, never>, true>], false>(
 		(child) => (value, ctx) => (value === 'skip' ? ctx.valid(value) : ctx.run(child, value)),
@@ -548,7 +554,7 @@ it('executes children through the selected context without inspecting argument c
 		type: 'parent',
 		validator: composite,
 		arguments: [Argument.schema<string, true>().value(child)],
-		rules: {},
+		availableUses: {},
 	})
 
 	expectTypeOf<typeof parent.async>().toEqualTypeOf<false>()
@@ -572,9 +578,9 @@ it('does not promote a Rule merely because its supplied child is async', async (
 			true,
 		),
 		arguments: [],
-		rules: {},
+		availableUses: {},
 	})
-	const check = Rule.from<SchemaFactory<string, [child: Schema<string, Record<never, never>, true>], false>>({
+	const check = Rule.from<UseFactory<string, [child: Schema<string, Record<never, never>, true>], false>>({
 		arguments: [Argument.schema<string, true>()],
 		async: false,
 		compile: (child) => (value, ctx) => (value === 'skip' ? ctx.valid(value) : ctx.run(child, value)),
@@ -583,11 +589,11 @@ it('does not promote a Rule merely because its supplied child is async', async (
 		type: 'string',
 		validator: text,
 		arguments: [],
-		rules: { check: factory('check', check, [Argument.schema<string, true>()]) },
+		availableUses: { check: factory('check', check, [Argument.schema<string, true>()]) },
 	}).check(child)
 
 	expectTypeOf<typeof parent.async>().toEqualTypeOf<false>()
-	expect(parent.describe().rules?.[0]?.arguments).toEqual([{ type: 'child' }])
+	expect(parent.describe().uses?.[0]?.arguments).toEqual([{ type: 'child' }])
 	expect(parent.validate('skip')).toEqual({ valid: true, value: 'skip' })
 	expect(() => parent.validate('run')).toThrow(/asynchronous child/)
 	expect(calls).toBe(0)
@@ -605,7 +611,7 @@ it('rejects undeclared thenables synchronously without retrying validators', () 
 			}) as unknown as ValidatorFn<string, false>,
 		false,
 	)
-	const schema = Schema.from({ type: 'dishonest', validator: dishonest, arguments: [], rules: {} })
+	const schema = Schema.from({ type: 'dishonest', validator: dishonest, arguments: [], availableUses: {} })
 
 	expect(() => schema.validate('value')).toThrow(/thenable/)
 	expect(calls).toBe(1)
@@ -614,7 +620,7 @@ it('rejects undeclared thenables synchronously without retrying validators', () 
 it('propagates bound Rule exceptions and rejections without retrying them', async () => {
 	const thrown = new Error('Original Rule failure')
 	let calls = 0
-	const throwing = Rule.from<SchemaFactory<string, [], false>>({
+	const throwing = Rule.from<UseFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => () => {
@@ -626,14 +632,14 @@ it('propagates bound Rule exceptions and rejections without retrying them', asyn
 		type: 'string',
 		validator: text,
 		arguments: [],
-		rules: { throwing: factory('throwing', throwing, []) },
+		availableUses: { throwing: factory('throwing', throwing, []) },
 	}).throwing()
 
 	expect(() => sync.validate('value')).toThrow(thrown)
 	await expect(sync.validateAsync('value')).rejects.toBe(thrown)
 	expect(calls).toBe(2)
 	calls = 0
-	const rejecting = Rule.from<SchemaFactory<string, [], true>>({
+	const rejecting = Rule.from<UseFactory<string, [], true>>({
 		arguments: [],
 		async: true,
 		compile: () => () => {
@@ -645,7 +651,7 @@ it('propagates bound Rule exceptions and rejections without retrying them', asyn
 		type: 'string',
 		validator: text,
 		arguments: [],
-		rules: { rejecting: factory('rejecting', rejecting, []) },
+		availableUses: { rejecting: factory('rejecting', rejecting, []) },
 	}).rejecting()
 
 	await expect(async.validateAsync('value')).rejects.toBe(thrown)
@@ -653,7 +659,7 @@ it('propagates bound Rule exceptions and rejections without retrying them', asyn
 })
 
 it('does not turn an empty returned Rule failure into success', () => {
-	const fail = Rule.from<SchemaFactory<string, [], false>>({
+	const fail = Rule.from<UseFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => (_value, ctx) => ctx.invalid([]),
@@ -662,7 +668,7 @@ it('does not turn an empty returned Rule failure into success', () => {
 		type: 'string',
 		validator: text,
 		arguments: [],
-		rules: { fail: factory('fail', fail, []) },
+		availableUses: { fail: factory('fail', fail, []) },
 	}).fail()
 
 	expect(schema.validate('value')).toEqual({
@@ -671,8 +677,98 @@ it('does not turn an empty returned Rule failure into success', () => {
 	})
 })
 
-it('refuses Rule names that collide with Schema members', () => {
-	const rule = Rule.from<SchemaFactory<string, [], false>>({
+it('chains bound Uses while retaining remaining fluent methods and metadata', () => {
+	const firstUse = Use.from({ type: 'first', validator: text, arguments: [], label: 'First' })
+	const secondUse = Use.from({ type: 'second', validator: text, arguments: [], description: 'Second' })
+	const original = Schema.from({
+		type: 'text',
+		validator: text,
+		arguments: [],
+		availableUses: { first: () => firstUse, second: () => secondUse },
+	})
+	const first = original.chain('first', firstUse).metadata({ label: 'Parent' })
+	const complete = first.second()
+
+	expectTypeOf<typeof first.async>().toEqualTypeOf<false>()
+	expectTypeOf<typeof first.second>().toBeFunction()
+	expect(original.describe()).toEqual({ type: 'text' })
+	expect('first' in first).toBe(false)
+	expect('second' in first).toBe(true)
+	expect(complete.describe()).toEqual({
+		type: 'text',
+		label: 'Parent',
+		uses: [
+			{ type: 'first', label: 'First' },
+			{ type: 'second', description: 'Second' },
+		],
+	})
+	expect(complete.validate('value')).toEqual({ valid: true, value: 'value' })
+})
+
+it('keeps indeterminate async capability synchronized between direct and fluent chaining', async () => {
+	let calls = 0
+	const validator = new Validator<string, [], boolean>(
+		() => async (value, ctx) => {
+			calls += 1
+			return ctx.valid(String(await Promise.resolve(value)))
+		},
+		true,
+	)
+	const maybe = Use.from({ type: 'maybe', validator, arguments: [] })
+	const original = Schema.from({
+		type: 'text',
+		validator: text,
+		arguments: [],
+		availableUses: { maybe: () => maybe },
+	})
+	const direct = original.chain('maybe', maybe)
+	const fluent = original.maybe()
+
+	expectTypeOf<typeof direct.async>().toEqualTypeOf<boolean>()
+	expectTypeOf<typeof fluent.async>().toEqualTypeOf<boolean>()
+	expectTypeOf<typeof direct.validate>().toEqualTypeOf<never>()
+	expectTypeOf<typeof fluent.validate>().toEqualTypeOf<never>()
+	expect(direct.async).toBe(true)
+	expect(() => (direct as unknown as Runnable<string, false>).validate('value')).toThrow(/asynchronous/)
+	expect(calls).toBe(0)
+	expect(await direct.validateAsync('value')).toEqual({ valid: true, value: 'value' })
+	expect(calls).toBe(1)
+	expect(fluent.metadata({ label: 'Copy' }).async).toBe(true)
+})
+
+it('rejects unavailable, repeated, and mismatched uses without executing or describing them', () => {
+	let executions = 0,
+		descriptions = 0
+	const validator = new Validator<string, [configuration: string], false>(
+		() => (value, ctx) => {
+			executions += 1
+			return ctx.valid(String(value))
+		},
+		false,
+	)
+	const argument = new ArgumentValue('configuration', () => {
+		descriptions += 1
+		throw new Error('Unexpected description')
+	})
+	const use = Use.from({ type: 'first', validator, arguments: [argument] })
+	const mismatched = Use.from({ type: 'other', validator, arguments: [argument] })
+	const original = Schema.from({
+		type: 'text',
+		validator: text,
+		arguments: [],
+		availableUses: { first: () => use },
+	})
+	const first = original.chain('first', use)
+
+	expect(() => original.chain('missing' as 'first', use)).toThrow(/not available/)
+	expect(() => first.chain('first' as never, use)).toThrow(/not available/)
+	expect(() => original.chain('first', mismatched)).toThrow(/does not match/)
+	expect(executions).toBe(0)
+	expect(descriptions).toBe(0)
+})
+
+it('refuses use names that collide with Schema members', () => {
+	const rule = Rule.from<UseFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -682,7 +778,7 @@ it('refuses Rule names that collide with Schema members', () => {
 			type: 'string',
 			validator: text,
 			arguments: [],
-			rules: { metadata: factory('metadata', rule, []) },
+			availableUses: { metadata: factory('metadata', rule, []) },
 		}),
-	).toThrow('Rule metadata collides with a Schema member')
+	).toThrow('Use metadata collides with a Schema member')
 })

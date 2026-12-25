@@ -297,7 +297,7 @@ if (import.meta.vitest) {
 			type: 'child',
 			validator: new Validator<string, [], false>(() => (value, ctx) => ctx.valid(String(value)), false),
 			arguments: [],
-			rules: {},
+			availableUses: {},
 		})
 		const base = Argument.schema<string>()
 		const required = Argument.schema<string>({ optional: false })

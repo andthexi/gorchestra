@@ -54,12 +54,67 @@ it('constructs valid and invalid results without changing their payloads', () =>
 	expect(errors).toEqual([{ path: ['text'], messages: ['Rejected'] }])
 })
 
+it('maps values immediately in synchronous mode', () => {
+	const ctx = new ValidationContext(false)
+	let calls = 0
+	const result = ctx.map(3, (value) => {
+		calls += 1
+		return value * 2
+	})
+
+	expectTypeOf<typeof result>().toEqualTypeOf<number>()
+	expect(result).toBe(6)
+	expect(calls).toBe(1)
+})
+
+it('maps and awaits values in asynchronous mode without retrying failures', async () => {
+	const ctx = new ValidationContext(true)
+	let calls = 0
+	const result = ctx.map(Promise.resolve(3), async (value) => {
+		calls += 1
+		return (await Promise.resolve(value)) * 2
+	})
+
+	expectTypeOf<typeof result>().toEqualTypeOf<Promise<number>>()
+	expect(calls).toBe(0)
+	expect(await result).toBe(6)
+	expect(calls).toBe(1)
+	const failure = new Error('Original mapping failure')
+	await expect(
+		ctx.map(3, () => {
+			calls += 1
+			throw failure
+		}),
+	).rejects.toBe(failure)
+	expect(calls).toBe(2)
+})
+
+it('refuses input and output thenables in synchronous mode without retrying', () => {
+	const ctx = new ValidationContext(false)
+	let calls = 0
+
+	expect(() =>
+		ctx.map(Promise.resolve(3), (value) => {
+			calls += 1
+			return value
+		}),
+	).toThrow(/thenable/)
+	expect(calls).toBe(0)
+	expect(() =>
+		ctx.map(3, (value) => {
+			calls += 1
+			return Promise.resolve(value)
+		}),
+	).toThrow(/thenable/)
+	expect(calls).toBe(1)
+})
+
 it('runs a synchronous child immediately in synchronous mode', () => {
 	const child = Schema.from({
 		type: 'child',
 		validator: new Validator<string, [], false>(() => (value, ctx) => ctx.valid(String(value).trim()), false),
 		arguments: [],
-		rules: {},
+		availableUses: {},
 	})
 	const result = new ValidationContext(false).run(child, ' value ')
 
@@ -79,7 +134,7 @@ it('refuses an asynchronous child in synchronous mode before invoking its valida
 			true,
 		),
 		arguments: [],
-		rules: {},
+		availableUses: {},
 	})
 
 	expect(() => new ValidationContext(false).run(child, 'value')).toThrow(
@@ -93,7 +148,7 @@ it.each([false, true])('runs a child with declared async=%s in asynchronous mode
 		type: 'child',
 		validator: new Validator<string, [], boolean>(() => (value, ctx) => ctx.valid(String(value)), async),
 		arguments: [],
-		rules: {},
+		availableUses: {},
 	})
 	const result = new ValidationContext(true).run(child, 37)
 
@@ -113,7 +168,7 @@ it('lets a synchronous Validator skip an async child or delegate through the sel
 			true,
 		),
 		arguments: [],
-		rules: {},
+		availableUses: {},
 	})
 	const validator = new Validator<string, [child: typeof child], false>(
 		(child) => (value, ctx) => (value === 'skip' ? ctx.valid(value) : ctx.run(child, value)),
@@ -144,7 +199,7 @@ it('preserves child exceptions without retrying execution', async () => {
 			false,
 		),
 		arguments: [],
-		rules: {},
+		availableUses: {},
 	})
 
 	expect(() => new ValidationContext(false).run(child, 'value')).toThrow(thrown)

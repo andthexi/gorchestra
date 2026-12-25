@@ -8,9 +8,10 @@ import { Language } from './languages.js'
 import { Rule } from './rules.js'
 import { Schema, type SchemaFactory, type SchemaChain } from './schemas.js'
 import { Type, type TypeAuthoring } from './types.js'
+import { type Use, type UseFactory } from './uses.js'
 import { type ValidationPathError, type ValidationResult, type ValidatorFn } from './validators.js'
 
-const minimum = Rule.from<SchemaFactory<string, [minimum: number, message?: string], false>>({
+const minimum = Rule.from<UseFactory<string, [minimum: number, message?: string], false>>({
 	label: 'Minimum length',
 	arguments: [Argument.number(), new MaybeString()],
 	async: false,
@@ -54,18 +55,16 @@ it('compiles raw Type and Rule arguments into named Schema recipes', () => {
 	expect(checked.describe()).toEqual({
 		type: 'string',
 		arguments: [4],
-		rules: [{ type: 'min', arguments: [3] }],
+		uses: [{ type: 'min', arguments: [3] }],
 		label: 'Checked',
 	})
 })
 
 it('preserves generic list values through minimum Rules and nested authoring', async () => {
-	type MinimumAuthoring = <Value extends readonly unknown[]>(
-		minimum: number,
-	) => Schema<Value, Record<never, never>, false>
+	type MinimumAuthoring = <Value extends readonly unknown[]>(minimum: number) => Use<Value, false>
 	type ListAuthoring = <Value, Async extends boolean>(
 		item: Schema<Value, Record<never, never>, Async>,
-	) => SchemaChain<Value[], { min: (minimum: number) => Schema<Value[], Record<never, never>, false> }, true>
+	) => SchemaChain<Value[], { min: (minimum: number) => Use<Value[], false> }, true>
 	let minimumCalls = 0
 	const number = Type.from<SchemaFactory<number, [], false>, Record<never, never>>({
 		arguments: [],
@@ -148,7 +147,7 @@ it('preserves generic list values through minimum Rules and nested authoring', a
 	expect(numbers.describe()).toEqual({
 		type: 'list',
 		arguments: [{ type: 'number' }],
-		rules: [{ type: 'min', arguments: [2] }],
+		uses: [{ type: 'min', arguments: [2] }],
 		label: 'Numbers',
 	})
 	expect(nested.describe().arguments).toEqual([text.describe()])
@@ -182,7 +181,7 @@ it('keeps original authoring branches and one-use methods intact across metadata
 	expect(copied.describe()).toEqual({
 		type: 'string',
 		arguments: [4],
-		rules: [{ type: 'min', arguments: [2] }],
+		uses: [{ type: 'min', arguments: [2] }],
 		description: 'Short text',
 		label: 'First',
 	})
@@ -192,7 +191,7 @@ it('keeps original authoring branches and one-use methods intact across metadata
 it('defers compiler execution until authoring and does not recompile metadata copies', () => {
 	let typeCalls = 0
 	let ruleCalls = 0
-	const check = Rule.from<SchemaFactory<string, [], false>>({
+	const check = Rule.from<UseFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -224,7 +223,7 @@ it('defers compiler execution until authoring and does not recompile metadata co
 it('preserves optional Type and Rule argument arity, including explicit undefined values', () => {
 	const typeArities: number[] = []
 	const ruleArities: number[] = []
-	const check = Rule.from<SchemaFactory<string, [message?: string], false>>({
+	const check = Rule.from<UseFactory<string, [message?: string], false>>({
 		arguments: [new MaybeString()],
 		async: false,
 		compile: (...args) => {
@@ -251,18 +250,18 @@ it('preserves optional Type and Rule argument arity, including explicit undefine
 
 	expect(typeArities).toEqual([0, 1, 1])
 	expect(ruleArities).toEqual([0, 1, 1])
-	expect(omitted.describe()).toEqual({ type: 'text', rules: [{ type: 'check' }] })
+	expect(omitted.describe()).toEqual({ type: 'text', uses: [{ type: 'check' }] })
 	expect(explicit.describe()).toEqual({
 		type: 'text',
 		arguments: [undefined],
-		rules: [{ type: 'check', arguments: [undefined] }],
+		uses: [{ type: 'check', arguments: [undefined] }],
 	})
 	expect(supplied.validate('value')).toEqual({ valid: true, value: 'prefix:value:suffix' })
 })
 
 it('promotes applied async Rules but not available async Rules', async () => {
 	let calls = 0
-	const later = Rule.from<SchemaFactory<string, [], true>>({
+	const later = Rule.from<UseFactory<string, [], true>>({
 		arguments: [],
 		async: true,
 		compile: () => async (value, ctx) => {
@@ -344,14 +343,14 @@ it('composes list, record, and optional Schema argument bindings', () => {
 	const s = Language.from({ types: { string, parent }, codecs: {} }).compile()
 	const child = s.string(4).min(3)
 	const checked = s.parent([child], { named: child }, undefined)
-	const recipe = { type: 'string', arguments: [4], rules: [{ type: 'min', arguments: [3] }] }
+	const recipe = { type: 'string', arguments: [4], uses: [{ type: 'min', arguments: [3] }] }
 
 	expect(checked.describe()).toEqual({ type: 'parent', arguments: [[recipe], { named: recipe }, undefined] })
 	expect(checked.validate('value')).toEqual({ valid: true, value: 'value' })
 })
 
 it.each([false, true])('preserves indeterminate Rule capability for declared async=%s', async (async) => {
-	const rule = Rule.from<SchemaFactory<string, [], boolean>>({
+	const rule = Rule.from<UseFactory<string, [], boolean>>({
 		arguments: [],
 		async,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -374,7 +373,7 @@ it.each([false, true])('preserves indeterminate Rule capability for declared asy
 
 it('binds a Type used as a Rule without applying its own available Rules', () => {
 	let calls = 0
-	const unapplied = Rule.from<SchemaFactory<string, [], false>>({
+	const unapplied = Rule.from<UseFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -404,7 +403,7 @@ it('binds a Type used as a Rule without applying its own available Rules', () =>
 	const checked = Language.from({ types: { text }, codecs: {} }).compile().text().constraint(2)
 
 	expect(checked.validate('value')).toEqual({ valid: true, value: 'value' })
-	expect(checked.describe()).toEqual({ type: 'text', rules: [{ type: 'constraint', arguments: [2] }] })
+	expect(checked.describe()).toEqual({ type: 'text', uses: [{ type: 'constraint', arguments: [2] }] })
 	expect(calls).toBe(0)
 })
 

@@ -71,6 +71,27 @@ export class ValidationContext<Mode extends boolean> {
 			: ValidationResult<Value>
 	}
 
+	map<Input, Output>(
+		value: Input | PromiseLike<Input>,
+		apply: (value: Input) => Output | PromiseLike<Output>,
+	): Mode extends true ? Promise<Output> : Output {
+		if (this.#mode) return Promise.resolve(value).then(apply) as Mode extends true ? Promise<Output> : Output
+		return this.#now(apply(this.#now(value))) as Mode extends true ? Promise<Output> : Output
+	}
+
+	#now<Value>(value: Value | PromiseLike<Value>): Value {
+		if (
+			value !== null &&
+			(typeof value === 'object' || typeof value === 'function') &&
+			'then' in value &&
+			typeof value.then === 'function'
+		) {
+			void Promise.resolve(value).catch(() => undefined)
+			throw new Error('Synchronous validator returned a thenable')
+		}
+		return value as Value
+	}
+
 	valid<Value>(value: Value): Extract<ValidationResult<Value>, { valid: true }> {
 		return { valid: true, value }
 	}

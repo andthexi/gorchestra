@@ -2,45 +2,38 @@ import { PipeError, v, type Pipe } from 'valleyed'
 
 import { Argument, type ArgumentLanguage } from './arguments.js'
 import { type ArgumentValues } from './argumentValues.js'
-import { Rule, type RuleApplication, type RuleDefinition, type RuleDescription } from './rules.js'
-import {
-	Schema,
-	type RuleFactories,
-	type SchemaAuthoring,
-	type SchemaFactory,
-	type SchemaRules,
-	type SchemaValue,
-} from './schemas.js'
+import { Rule, type RuleDefinition, type RuleDescription } from './rules.js'
+import { Schema, type SchemaFactory, type SchemaFactories, type SchemaDescription } from './schemas.js'
+import { type UseAuthoring, type UseFactories, type UseValue, type UseFactory } from './uses.js'
 import { type Metadata } from './utils.js'
 import { ValidationContext } from './validators.js'
 
 export type TypeDescription = RuleDescription & { rules?: Record<string, RuleDescription> }
-export type TypeApplication = Metadata & RuleApplication & { rules?: RuleApplication[] }
 
-type RuleAuthors<Rules extends Record<string, Rule<SchemaAuthoring>>> = {
-	[Name in keyof Rules]: ReturnType<Rules[Name]['author']>
+type UseAuthors<Rules extends Record<string, Rule<UseAuthoring>>> = {
+	[Name in keyof Rules]: ReturnType<Rules[Name]['use']>
 }
 export type TypeAuthoring<
 	Value,
 	Args extends unknown[],
 	Async extends boolean,
-	Rules extends Record<string, Rule<SchemaAuthoring>>,
+	Rules extends Record<string, Rule<UseAuthoring>>,
 > =
-	RuleAuthors<Rules> extends infer Factories extends RuleFactories<Value>
+	UseAuthors<Rules> extends infer Factories extends UseFactories<Value>
 		? SchemaFactory<Value, Args, Async, Factories>
 		: never
 
-type Compatible<Authoring extends SchemaAuthoring, Rules extends Record<string, Rule<SchemaAuthoring>>> = {
-	[Name in keyof Rules]: Name extends keyof SchemaRules<ReturnType<Authoring>>
-		? ReturnType<Rules[Name]['author']> extends SchemaRules<ReturnType<Authoring>>[Name]
+type Compatible<Authoring extends UseAuthoring, Rules extends Record<string, Rule<UseAuthoring>>> = {
+	[Name in keyof Rules]: Name extends keyof SchemaFactories<ReturnType<Authoring>>
+		? ReturnType<Rules[Name]['use']> extends SchemaFactories<ReturnType<Authoring>>[Name]
 			? Rules[Name]
 			: never
 		: never
 }
 
 export class Type<
-	Authoring extends SchemaAuthoring,
-	Rules extends Record<string, Rule<SchemaAuthoring>>,
+	Authoring extends UseAuthoring,
+	Rules extends Record<string, Rule<UseAuthoring>>,
 > extends Rule<Authoring> {
 	readonly #rules: Readonly<Rules>
 
@@ -52,13 +45,13 @@ export class Type<
 		this.#rules = { ...rules }
 	}
 
-	static override from<Authoring extends SchemaAuthoring>(
+	static override from<Authoring extends UseAuthoring>(
 		definition: RuleDefinition<Authoring> & { rules?: never },
 	): Type<Authoring, Record<never, never>>
-	static override from<Authoring extends SchemaAuthoring, Rules extends Record<string, Rule<SchemaAuthoring>>>(
+	static override from<Authoring extends UseAuthoring, Rules extends Record<string, Rule<UseAuthoring>>>(
 		definition: RuleDefinition<Authoring> & { rules: Rules & Compatible<Authoring, Rules> },
 	): Type<Authoring, Rules>
-	static override from<Authoring extends SchemaAuthoring, Rules extends Record<string, Rule<SchemaAuthoring>>>(
+	static override from<Authoring extends UseAuthoring, Rules extends Record<string, Rule<UseAuthoring>>>(
 		definition: RuleDefinition<Authoring> & { rules?: Rules & Compatible<Authoring, Rules> },
 	): Type<Authoring, Rules> | Type<Authoring, Record<never, never>> {
 		const { rules, ...base } = definition
@@ -70,15 +63,15 @@ export class Type<
 		return this.#rules
 	}
 
-	override author(name: string): Authoring {
-		const registry: Readonly<Record<string, Rule<SchemaAuthoring>>> = this.#rules
-		const rules = Object.fromEntries(Object.entries(registry).map(([name, rule]) => [name, rule.author(name)]))
+	override use(name: string): Authoring {
+		const registry: Readonly<Record<string, Rule<UseAuthoring>>> = this.#rules
+		const availableUses = Object.fromEntries(Object.entries(registry).map(([name, rule]) => [name, rule.use(name)]))
 		return ((...args: Parameters<Authoring>) =>
 			Schema.from({
 				type: name,
 				validator: this,
 				arguments: this.bindArguments(...args) as unknown as ArgumentValues<Parameters<Authoring>>,
-				rules: rules as unknown as RuleFactories<SchemaValue<ReturnType<Authoring>>>,
+				availableUses: availableUses as unknown as UseFactories<UseValue<ReturnType<Authoring>>>,
 			})) as unknown as Authoring
 	}
 
@@ -86,24 +79,24 @@ export class Type<
 		return v.object({
 			type: v.is(name),
 			arguments: this.argumentsPipe(this.argumentDefinitions, language),
-			rules: v
-				.define<TypeApplication['rules'], TypeApplication['rules']>((val) => {
-					const apps = val === undefined ? [] : val
-					if (!Array.isArray(apps)) return apps
+			uses: v
+				.define<SchemaDescription['uses'], SchemaDescription['uses']>((val) => {
+					const uses = val === undefined ? [] : val
+					if (!Array.isArray(uses)) return uses
 					const used = new Set<string>()
-					for (const rule of apps) {
-						if (typeof rule?.type !== 'string') return apps
-						if (used.has(rule.type)) return PipeError.root('duplicate rule use', rule.type, rule.type)
-						used.add(rule.type)
+					for (const use of uses) {
+						if (typeof use?.type !== 'string') return uses
+						if (used.has(use.type)) return PipeError.root('duplicate rule use', use.type, use.type)
+						used.add(use.type)
 					}
-					return apps
+					return uses
 				})
 				.pipe(
 					v.array(
 						v.discriminate(
 							(v) => v?.type,
 							Object.fromEntries(
-								Object.entries(this.#rules).map(([name, rule]: [string, Rule<SchemaAuthoring>]) => [
+								Object.entries(this.#rules).map(([name, rule]: [string, Rule<UseAuthoring>]) => [
 									name,
 									rule.restorePipe(name, language),
 								]),
@@ -113,7 +106,7 @@ export class Type<
 				),
 			label: v.optional(v.string()),
 			description: v.optional(v.string()),
-		}) as Pipe<TypeApplication, TypeApplication>
+		}) as Pipe<SchemaDescription, SchemaDescription>
 	}
 
 	override metadata(metadata: Metadata): Type<Authoring, Rules> {
@@ -129,7 +122,7 @@ export class Type<
 	}
 
 	override describe(): TypeDescription {
-		const registry: Readonly<Record<string, Rule<SchemaAuthoring>>> = this.#rules
+		const registry: Readonly<Record<string, Rule<UseAuthoring>>> = this.#rules
 		const rules = Object.fromEntries(Object.entries(registry).map(([name, rule]) => [name, rule.describe()]))
 		return { ...super.describe(), ...(Object.keys(rules).length === 0 ? {} : { rules }) }
 	}
@@ -137,7 +130,7 @@ export class Type<
 
 if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
-	const minimum = Rule.from<SchemaFactory<string, [minimum: number], false>>({
+	const minimum = Rule.from<UseFactory<string, [minimum: number], false>>({
 		label: 'Minimum length',
 		arguments: [Argument.number({ label: 'Minimum' })],
 		async: false,
@@ -148,7 +141,7 @@ if (import.meta.vitest) {
 	})
 
 	it('inherits Rule behavior and describes its available Rules without applying them', () => {
-		const deferred = Rule.from<SchemaFactory<string, [], true>>({
+		const deferred = Rule.from<UseFactory<string, [], true>>({
 			label: 'Deferred',
 			arguments: [],
 			async: true,
@@ -245,7 +238,7 @@ if (import.meta.vitest) {
 		expect(type).toBeInstanceOf(Type)
 		expect(type).toBeInstanceOf(Rule)
 		expect(type.rules).toEqual({})
-		expect(type.author('text')().validate(3)).toEqual({ valid: true, value: '3' })
+		expect(type.use('text')().validate(3)).toEqual({ valid: true, value: '3' })
 		expect(type.metadata({ label: 'Text' }).describe()).toEqual({ label: 'Text' })
 	})
 

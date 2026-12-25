@@ -12,7 +12,7 @@ const childType = Type.from<SchemaFactory<string, [], false>>({
 	async: false,
 	compile: () => (value, ctx) => ctx.valid(String(value)),
 })
-const child = childType.author('child')()
+const child = childType.use('child')()
 // Keep omission defaulting out of these restoration fixtures.
 const childRecipe: SchemaDescription = { type: 'child', arguments: [] }
 

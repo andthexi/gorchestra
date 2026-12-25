@@ -1,19 +1,20 @@
 import { v } from 'valleyed'
 import { expect, expectTypeOf, it } from 'vitest'
 
-import { MaybeString, MaybeSchema } from './arguments.fixtures.test.js'
+import { MaybeSchema, MaybeString } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
 import { Language } from './languages.js'
-import { Rule, type RuleApplication } from './rules.js'
-import type { Schema, SchemaDescription, SchemaFactory } from './schemas.js'
-import { Type, type TypeApplication } from './types.js'
+import { Rule } from './rules.js'
+import { type Schema, type SchemaDescription, type SchemaFactory } from './schemas.js'
+import { Type } from './types.js'
+import { type UseDescription, type UseFactory } from './uses.js'
 
 const childType = Type.from<SchemaFactory<string, [], false>>({
 	arguments: [],
 	async: false,
 	compile: () => (value, ctx) => ctx.valid(String(value)),
 })
-const child = childType.author('child')()
+const child = childType.use('child')()
 
 class ChildLanguage extends Language<{ child: typeof childType }, Record<never, never>> {
 	readonly received: SchemaDescription[] = []
@@ -30,7 +31,7 @@ class ChildLanguage extends Language<{ child: typeof childType }, Record<never, 
 }
 
 it('rejects invalid argument counts before restoring child Schemas', () => {
-	const rule = Rule.from<SchemaFactory<string, [child: typeof child, minimum: number, message?: string], false>>({
+	const rule = Rule.from<UseFactory<string, [child: typeof child, minimum: number, message?: string], false>>({
 		arguments: [Argument.schema<string>(), Argument.number(), new MaybeString()],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -62,19 +63,19 @@ it('rejects invalid argument counts before restoring child Schemas', () => {
 	)
 	expect(language.received).toHaveLength(0)
 	const restored = v.assert(pipe, { type: 'rule', arguments: [childRecipe, 3] })
-	expectTypeOf<typeof restored>().toEqualTypeOf<RuleApplication>()
+	expectTypeOf<typeof restored>().toEqualTypeOf<UseDescription>()
 	expect(restored.arguments?.[0]).toBe(language.restored[0])
 	expect(restored.arguments?.[1]).toBe(3)
 	expect(language.received).toHaveLength(1)
 })
 
 it('validates supplied values and sparse entries while preserving optional omission', () => {
-	const required = Rule.from<SchemaFactory<string, [minimum: number, message?: string], false>>({
+	const required = Rule.from<UseFactory<string, [minimum: number, message?: string], false>>({
 		arguments: [Argument.number(), new MaybeString()],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
 	})
-	const optional = Rule.from<SchemaFactory<string, [message?: string], false>>({
+	const optional = Rule.from<UseFactory<string, [message?: string], false>>({
 		arguments: [new MaybeString()],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -109,7 +110,7 @@ it('does not infer omission from an Argument name or undefined value type', () =
 			})
 		}
 	}
-	const rule = Rule.from<SchemaFactory<string, [value: undefined], false>>({
+	const rule = Rule.from<UseFactory<string, [value: undefined], false>>({
 		arguments: [new UndefinedArgument()],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -183,13 +184,13 @@ it('inherits nested argument restoration through Type metadata copies without co
 	expect(language.received).toHaveLength(1)
 	const restored = restoredRecipe.arguments!
 
-	expectTypeOf<typeof restoredRecipe>().toEqualTypeOf<TypeApplication>()
+	expectTypeOf<typeof restoredRecipe>().toEqualTypeOf<SchemaDescription>()
 	expect(restored).toEqual([[{ present: language.restored[0], missing: undefined }]])
 	expect((restored[0] as Entries)[0]?.present).toBe(language.restored[0])
 	expect(restored).not.toBe(supplied)
 	expect(restored[0]).not.toBe(supplied[0])
 	expect(compilations).toBe(0)
-	const schema = copy.author('entries')(restored[0] as Entries)
+	const schema = copy.use('entries')(restored[0] as Entries)
 	expect(compilations).toBe(1)
 	expect(schema.describe().arguments).toEqual([[{ present: child.describe(), missing: undefined }]])
 	expect(schema.validate('value')).toEqual({ valid: true, value: '1:value' })

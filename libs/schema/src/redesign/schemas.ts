@@ -1,85 +1,67 @@
-import { type ArgumentValue } from './argumentValues.js'
-import type { TypeApplication } from './types.js'
+import { Use, type UseDescription, type UseDefinition, type UseFactories } from './uses.js'
 import { type Metadata } from './utils.js'
 import {
 	ValidationContext,
 	type Runnable,
 	type ValidationPathError,
 	type ValidationResult,
-	type Validator,
 	type ValidatorFn,
 } from './validators.js'
 
-export type SchemaDescription = Metadata & TypeApplication
-
-export type RuleFactories<Value> = Record<
-	string,
-	(
-		...args: never[]
-	) =>
-		| Schema<Value, Record<never, never>, false>
-		| Schema<Value, Record<never, never>, true>
-		| Schema<Value, Record<never, never>, boolean>
->
-export type SchemaAuthoring = RuleFactories<unknown>[string]
-
+export type SchemaDescription = UseDescription & { uses?: UseDescription[] }
+export type SchemaAuthoring = (
+	...args: never[]
+) =>
+	| Schema<unknown, Record<never, never>, false>
+	| Schema<unknown, Record<never, never>, true>
+	| Schema<unknown, Record<never, never>, boolean>
 export type SchemaFactory<
 	Value,
 	Args extends unknown[],
 	Async extends boolean,
-	Rules extends RuleFactories<Value> = Record<never, never>,
-> = (...args: Args) => SchemaChain<Value, Rules, Async>
+	Factories extends UseFactories<Value> = Record<never, never>,
+> = (...args: Args) => SchemaChain<Value, Factories, Async>
+export type SchemaValue<Instance> = Instance extends Schema<infer Value, infer _Factories, infer _Async> ? Value : never
+export type SchemaFactories<Instance> =
+	Instance extends Schema<infer _Value, infer Factories, infer _Async> ? Factories : never
 
-export type SchemaValue<Instance> = Instance extends Schema<infer Value, infer _Rules, infer _Async> ? Value : never
-export type SchemaRules<Instance> = Instance extends Schema<infer _Value, infer Rules, infer _Async> ? Rules : never
+type MergeAsync<Left extends boolean, Right extends boolean> = [Left] extends [true]
+	? true
+	: [Right] extends [true]
+		? true
+		: [Left | Right] extends [false]
+			? false
+			: boolean
 
-type State<Value, Rules, Async extends boolean> = {
-	type: string
-	arguments: readonly ArgumentValue<unknown, unknown>[]
-	validate: ValidatorFn<Value, boolean>
-	rules: Rules
-	applications: readonly Schema<Value, Record<never, never>, boolean>[]
-	metadata: Metadata
+type State<Value, Factories, Async extends boolean> = {
+	availableUses: Factories
+	uses: readonly Use<Value, boolean>[]
 	async: Async
+	validate: ValidatorFn<Value, boolean>
 }
 
-type IsAnyTrue<Bool1 extends boolean, Bool2 extends boolean> = [Bool1] extends [true]
-	? true
-	: [Bool2] extends [true]
-		? true
-		: false
-
-export type SchemaChain<Value, Rules extends RuleFactories<Value>, Async extends boolean> = Schema<
+export type SchemaChain<Value, Factories extends UseFactories<Value>, Async extends boolean> = Schema<
 	Value,
-	Rules,
+	Factories,
 	Async
 > & {
-	[Name in keyof Rules]: (
-		...args: Parameters<Rules[Name]>
-	) => SchemaChain<
-		Value,
-		Omit<Rules, Name>,
-		[Async] extends [true]
-			? true
-			: [ReturnType<Rules[Name]>['async']] extends [true]
-				? true
-				: [Async | ReturnType<Rules[Name]>['async']] extends [false]
-					? false
-					: boolean
-	>
+	[Name in keyof Factories]: (
+		...args: Parameters<Factories[Name]>
+	) => SchemaChain<Value, Omit<Factories, Name>, MergeAsync<Async, ReturnType<Factories[Name]>['async']>>
 }
 
-export class Schema<Value, Rules extends RuleFactories<Value>, Async extends boolean> implements Runnable<
-	Value,
-	Async
-> {
-	readonly #state: State<Value, Rules, Async>
+export class Schema<Value, Factories extends UseFactories<Value>, Async extends boolean>
+	extends Use<Value, Async>
+	implements Runnable<Value, Async>
+{
+	readonly #state: State<Value, Factories, Async>
 
-	protected constructor(state: State<Value, Rules, Async>) {
-		this.#state = state
-		const rules: Readonly<RuleFactories<Value>> = state.rules
-		for (const [name, factory] of Object.entries(rules)) {
-			if (name in this) throw new Error(`Rule ${name} collides with a Schema member`)
+	protected constructor(base: Use<Value, boolean>, state: Omit<State<Value, Factories, Async>, 'validate'>) {
+		super(base)
+		this.#state = { ...state, validate: (value, ctx) => this.#run(value, ctx) }
+		const available: Readonly<UseFactories<Value>> = state.availableUses
+		for (const [name, factory] of Object.entries(available)) {
+			if (name in this) throw new Error(`Use ${name} collides with a Schema member`)
 			Object.defineProperty(this, name, {
 				enumerable: true,
 				value: (...args: unknown[]) => this.chain(name, factory(...(args as never[]))),
@@ -87,78 +69,97 @@ export class Schema<Value, Rules extends RuleFactories<Value>, Async extends boo
 		}
 	}
 
-	chain<Name extends keyof Rules & string, Async2 extends boolean>(
+	static override from<Value, Args extends unknown[], Async extends boolean>(
+		definition: UseDefinition<Value, Args, Async>,
+	): SchemaChain<Value, Record<never, never>, Async>
+	static override from<Value, Args extends unknown[], Async extends boolean, Factories extends UseFactories<Value>>(
+		definition: UseDefinition<Value, Args, Async> & { availableUses: Factories },
+	): SchemaChain<Value, Factories, Async>
+	static override from<Value, Args extends unknown[], Async extends boolean, Factories extends UseFactories<Value>>(
+		definition: UseDefinition<Value, Args, Async> & { availableUses?: Factories },
+	): SchemaChain<Value, Factories, Async> | SchemaChain<Value, Record<never, never>, Async> {
+		const { availableUses, ...base } = definition
+		const use = Use.from(base)
+		if (availableUses === undefined)
+			return new Schema<Value, Record<never, never>, Async>(use, {
+				availableUses: {},
+				uses: [],
+				async: use.async,
+			}) as SchemaChain<Value, Record<never, never>, Async>
+		return new Schema<Value, Factories, Async>(use, {
+			availableUses: { ...availableUses },
+			uses: [],
+			async: use.async,
+		}) as SchemaChain<Value, Factories, Async>
+	}
+
+	override get async(): Async {
+		return this.#state.async
+	}
+	override compile(): ValidatorFn<Value, Async> {
+		return this.#state.validate
+	}
+
+	chain<Name extends keyof Factories & string, OtherAsync extends boolean>(
 		name: Name,
-		schema: Schema<Value, RuleFactories<Value>, Async2>,
-	) {
-		const rules = { ...this.#state.rules }
-		delete rules[name]
-		return new Schema<Value, Omit<Rules, Name>, IsAnyTrue<Async, Async2>>({
-			...this.#state,
-			rules,
-			async: (this.#state.async || schema.async) as IsAnyTrue<Async, Async2>,
-			applications: [...this.#state.applications, schema],
+		use: Use<Value, OtherAsync>,
+	): SchemaChain<Value, Omit<Factories, Name>, MergeAsync<Async, OtherAsync>> {
+		if (!Object.hasOwn(this.#state.availableUses, name)) throw new Error(`Use ${name} is not available`)
+		if (use.type !== name) throw new Error(`Use ${use.type} does not match ${name}`)
+		const availableUses = { ...this.#state.availableUses }
+		delete availableUses[name]
+		return new Schema<Value, Omit<Factories, Name>, MergeAsync<Async, OtherAsync>>(this, {
+			availableUses,
+			uses: [...this.#state.uses, use],
+			async: (this.async || use.async) as MergeAsync<Async, OtherAsync>,
+		}) as SchemaChain<Value, Omit<Factories, Name>, MergeAsync<Async, OtherAsync>>
+	}
+
+	#run<Mode extends boolean>(
+		value: unknown,
+		ctx: ValidationContext<Mode>,
+	): Mode extends true ? Promise<ValidationResult<Value>> : ValidationResult<Value> {
+		return ctx.map<ValidationResult<Value>, ValidationResult<Value>>(super.compile()(value, ctx), (base) => {
+			let current: Value
+			switch (base.valid) {
+				case false:
+					return ctx.invalid(base.error.errors)
+				case true:
+					current = base.value
+					break
+				default:
+					throw new Error('Invalid Schema validator result')
+			}
+			const errors: ValidationPathError[] = []
+			let failed = false
+			const completed = this.#state.uses.reduce(
+				(previous, use) =>
+					ctx.map<void, void>(previous, () =>
+						ctx.map<ValidationResult<Value>, void>(use.compile()(current, ctx), (result) => {
+							switch (result.valid) {
+								case false:
+									failed = true
+									errors.push(...result.error.errors)
+									break
+								case true:
+									current = result.value
+									break
+								default:
+									throw new Error('Invalid Use validator result')
+							}
+						}),
+					),
+				ctx.map<void, void>(undefined, () => undefined),
+			)
+			return ctx.map<void, ValidationResult<Value>>(completed, () =>
+				failed ? ctx.invalid(errors) : ctx.valid(current),
+			)
 		})
 	}
 
-	static from<Value, Args extends unknown[], Async extends boolean, Rules extends RuleFactories<Value>>(definition: {
-		type: string
-		validator: Validator<Value, Args, Async>
-		arguments: { [Index in keyof Args]: ArgumentValue<Args[Index], unknown> }
-		rules: Rules
-	}): SchemaChain<Value, Rules, Async> {
-		const args = [...definition.arguments]
-		return new Schema<Value, Rules, Async>({
-			type: definition.type,
-			arguments: args,
-			validate: definition.validator.compile(...(args.map((argument) => argument.value) as Args)),
-			rules: { ...definition.rules },
-			applications: [],
-			metadata: {},
-			async: definition.validator.async,
-		}) as SchemaChain<Value, Rules, Async>
-	}
-
-	get async(): Async {
-		return this.#state.async
-	}
-
 	validate: [Async] extends [false] ? (value: unknown) => ValidationResult<Value> : never = ((value: unknown) => {
-		if (this.#state.async) throw new Error('Cannot synchronously validate an asynchronous Schema')
-		const ctx = new ValidationContext(false)
-		const returned = this.#state.validate(value, ctx)
-		if ('then' in returned && typeof returned.then === 'function') {
-			void Promise.resolve(returned).catch(() => undefined)
-			throw new Error('Synchronous Schema validator returned a thenable')
-		}
-		const base = returned as ValidationResult<Value>
-		let currentValue: Value
-		switch (base.valid) {
-			case false:
-				return ctx.invalid(base.error.errors)
-			case true:
-				currentValue = base.value
-				break
-			default:
-				throw new Error('Invalid Schema validator result')
-		}
-		const errors: ValidationPathError[] = []
-		let failed = false
-		for (const application of this.#state.applications) {
-			const result = ctx.run(application, currentValue)
-			switch (result.valid) {
-				case false:
-					failed = true
-					errors.push(...result.error.errors)
-					break
-				case true:
-					currentValue = result.value
-					break
-				default:
-					throw new Error('Invalid Rule validator result')
-			}
-		}
-		return failed ? ctx.invalid(errors) : ctx.valid(currentValue)
+		if (this.async) throw new Error('Cannot synchronously validate an asynchronous Schema')
+		return this.#run(value, new ValidationContext(false))
 	}) as [Async] extends [false] ? (value: unknown) => ValidationResult<Value> : never
 
 	assert: [Async] extends [false] ? (value: unknown) => Value : never = ((value: unknown) => {
@@ -168,60 +169,24 @@ export class Schema<Value, Rules extends RuleFactories<Value>, Async extends boo
 	}) as [Async] extends [false] ? (value: unknown) => Value : never
 
 	async validateAsync(value: unknown): Promise<ValidationResult<Value>> {
-		const ctx = new ValidationContext(true)
-		const base = await this.#state.validate(value, ctx)
-		let currentValue: Value
-		switch (base.valid) {
-			case false:
-				return ctx.invalid(base.error.errors)
-			case true:
-				currentValue = base.value
-				break
-			default:
-				throw new Error('Invalid Schema validator result')
-		}
-		const errors: ValidationPathError[] = []
-		let failed = false
-		for (const application of this.#state.applications) {
-			const result = await ctx.run(application, currentValue)
-			switch (result.valid) {
-				case false:
-					failed = true
-					errors.push(...result.error.errors)
-					break
-				case true:
-					currentValue = result.value
-					break
-				default:
-					throw new Error('Invalid Rule validator result')
-			}
-		}
-		return failed ? ctx.invalid(errors) : ctx.valid(currentValue)
+		return this.#run(value, new ValidationContext(true))
+	}
+	async assertAsync(value: unknown): Promise<Value> {
+		const result = await this.validateAsync(value)
+		if (result.valid) return result.value
+		throw result.error
 	}
 
-	assertAsync(value: unknown): Promise<Value> {
-		return this.validateAsync(value).then((result) => {
-			if (result.valid) return result.value
-			throw result.error
-		})
+	override metadata(metadata: Metadata): SchemaChain<Value, Factories, Async> {
+		return new Schema<Value, Factories, Async>(super.metadata(metadata), this.#state) as SchemaChain<
+			Value,
+			Factories,
+			Async
+		>
 	}
 
-	metadata(metadata: Metadata): SchemaChain<Value, Rules, Async> {
-		return new Schema<Value, Rules, Async>({
-			...this.#state,
-			metadata: { ...this.#state.metadata, ...metadata },
-		}) as SchemaChain<Value, Rules, Async>
-	}
-
-	describe(): SchemaDescription {
-		const rules = this.#state.applications.map((application) => application.describe())
-		return {
-			type: this.#state.type,
-			...(this.#state.arguments.length === 0
-				? {}
-				: { arguments: this.#state.arguments.map((argValue) => argValue.describe()) }),
-			...(rules.length === 0 ? {} : { rules }),
-			...this.#state.metadata,
-		}
+	override describe(): SchemaDescription {
+		const uses = this.#state.uses.map((use) => use.describe())
+		return { ...super.describe(), ...(uses.length === 0 ? {} : { uses }) }
 	}
 }
