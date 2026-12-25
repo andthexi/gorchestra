@@ -524,7 +524,7 @@ it('promotes applied async Rules and retains capability after removing their met
 	expectTypeOf<typeof original.async>().toEqualTypeOf<false>()
 	expectTypeOf<typeof checked.async>().toEqualTypeOf<true>()
 	expect(original.validate('value')).toEqual({ valid: true, value: 'value' })
-	expect(() => Reflect.apply(checked.validate, checked, ['value'])).toThrow(/asynchronous Schema/)
+	expect(() => Reflect.apply(checked.validate, checked, ['value'])).toThrow(/asynchronous Use/)
 	expect('delayed' in checked).toBe(false)
 	expect(calls).toBe(0)
 	expect(checked.describe().uses).toEqual([{ type: 'delayed' }])
@@ -675,6 +675,27 @@ it('does not turn an empty returned Rule failure into success', () => {
 		valid: false,
 		error: expect.objectContaining({ errors: [] }) as unknown,
 	})
+})
+
+it('inherits Runnable entry points that execute the complete composed Schema', async () => {
+	const validator = new Validator<string, [], false>(
+		() => (value, ctx) => ctx.valid(String(value).toUpperCase()),
+		false,
+	)
+	const upper = Use.from({ type: 'upper', validator, arguments: [] })
+	const schema = Schema.from({
+		type: 'text',
+		validator: text,
+		arguments: [],
+		availableUses: { upper: () => upper },
+	}).upper()
+
+	expect(schema.validate('value')).toEqual({ valid: true, value: 'VALUE' })
+	expect(schema.assert('value')).toBe('VALUE')
+	expect(await schema.validateAsync('value')).toEqual({ valid: true, value: 'VALUE' })
+	expect(await schema.assertAsync('value')).toBe('VALUE')
+	expect(schema.metadata({ label: 'Copy' }).assert('value')).toBe('VALUE')
+	expectTypeOf<typeof schema>().toMatchTypeOf<Runnable<string, false>>()
 })
 
 it('chains bound Uses while retaining remaining fluent methods and metadata', () => {

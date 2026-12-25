@@ -1,12 +1,6 @@
-import { Use, type UseDescription, type UseDefinition, type UseFactories } from './uses.js'
+import { Use, type UseDescription, type UseDefinition, type UseFactories, type UseInstance } from './uses.js'
 import { type Metadata } from './utils.js'
-import {
-	ValidationContext,
-	type Runnable,
-	type ValidationPathError,
-	type ValidationResult,
-	type ValidatorFn,
-} from './validators.js'
+import type { ValidationContext, ValidationPathError, ValidationResult, ValidatorFn } from './validators.js'
 
 export type SchemaDescription = UseDescription & { uses?: UseDescription[] }
 export type SchemaAuthoring = (
@@ -35,7 +29,7 @@ type MergeAsync<Left extends boolean, Right extends boolean> = [Left] extends [t
 
 type State<Value, Factories, Async extends boolean> = {
 	availableUses: Factories
-	uses: readonly Use<Value, boolean>[]
+	uses: readonly UseInstance<Value>[]
 	async: Async
 	validate: ValidatorFn<Value, boolean>
 }
@@ -50,13 +44,10 @@ export type SchemaChain<Value, Factories extends UseFactories<Value>, Async exte
 	) => SchemaChain<Value, Omit<Factories, Name>, MergeAsync<Async, ReturnType<Factories[Name]>['async']>>
 }
 
-export class Schema<Value, Factories extends UseFactories<Value>, Async extends boolean>
-	extends Use<Value, Async>
-	implements Runnable<Value, Async>
-{
+export class Schema<Value, Factories extends UseFactories<Value>, Async extends boolean> extends Use<Value, Async> {
 	readonly #state: State<Value, Factories, Async>
 
-	protected constructor(base: Use<Value, boolean>, state: Omit<State<Value, Factories, Async>, 'validate'>) {
+	protected constructor(base: UseInstance<Value>, state: Omit<State<Value, Factories, Async>, 'validate'>) {
 		super(base)
 		this.#state = { ...state, validate: (value, ctx) => this.#run(value, ctx) }
 		const available: Readonly<UseFactories<Value>> = state.availableUses
@@ -108,11 +99,14 @@ export class Schema<Value, Factories extends UseFactories<Value>, Async extends 
 		if (use.type !== name) throw new Error(`Use ${use.type} does not match ${name}`)
 		const availableUses = { ...this.#state.availableUses }
 		delete availableUses[name]
-		return new Schema<Value, Omit<Factories, Name>, MergeAsync<Async, OtherAsync>>(this, {
-			availableUses,
-			uses: [...this.#state.uses, use],
-			async: (this.async || use.async) as MergeAsync<Async, OtherAsync>,
-		}) as SchemaChain<Value, Omit<Factories, Name>, MergeAsync<Async, OtherAsync>>
+		return new Schema<Value, Omit<Factories, Name>, MergeAsync<Async, OtherAsync>>(
+			this as unknown as UseInstance<Value>,
+			{
+				availableUses,
+				uses: [...this.#state.uses, use],
+				async: (this.async || use.async) as MergeAsync<Async, OtherAsync>,
+			},
+		) as SchemaChain<Value, Omit<Factories, Name>, MergeAsync<Async, OtherAsync>>
 	}
 
 	#run<Mode extends boolean>(
@@ -155,26 +149,6 @@ export class Schema<Value, Factories extends UseFactories<Value>, Async extends 
 				failed ? ctx.invalid(errors) : ctx.valid(current),
 			)
 		})
-	}
-
-	validate: [Async] extends [false] ? (value: unknown) => ValidationResult<Value> : never = ((value: unknown) => {
-		if (this.async) throw new Error('Cannot synchronously validate an asynchronous Schema')
-		return this.#run(value, new ValidationContext(false))
-	}) as [Async] extends [false] ? (value: unknown) => ValidationResult<Value> : never
-
-	assert: [Async] extends [false] ? (value: unknown) => Value : never = ((value: unknown) => {
-		const result = this.validate(value)
-		if (result.valid) return result.value
-		throw result.error
-	}) as [Async] extends [false] ? (value: unknown) => Value : never
-
-	async validateAsync(value: unknown): Promise<ValidationResult<Value>> {
-		return this.#run(value, new ValidationContext(true))
-	}
-	async assertAsync(value: unknown): Promise<Value> {
-		const result = await this.validateAsync(value)
-		if (result.valid) return result.value
-		throw result.error
 	}
 
 	override metadata(metadata: Metadata): SchemaChain<Value, Factories, Async> {
