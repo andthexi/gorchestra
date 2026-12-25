@@ -1,11 +1,13 @@
-import { PipeError, v } from 'valleyed'
+import { v } from 'valleyed'
 import { expect, expectTypeOf, it } from 'vitest'
 
-import { MaybeSchema, MaybeList } from './arguments.fixtures.test.js'
+import { MaybeList, MaybeSchema } from './arguments.fixtures.test.js'
 import { Argument, type ArgumentLanguage } from './arguments.js'
 import { Language } from './languages.js'
 import type { Schema, SchemaDescription, SchemaFactory } from './schemas.js'
 import { Type } from './types.js'
+import { assertPipe } from './utils.js'
+import { ValidationError } from './validators.js'
 
 const childType = Type.from<SchemaFactory<string, [], false>>({
 	arguments: [],
@@ -101,11 +103,11 @@ it('propagates Language restoration failures without retrying', () => {
 		thrown = error
 	}
 
-	expect(thrown).toBeInstanceOf(PipeError)
+	expect(thrown).toBeInstanceOf(ValidationError)
 	expect(thrown).toBe(language.errors[0])
 	expect(thrown).toEqual(
 		expect.objectContaining({
-			messages: expect.arrayContaining([expect.objectContaining({ message: failure.message })]) as unknown,
+			errors: expect.arrayContaining([expect.objectContaining({ messages: [failure.message] })]) as unknown,
 		}),
 	)
 	expect(language.received).toHaveLength(1)
@@ -190,11 +192,11 @@ it('propagates Language restoration failures through custom Arguments without re
 		thrown = error
 	}
 
-	expect(thrown).toBeInstanceOf(PipeError)
+	expect(thrown).toBeInstanceOf(ValidationError)
 	expect(thrown).toBe(language.errors[0])
 	expect(thrown).toEqual(
 		expect.objectContaining({
-			messages: expect.arrayContaining([expect.objectContaining({ message: failure.message })]) as unknown,
+			errors: expect.arrayContaining([expect.objectContaining({ messages: [failure.message] })]) as unknown,
 		}),
 	)
 	expect(language.received).toHaveLength(1)
@@ -210,7 +212,7 @@ it('supports custom primitive and single-child composite shapes', () => {
 				metadata: {},
 				kind: { type: 'primitive' },
 				describe: (value) => ({ encoded: value }),
-				restore: (value) => v.assert(v.object({ encoded: v.string() }), value).encoded,
+				restore: (value) => assertPipe(v.object({ encoded: v.string() }), value).encoded,
 			})
 		}
 	}
@@ -224,7 +226,7 @@ it('supports custom primitive and single-child composite shapes', () => {
 				describe: (value) => ({ payload: argument.value(value.text).describe() }),
 				restore: (value, language) => ({
 					text: argument.restore(
-						v.assert(v.object({ payload: v.object({ encoded: v.string() }) }), value).payload,
+						assertPipe(v.object({ payload: v.object({ encoded: v.string() }) }), value).payload,
 						language,
 					),
 				}),

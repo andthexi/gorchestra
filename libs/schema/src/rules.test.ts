@@ -8,6 +8,7 @@ import { Rule } from './rules.js'
 import { type Schema, type SchemaDescription, type SchemaFactory } from './schemas.js'
 import { Type } from './types.js'
 import { type UseDescription, type UseFactory } from './uses.js'
+import { assertPipe } from './utils.js'
 
 const childType = Type.from<SchemaFactory<string, [], false>>({
 	arguments: [],
@@ -40,29 +41,29 @@ it('rejects invalid argument counts before restoring child Schemas', () => {
 	const childRecipe = { ...child.describe(), arguments: [] }
 	const pipe = rule.restorePipe('rule', language)
 
-	expect(() => v.assert(pipe, { type: 'rule', arguments: [] })).toThrow(
+	expect(() => assertPipe(pipe, { type: 'rule', arguments: [] })).toThrow(
 		expect.objectContaining({
-			messages: expect.arrayContaining([
-				expect.objectContaining({ message: 'Missing required Rule arguments' }),
+			errors: expect.arrayContaining([
+				expect.objectContaining({ messages: ['Missing required Rule arguments'] }),
 			]) as unknown,
 		}),
 	)
-	expect(() => v.assert(pipe, { type: 'rule', arguments: [childRecipe] })).toThrow(
+	expect(() => assertPipe(pipe, { type: 'rule', arguments: [childRecipe] })).toThrow(
 		expect.objectContaining({
-			messages: expect.arrayContaining([
-				expect.objectContaining({ message: 'Missing required Rule arguments' }),
+			errors: expect.arrayContaining([
+				expect.objectContaining({ messages: ['Missing required Rule arguments'] }),
 			]) as unknown,
 		}),
 	)
-	expect(() => v.assert(pipe, { type: 'rule', arguments: [childRecipe, 3, undefined, 'extra'] })).toThrow(
+	expect(() => assertPipe(pipe, { type: 'rule', arguments: [childRecipe, 3, undefined, 'extra'] })).toThrow(
 		expect.objectContaining({
-			messages: expect.arrayContaining([
-				expect.objectContaining({ message: 'Too many Rule arguments' }),
+			errors: expect.arrayContaining([
+				expect.objectContaining({ messages: ['Too many Rule arguments'] }),
 			]) as unknown,
 		}),
 	)
 	expect(language.received).toHaveLength(0)
-	const restored = v.assert(pipe, { type: 'rule', arguments: [childRecipe, 3] })
+	const restored = assertPipe(pipe, { type: 'rule', arguments: [childRecipe, 3] })
 	expectTypeOf<typeof restored>().toEqualTypeOf<UseDescription>()
 	expect(restored.arguments?.[0]).toBe(language.restored[0])
 	expect(restored.arguments?.[1]).toBe(3)
@@ -84,11 +85,11 @@ it('validates supplied values and sparse entries while preserving optional omiss
 	const requiredPipe = required.restorePipe('required', language)
 	const optionalPipe = optional.restorePipe('optional', language)
 
-	expect(() => v.assert(requiredPipe, { type: 'required', arguments: ['3'] })).toThrow()
-	expect(() => v.assert(requiredPipe, { type: 'required', arguments: [3, 4] })).toThrow()
-	expect(() => v.assert(requiredPipe, { type: 'required', arguments: new Array<unknown>(1) })).toThrow()
-	expect(v.assert(optionalPipe, { type: 'optional', arguments: [] }).arguments).toEqual([])
-	const explicit = v.assert(optionalPipe, { type: 'optional', arguments: [undefined] }).arguments!
+	expect(() => assertPipe(requiredPipe, { type: 'required', arguments: ['3'] })).toThrow()
+	expect(() => assertPipe(requiredPipe, { type: 'required', arguments: [3, 4] })).toThrow()
+	expect(() => assertPipe(requiredPipe, { type: 'required', arguments: new Array<unknown>(1) })).toThrow()
+	expect(assertPipe(optionalPipe, { type: 'optional', arguments: [] }).arguments).toEqual([])
+	const explicit = assertPipe(optionalPipe, { type: 'optional', arguments: [undefined] }).arguments!
 	expect(explicit).toEqual([undefined])
 	expect(0 in explicit).toBe(true)
 })
@@ -118,9 +119,9 @@ it('does not infer omission from an Argument name or undefined value type', () =
 	const language = Language.from({ types: {}, codecs: {} })
 	const pipe = rule.restorePipe('rule', language)
 
-	expect(() => v.assert(pipe, { type: 'rule' })).toThrow()
+	expect(() => assertPipe(pipe, { type: 'rule' })).toThrow()
 	expect(restorations).toBe(0)
-	expect(v.assert(pipe, { type: 'rule', arguments: [undefined] }).arguments).toEqual([undefined])
+	expect(assertPipe(pipe, { type: 'rule', arguments: [undefined] }).arguments).toEqual([undefined])
 	expect(restorations).toBe(1)
 	expect(rule.metadata({ label: 'Copied' }).describe().arguments?.[0]?.optional).toBe(false)
 })
@@ -134,10 +135,10 @@ it('permits omission without requiring acceptance of supplied undefined', async 
 				optional: true,
 				metadata: {},
 				kind: { type: 'primitive' },
-				describe: (value) => v.assert(v.string(), value),
+				describe: (value) => assertPipe(v.string(), value),
 				restore: (value) => {
 					restorations += 1
-					return v.assert(v.string(), value)
+					return assertPipe(v.string(), value)
 				},
 			})
 		}
@@ -179,7 +180,7 @@ it('inherits nested argument restoration through Type metadata copies without co
 	const childRecipe = { ...child.describe(), arguments: [] }
 	const supplied = [[{ present: childRecipe, missing: undefined }]]
 	const language = new ChildLanguage()
-	const restoredRecipe = v.assert(copy.restorePipe('entries', language), { type: 'entries', arguments: supplied })
+	const restoredRecipe = assertPipe(copy.restorePipe('entries', language), { type: 'entries', arguments: supplied })
 	expect(language.received[0]).toBe(childRecipe)
 	expect(language.received).toHaveLength(1)
 	const restored = restoredRecipe.arguments!

@@ -1,4 +1,3 @@
-import { PipeError } from 'valleyed'
 import { expect, expectTypeOf, it } from 'vitest'
 
 import { MaybeString, MaybeSchema } from './arguments.fixtures.test.js'
@@ -9,7 +8,7 @@ import { Rule } from './rules.js'
 import { Schema, type SchemaFactory, type SchemaChain } from './schemas.js'
 import { Type, type TypeAuthoring } from './types.js'
 import { type Use, type UseFactory } from './uses.js'
-import { type ValidationPathError, type ValidationResult, type ValidatorFn } from './validators.js'
+import { ValidationError, type ValidationPathError, type ValidationResult, type ValidatorFn } from './validators.js'
 
 const minimum = Rule.from<UseFactory<string, [minimum: number, message?: string], false>>({
 	label: 'Minimum length',
@@ -500,5 +499,5 @@ it('supports empty registries and rejects unknown restoration Types', () => {
 
 	expect(language.compile()).toEqual({})
 	expect(language.describe()).toEqual({ types: {} })
-	expect(() => language.restore({ type: 'missing' })).toThrow(PipeError)
+	expect(() => language.restore({ type: 'missing' })).toThrow(ValidationError)
 })

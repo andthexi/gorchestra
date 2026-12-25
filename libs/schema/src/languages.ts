@@ -5,6 +5,7 @@ import { type Rule } from './rules.js'
 import { Schema, type SchemaAuthoring, type SchemaDescription } from './schemas.js'
 import { type Type, type TypeDescription } from './types.js'
 import { type Use, type UseAuthoring, type UseDescription, type UseFactories } from './uses.js'
+import { assertPipe } from './utils.js'
 
 type RegisteredType = Type<SchemaAuthoring, Record<string, Rule<UseAuthoring>>>
 type CompiledLanguage<Types extends Record<string, RegisteredType>> = {
@@ -83,7 +84,7 @@ export class Language<Types extends Record<string, RegisteredType>, Codecs exten
 				]),
 			),
 		)
-		return v.assert(pipe, description)
+		return assertPipe(pipe, description)
 	}
 
 	encode<Name extends keyof Codecs & string>(value: unknown, codec: Name): { codec: Name; value: string } {

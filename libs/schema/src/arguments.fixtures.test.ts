@@ -2,7 +2,7 @@ import { v } from 'valleyed'
 
 import { Argument } from './arguments.js'
 import type { Schema, SchemaDescription } from './schemas.js'
-import type { Metadata } from './utils.js'
+import { assertPipe, type Metadata } from './utils.js'
 
 export class MaybeString extends Argument<string | undefined, string | undefined, true> {
 	constructor(metadata: Metadata = {}) {
@@ -11,8 +11,8 @@ export class MaybeString extends Argument<string | undefined, string | undefined
 			optional: true,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) => v.assert(v.optional(v.string()), value),
-			restore: (value) => v.assert(v.optional(v.string()), value),
+			describe: (value) => assertPipe(v.optional(v.string()), value),
+			restore: (value) => assertPipe(v.optional(v.string()), value),
 		})
 	}
 }
@@ -49,9 +49,9 @@ export class MaybeList<Value, Description, Optional extends boolean = false> ext
 			metadata,
 			kind: { type: 'composite', argument },
 			describe: (value) =>
-				v.assert(v.optional(v.array(v.any<Value>().pipe((item) => argument.value(item).describe()))), value),
+				assertPipe(v.optional(v.array(v.any<Value>().pipe((item) => argument.value(item).describe()))), value),
 			restore: (value, language) =>
-				v.assert(
+				assertPipe(
 					v.optional(v.array(v.any<Description>().pipe((item) => argument.restore(item, language)))),
 					value,
 				),

@@ -3,7 +3,7 @@ import { v } from 'valleyed'
 import { ArgumentValue } from './argumentValues.js'
 import type { Language } from './languages.js'
 import { Schema, type SchemaDescription } from './schemas.js'
-import { type Metadata } from './utils.js'
+import { assertPipe, catchValidationError, type Metadata } from './utils.js'
 
 export type ArgumentDescription = Metadata & {
 	type: string
@@ -60,8 +60,8 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) => v.assert(v.string(), value),
-			restore: (value) => v.assert(v.string(), value),
+			describe: (value) => assertPipe(v.string(), value),
+			restore: (value) => assertPipe(v.string(), value),
 		})
 	}
 
@@ -79,8 +79,8 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) => v.assert(v.number(), value),
-			restore: (value) => v.assert(v.number(), value),
+			describe: (value) => assertPipe(v.number(), value),
+			restore: (value) => assertPipe(v.number(), value),
 		})
 	}
 
@@ -99,8 +99,8 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) => v.assert(v.boolean(), value),
-			restore: (value) => v.assert(v.boolean(), value),
+			describe: (value) => assertPipe(v.boolean(), value),
+			restore: (value) => assertPipe(v.boolean(), value),
 		})
 	}
 
@@ -125,12 +125,10 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			metadata,
 			kind: { type: 'primitive' },
 			describe: (value) =>
-				v
-					.assert(
-						v.instanceOf(Schema as unknown as new () => Schema<unknown, Record<never, never>, boolean>),
-						value,
-					)
-					.describe(),
+				assertPipe(
+					v.instanceOf(Schema as unknown as new () => Schema<unknown, Record<never, never>, boolean>),
+					value,
+				).describe(),
 			restore: (value, language) => language.restore(value) as Schema<Value, Record<never, never>, Async>,
 		})
 	}
@@ -156,18 +154,18 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			metadata,
 			kind: { type: 'composite', argument },
 			describe: (value) =>
-				v.assert(
+				assertPipe(
 					v.record(
 						v.string(),
-						v.any<Value>().pipe((value) => argument.value(value).describe()),
+						catchValidationError((value: Value) => argument.value(value).describe()),
 					),
 					value,
 				),
 			restore: (value, restoreSchema) =>
-				v.assert(
+				assertPipe(
 					v.record(
 						v.string(),
-						v.any<Description>().pipe((value) => argument.restore(value, restoreSchema)),
+						catchValidationError((value: Description) => argument.restore(value, restoreSchema)),
 					),
 					value,
 				),
@@ -195,9 +193,12 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			metadata,
 			kind: { type: 'composite', argument },
 			describe: (value) =>
-				v.assert(v.array(v.any<Value>().pipe((value) => argument.value(value).describe())), value),
+				assertPipe(v.array(catchValidationError((value: Value) => argument.value(value).describe())), value),
 			restore: (value, restoreSchema) =>
-				v.assert(v.array(v.any<Description>().pipe((value) => argument.restore(value, restoreSchema))), value),
+				assertPipe(
+					v.array(catchValidationError((value: Description) => argument.restore(value, restoreSchema))),
+					value,
+				),
 		})
 	}
 

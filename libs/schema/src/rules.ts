@@ -4,7 +4,7 @@ import { Argument, type ArgumentDescription, type ArgumentLanguage } from './arg
 import { type ArgumentValue, type ArgumentValues } from './argumentValues.js'
 import { type Schema } from './schemas.js'
 import { Use, type UseAuthoring, type UseDescription, type UseFactory, type UseValue } from './uses.js'
-import { type Metadata } from './utils.js'
+import { catchValidationError, type Metadata } from './utils.js'
 import { ValidationContext, Validator, type ValidatorFn } from './validators.js'
 
 export type RuleDescription = Metadata & { arguments?: ArgumentDescription[] }
@@ -17,12 +17,6 @@ type ArgumentDefinitions<Args extends unknown[]> = {
 		Record<never, never> extends Pick<Args, Index> ? true : false
 	>
 }
-// A registry's never[] signature erases inputs; it cannot describe restored values.
-type RestoredArguments<Args extends unknown[]> = number extends Args['length']
-	? [Args[number]] extends [never]
-		? unknown[]
-		: Args
-	: Args
 
 export type RuleDefinition<Authoring extends UseAuthoring> = Metadata & {
 	compile: (
@@ -69,21 +63,19 @@ export class Rule<Authoring extends UseAuthoring> extends Validator<
 		argsArr: ReadonlyArray<Argument<unknown, DescribedValue, boolean>>,
 		language: ArgumentLanguage,
 	) {
-		return v
-			.defaults(v.array(v.any<unknown>()), [])
-			.pipe(
-				v.max(argsArr.length, 'Too many Rule arguments'),
-				v.custom(
-					(value) => argsArr.slice(value.length).every((argument) => argument.optional),
-					'Missing required Rule arguments',
-				),
-			)
-			.pipe(
-				(value) =>
-					value.map((v, index) => argsArr[index]!.restore(v, language)) as RestoredArguments<
-						Parameters<Authoring>
-					>,
-			)
+		return v.defaults(v.array(v.any<unknown>()), []).pipe(
+			v.max(argsArr.length, 'Too many Rule arguments'),
+			v.custom(
+				(value) => argsArr.slice(value.length).every((argument) => argument.optional),
+				'Missing required Rule arguments',
+			),
+			(value: unknown[]) => {
+				const pipes = argsArr
+					.slice(0, value.length)
+					.map((arg) => catchValidationError((i) => arg.restore(i, language)))
+				return v.compile(v.tuple(pipes))(value)
+			},
+		)
 	}
 
 	use(name: string): Authoring {
@@ -124,6 +116,7 @@ if (import.meta.vitest) {
 	const { expect, expectTypeOf, it } = import.meta.vitest
 	const { MaybeString } = await import('./arguments.fixtures.test.js')
 	const { Schema } = await import('./schemas.js')
+	const { assertPipe } = await import('./utils.js')
 
 	it('describes the reusable definition and inherits typed argument compilation', () => {
 		const rule = Rule.from<UseFactory<string, [minimum: number, message?: string], false>>({
@@ -207,10 +200,10 @@ if (import.meta.vitest) {
 		const language = Language.from({ types: {}, codecs: {} })
 		const supplied = Object.freeze([4, 'Custom'])
 		const pipe = rule.restorePipe('minimum', language)
-		const recipe = v.assert(pipe, { type: 'minimum', arguments: supplied })
+		const recipe = assertPipe(pipe, { type: 'minimum', arguments: supplied })
 		const restored = recipe.arguments!
-		const omitted = v.assert(pipe, { type: 'minimum', arguments: [4] }).arguments!
-		const explicit = v.assert(pipe, { type: 'minimum', arguments: [4, undefined] }).arguments!
+		const omitted = assertPipe(pipe, { type: 'minimum', arguments: [4] }).arguments!
+		const explicit = assertPipe(pipe, { type: 'minimum', arguments: [4, undefined] }).arguments!
 
 		expectTypeOf<typeof recipe>().toEqualTypeOf<UseDescription>()
 		expect(restored).toEqual([4, 'Custom'])
@@ -253,7 +246,7 @@ if (import.meta.vitest) {
 		})
 
 		const supplied: unknown[] = []
-		const restored = v.assert(rule.restorePipe('empty', Language.from({ types: {}, codecs: {} })), {
+		const restored = assertPipe(rule.restorePipe('empty', Language.from({ types: {}, codecs: {} })), {
 			type: 'empty',
 			arguments: supplied,
 		}).arguments!
