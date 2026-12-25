@@ -1,21 +1,29 @@
 import { Argument, type ArgumentDescription } from './arguments.js'
-import type { ArgumentValue } from './argumentValues.js'
-import { type Schema } from './schemas.js'
-import { type Metadata } from './utils.js'
+import type { ArgumentValue, ArgumentValues } from './argumentValues.js'
+import { Schema, type RuleFactories, type SchemaValue, type SchemaFactory } from './schemas.js'
+import type { Metadata } from './utils.js'
 import { ValidationContext, Validator, type ValidatorFn } from './validators.js'
 
+export type SchemaAuthoring = RuleFactories<unknown>[string]
 export type RuleDescription = Metadata & { arguments?: ArgumentDescription[] }
-export type RuleDefinition<Value, Args extends unknown[], Async extends boolean> = Metadata & {
-	compile: (...args: Args) => ValidatorFn<Value, Async>
-	arguments: { [Index in keyof Args]-?: Argument<Args[Index]> }
-	async: Async
+type ArgumentDefinitions<Args extends unknown[]> = { [Index in keyof Args]-?: Argument<Args[Index]> }
+export type RuleDefinition<Authoring extends SchemaAuthoring> = Metadata & {
+	compile: (
+		...args: Parameters<Authoring>
+	) => ValidatorFn<SchemaValue<ReturnType<Authoring>>, ReturnType<Authoring>['async']>
+	arguments: ArgumentDefinitions<Parameters<Authoring>>
+	async: ReturnType<Authoring>['async']
 }
 
-export class Rule<Value, Args extends unknown[], Async extends boolean> extends Validator<Value, Args, Async> {
+export class Rule<Authoring extends SchemaAuthoring> extends Validator<
+	SchemaValue<ReturnType<Authoring>>,
+	Parameters<Authoring>,
+	ReturnType<Authoring>['async']
+> {
 	readonly #arguments: readonly Argument<unknown>[]
 	readonly #metadata: Metadata
 
-	constructor({ compile, arguments: arguments_, async, ...metadata }: RuleDefinition<Value, Args, Async>) {
+	constructor({ compile, arguments: arguments_, async, ...metadata }: RuleDefinition<Authoring>) {
 		const args = [...arguments_]
 		let optional = false
 		for (const argument of args) {
@@ -24,7 +32,7 @@ export class Rule<Value, Args extends unknown[], Async extends boolean> extends 
 			optional ||= isOptional
 		}
 		super(compile, async)
-		this.#arguments = args
+		this.#arguments = args as unknown as readonly Argument<unknown>[]
 		this.#metadata = { ...metadata }
 	}
 
@@ -32,16 +40,26 @@ export class Rule<Value, Args extends unknown[], Async extends boolean> extends 
 		return [...this.#arguments]
 	}
 
-	bindArguments(...args: Args): ArgumentValue<unknown>[] {
+	bindArguments(...args: Parameters<Authoring>): ArgumentValue<unknown>[] {
 		return args.map((value, index) => this.#arguments[index]!.value(value))
 	}
 
-	metadata(metadata: Metadata): Rule<Value, Args, Async> {
-		return new Rule<Value, Args, Async>({
+	author(name: string): Authoring {
+		return ((...args: Parameters<Authoring>) =>
+			Schema.from({
+				type: name,
+				validator: this,
+				arguments: this.bindArguments(...args) as unknown as ArgumentValues<Parameters<Authoring>>,
+				rules: {},
+			})) as unknown as Authoring
+	}
+
+	metadata(metadata: Metadata): Rule<Authoring> {
+		return new Rule<Authoring>({
 			...this.#metadata,
 			...metadata,
 			compile: this.compile.bind(this),
-			arguments: this.#arguments as RuleDefinition<Value, Args, Async>['arguments'],
+			arguments: this.#arguments as unknown as RuleDefinition<Authoring>['arguments'],
 			async: this.async,
 		})
 	}
@@ -53,10 +71,10 @@ export class Rule<Value, Args extends unknown[], Async extends boolean> extends 
 }
 
 if (import.meta.vitest) {
-	const { expect, it } = import.meta.vitest
+	const { expect, expectTypeOf, it } = import.meta.vitest
 
 	it('describes the reusable definition and inherits typed argument compilation', () => {
-		const rule = new Rule<string, [minimum: number, message?: string], false>({
+		const rule = new Rule<SchemaFactory<string, [minimum: number, message?: string], false>>({
 			label: 'Minimum length',
 			description: 'Requires enough characters',
 			arguments: [Argument.number({ label: 'Minimum' }), Argument.optional(Argument.string())],
@@ -90,7 +108,7 @@ if (import.meta.vitest) {
 
 	it('copies metadata without losing the compiler, descriptors, or existing metadata', () => {
 		let compilations = 0
-		const original = new Rule<string, [minimum: number, message?: string], false>({
+		const original = new Rule<SchemaFactory<string, [minimum: number, message?: string], false>>({
 			label: 'Original',
 			description: 'Original description',
 			arguments: [Argument.number(), Argument.optional(Argument.string())],
@@ -121,7 +139,7 @@ if (import.meta.vitest) {
 	})
 
 	it('preserves async compilation and inherited metadata on a metadata copy', async () => {
-		const original = new Rule<string, [prefix: string], true>({
+		const original = new Rule<SchemaFactory<string, [prefix: string], true>>({
 			label: 'Async',
 			arguments: [Argument.string()],
 			async: true,
@@ -138,7 +156,7 @@ if (import.meta.vitest) {
 	})
 
 	it('supports zero-argument definitions without adding an empty descriptor list', () => {
-		const rule = new Rule<string, [], false>({
+		const rule = new Rule<SchemaFactory<string, [], false>>({
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -149,7 +167,7 @@ if (import.meta.vitest) {
 	})
 
 	it('inherits declared async capability and preserves asynchronous outputs', async () => {
-		const rule = new Rule<string, [], true>({
+		const rule = new Rule<SchemaFactory<string, [], true>>({
 			label: 'Async',
 			arguments: [],
 			async: true,
@@ -172,7 +190,7 @@ if (import.meta.vitest) {
 				(value, ctx) =>
 					ctx.valid(`${minimum}:${String(value)}`),
 		}
-		const rule = new Rule<string, [minimum: number], false>(definition)
+		const rule = new Rule<SchemaFactory<string, [minimum: number], false>>(definition)
 		definition.label = 'After'
 		definition.compile = () => (value, ctx) => ctx.valid(String(value))
 		arguments_[0] = Argument.number({ label: 'Changed' })
@@ -182,7 +200,7 @@ if (import.meta.vitest) {
 	})
 
 	it('does not infer async capability from child argument descriptors', () => {
-		const rule = new Rule<string, [child: Schema<string, Record<never, never>, true>], false>({
+		const rule = new Rule<SchemaFactory<string, [child: Schema<string, Record<never, never>, true>], false>>({
 			arguments: [Argument.schema<string, true>()],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -192,10 +210,54 @@ if (import.meta.vitest) {
 		expect(rule.describe()).toEqual({ arguments: [{ type: 'schema' }] })
 	})
 
+	it('retains a generic authoring signature through metadata copies', async () => {
+		type Delegate = <Value>(
+			child: Schema<Value, Record<never, never>, false>,
+		) => Schema<Value, Record<never, never>, true>
+		const delegate = new Rule<Delegate>({
+			arguments: [Argument.schema()],
+			async: true,
+			compile:
+				<Value>(child: Schema<Value, Record<never, never>, false>): ValidatorFn<Value, true> =>
+				async (value, ctx) => {
+					const result = await ctx.run(child, value)
+					switch (result.valid) {
+						case true:
+							return ctx.valid(result.value)
+						case false:
+							return ctx.invalid(result.errors)
+						default:
+							throw new Error('Invalid child result')
+					}
+				},
+		})
+		const number = Schema.from({
+			type: 'number',
+			validator: new Validator<number, [], false>(() => (value, ctx) => ctx.valid(Number(value)), false),
+			arguments: [],
+			rules: {},
+		})
+		const text = Schema.from({
+			type: 'text',
+			validator: new Validator<string, [], false>(() => (value, ctx) => ctx.valid(String(value)), false),
+			arguments: [],
+			rules: {},
+		})
+		const author = delegate.metadata({ label: 'Copied' }).author('delegate')
+		const numeric = author(number)
+		const textual = author(text)
+
+		expectTypeOf<typeof numeric>().toEqualTypeOf<Schema<number, Record<never, never>, true>>()
+		expectTypeOf<typeof textual>().toEqualTypeOf<Schema<string, Record<never, never>, true>>()
+		expect(await numeric.validateAsync('37')).toEqual({ valid: true, value: 37 })
+		expect(await textual.validateAsync(37)).toEqual({ valid: true, value: '37' })
+		expect(numeric.describe()).toEqual({ type: 'delegate', arguments: [{ type: 'number' }] })
+	})
+
 	it('refuses required descriptors after optional descriptors', () => {
 		expect(
 			() =>
-				new Rule<string, [optional: string | undefined, required: number], false>({
+				new Rule<SchemaFactory<string, [optional: string | undefined, required: number], false>>({
 					arguments: [Argument.optional(Argument.string()), Argument.number()],
 					async: false,
 					compile: () => (value, ctx) => ctx.valid(String(value)),

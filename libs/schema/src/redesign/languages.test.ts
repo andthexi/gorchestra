@@ -4,11 +4,11 @@ import { Argument } from './arguments.js'
 import { Codec } from './codecs.js'
 import { Language } from './languages.js'
 import { Rule } from './rules.js'
-import { Schema } from './schemas.js'
-import { Type } from './types.js'
-import { type ValidationError, type ValidationResult } from './validators.js'
+import { Schema, type SchemaFactory, type SchemaChain } from './schemas.js'
+import { Type, type TypeAuthoring } from './types.js'
+import { type ValidationError, type ValidationResult, type ValidatorFn } from './validators.js'
 
-const minimum = new Rule<string, [minimum: number, message?: string], false>({
+const minimum = new Rule<SchemaFactory<string, [minimum: number, message?: string], false>>({
 	label: 'Minimum length',
 	arguments: [Argument.number(), Argument.optional(Argument.string())],
 	async: false,
@@ -17,7 +17,10 @@ const minimum = new Rule<string, [minimum: number, message?: string], false>({
 			? ctx.valid(value)
 			: ctx.invalid([{ path: [], messages: [message ?? 'Too short'] }]),
 })
-const string = new Type<string, [maximum: number], false, { min: typeof minimum }>({
+const string = new Type<
+	TypeAuthoring<string, [maximum: number], false, { min: typeof minimum }>,
+	{ min: typeof minimum }
+>({
 	label: 'Text',
 	arguments: [Argument.number({ label: 'Maximum' })],
 	async: false,
@@ -51,9 +54,15 @@ it('compiles raw Type and Rule arguments into named Schema recipes', () => {
 	})
 })
 
-it('validates a compound list Type through its child Schema and minimum-size Rule', async () => {
+it('preserves generic list values through minimum Rules and nested authoring', async () => {
+	type MinimumAuthoring = <Value extends readonly unknown[]>(
+		minimum: number,
+	) => Schema<Value, Record<never, never>, false>
+	type ListAuthoring = <Value, Async extends boolean>(
+		item: Schema<Value, Record<never, never>, Async>,
+	) => SchemaChain<Value[], { min: (minimum: number) => Schema<Value[], Record<never, never>, false> }, true>
 	let minimumCalls = 0
-	const number = new Type<number, [], false, Record<never, never>>({
+	const number = new Type<SchemaFactory<number, [], false>, Record<never, never>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) =>
@@ -62,24 +71,27 @@ it('validates a compound list Type through its child Schema and minimum-size Rul
 				: ctx.invalid([{ path: [], messages: ['Expected number'] }]),
 		rules: {},
 	})
-	const minimum = new Rule<number[], [minimum: number], false>({
+	const minimum = new Rule<MinimumAuthoring>({
 		arguments: [Argument.number()],
 		async: false,
 		compile: (minimum) => (value, ctx) => {
 			minimumCalls += 1
-			return Array.isArray(value) && value.every((item) => typeof item === 'number') && value.length >= minimum
+			return Array.isArray(value) && value.length >= minimum
 				? ctx.valid(value)
 				: ctx.invalid([{ path: [], messages: ['Too few items'] }])
 		},
 	})
-	const list = new Type<number[], [item: Schema<number, Record<never, never>, false>], true, { min: typeof minimum }>(
-		{
-			arguments: [Argument.schema<number>()],
-			async: true,
-			compile: (item) => async (value, ctx) => {
+	const list = new Type<ListAuthoring, { min: typeof minimum }>({
+		arguments: [Argument.schema<unknown, boolean>()],
+		async: true,
+		compile:
+			<Value, Async extends boolean>(
+				item: Schema<Value, Record<never, never>, Async>,
+			): ValidatorFn<Value[], true> =>
+			async (value, ctx) => {
 				if (!Array.isArray(value)) return ctx.invalid([{ path: [], messages: ['Expected list'] }])
 				const results = await Promise.all(value.map((value: unknown) => ctx.run(item, value)))
-				const values: number[] = []
+				const values: Value[] = []
 				const errors: ValidationError[] = []
 				let failed = false
 				for (const [index, result] of results.entries()) {
@@ -102,35 +114,53 @@ it('validates a compound list Type through its child Schema and minimum-size Rul
 				}
 				return failed ? ctx.invalid(errors) : ctx.valid(values)
 			},
-			rules: { min: minimum },
-		},
-	)
-	const s = Language.from({ types: { number, list }, codecs: {} }).compile()
-	const checked = s.list(s.number()).min(2)
+		rules: { min: minimum.metadata({ label: 'Minimum items' }) },
+	})
+	const s = Language.from({ types: { number, string, list: list.metadata({ label: 'List' }) }, codecs: {} }).compile()
+	const numbers = s.list(s.number()).min(2).metadata({ label: 'Numbers' })
+	const text = s.list(s.string(4)).min(2)
+	const nested = s.list(text).min(2)
 	const input = [1, 2]
 
-	expectTypeOf<ReturnType<typeof checked.validateAsync>>().toEqualTypeOf<Promise<ValidationResult<number[]>>>()
-	expect(checked.describe()).toEqual({
+	expectTypeOf<ReturnType<typeof numbers.validateAsync>>().toEqualTypeOf<Promise<ValidationResult<number[]>>>()
+	expectTypeOf<ReturnType<typeof text.validateAsync>>().toEqualTypeOf<Promise<ValidationResult<string[]>>>()
+	expectTypeOf<ReturnType<typeof nested.validateAsync>>().toEqualTypeOf<Promise<ValidationResult<string[][]>>>()
+	expect(await numbers.validateAsync(input)).toEqual({ valid: true, value: [2, 4] })
+	expect(input).toEqual([1, 2])
+	expect(await text.validateAsync(['a', 'bc'])).toEqual({ valid: true, value: ['a', 'bc'] })
+	expect(
+		await nested.validateAsync([
+			['a', 'b'],
+			['c', 'd'],
+		]),
+	).toEqual({
+		valid: true,
+		value: [
+			['a', 'b'],
+			['c', 'd'],
+		],
+	})
+	expect(numbers.describe()).toEqual({
 		type: 'list',
 		arguments: [{ type: 'number' }],
 		rules: [{ type: 'min', arguments: [2] }],
+		label: 'Numbers',
 	})
-	expect(await checked.validateAsync(input)).toEqual({ valid: true, value: [2, 4] })
-	expect(input).toEqual([1, 2])
-	expect(await checked.validateAsync([1])).toEqual({
+	expect(nested.describe().arguments).toEqual([text.describe()])
+	expect(await numbers.validateAsync([1])).toEqual({
 		valid: false,
 		errors: [{ path: [], messages: ['Too few items'] }],
 	})
-	expect(minimumCalls).toBe(2)
-	expect(await checked.validateAsync(['bad', 2])).toEqual({
+	const calls = minimumCalls
+	expect(await numbers.validateAsync(['bad', 2])).toEqual({
 		valid: false,
 		errors: [{ path: [0], messages: ['Expected number'] }],
 	})
-	expect(await checked.validateAsync('bad')).toEqual({
+	expect(await numbers.validateAsync('bad')).toEqual({
 		valid: false,
 		errors: [{ path: [], messages: ['Expected list'] }],
 	})
-	expect(minimumCalls).toBe(2)
+	expect(minimumCalls).toBe(calls)
 })
 
 it('keeps original authoring branches and one-use methods intact across metadata copies', () => {
@@ -157,7 +187,7 @@ it('keeps original authoring branches and one-use methods intact across metadata
 it('defers compiler execution until authoring and does not recompile metadata copies', () => {
 	let typeCalls = 0
 	let ruleCalls = 0
-	const check = new Rule<string, [], false>({
+	const check = new Rule<SchemaFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -165,7 +195,7 @@ it('defers compiler execution until authoring and does not recompile metadata co
 			return (value, ctx) => ctx.valid(String(value))
 		},
 	})
-	const text = new Type<string, [], false, { check: typeof check }>({
+	const text = new Type<TypeAuthoring<string, [], false, { check: typeof check }>, { check: typeof check }>({
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -189,7 +219,7 @@ it('defers compiler execution until authoring and does not recompile metadata co
 it('preserves optional Type and Rule argument arity, including explicit undefined values', () => {
 	const typeArities: number[] = []
 	const ruleArities: number[] = []
-	const check = new Rule<string, [message?: string], false>({
+	const check = new Rule<SchemaFactory<string, [message?: string], false>>({
 		arguments: [Argument.optional(Argument.string())],
 		async: false,
 		compile: (...args) => {
@@ -197,7 +227,10 @@ it('preserves optional Type and Rule argument arity, including explicit undefine
 			return (value, ctx) => ctx.valid(String(value) + (args[0] ?? ''))
 		},
 	})
-	const text = new Type<string, [prefix?: string], false, { check: typeof check }>({
+	const text = new Type<
+		TypeAuthoring<string, [prefix?: string], false, { check: typeof check }>,
+		{ check: typeof check }
+	>({
 		arguments: [Argument.optional(Argument.string())],
 		async: false,
 		compile: (...args) => {
@@ -224,7 +257,7 @@ it('preserves optional Type and Rule argument arity, including explicit undefine
 
 it('promotes applied async Rules but not available async Rules', async () => {
 	let calls = 0
-	const later = new Rule<string, [], true>({
+	const later = new Rule<SchemaFactory<string, [], true>>({
 		arguments: [],
 		async: true,
 		compile: () => async (value, ctx) => {
@@ -232,7 +265,7 @@ it('promotes applied async Rules but not available async Rules', async () => {
 			return ctx.valid(String(await Promise.resolve(value)))
 		},
 	})
-	const text = new Type<string, [], false, { later: typeof later }>({
+	const text = new Type<TypeAuthoring<string, [], false, { later: typeof later }>, { later: typeof later }>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -253,7 +286,7 @@ it('promotes applied async Rules but not available async Rules', async () => {
 
 it('describes and executes nested Schema arguments without inferring their async capability', async () => {
 	let calls = 0
-	const child = new Type<string, [], true, Record<never, never>>({
+	const child = new Type<TypeAuthoring<string, [], true, Record<never, never>>, Record<never, never>>({
 		arguments: [],
 		async: true,
 		compile: () => async (value, ctx) => {
@@ -262,7 +295,10 @@ it('describes and executes nested Schema arguments without inferring their async
 		},
 		rules: {},
 	})
-	const parent = new Type<string, [child: Schema<string, Record<never, never>, true>], false, Record<never, never>>({
+	const parent = new Type<
+		TypeAuthoring<string, [child: Schema<string, Record<never, never>, true>], false, Record<never, never>>,
+		Record<never, never>
+	>({
 		arguments: [Argument.schema<string, true>()],
 		async: false,
 		compile: (child) => (value, ctx) => (value === 'skip' ? ctx.valid(value) : ctx.run(child, value)),
@@ -283,9 +319,12 @@ it('describes and executes nested Schema arguments without inferring their async
 it('composes list, record, and optional Schema argument bindings', () => {
 	type Child = Schema<string, Record<never, never>, false>
 	const parent = new Type<
-		string,
-		[children: readonly Child[], named: Record<string, Child>, optional?: Child],
-		false,
+		TypeAuthoring<
+			string,
+			[children: readonly Child[], named: Record<string, Child>, optional?: Child],
+			false,
+			Record<never, never>
+		>,
 		Record<never, never>
 	>({
 		arguments: [
@@ -307,12 +346,12 @@ it('composes list, record, and optional Schema argument bindings', () => {
 })
 
 it.each([false, true])('preserves indeterminate Rule capability for declared async=%s', async (async) => {
-	const rule = new Rule<string, [], boolean>({
+	const rule = new Rule<SchemaFactory<string, [], boolean>>({
 		arguments: [],
 		async,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
 	})
-	const text = new Type<string, [], false, { rule: typeof rule }>({
+	const text = new Type<TypeAuthoring<string, [], false, { rule: typeof rule }>, { rule: typeof rule }>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -330,7 +369,7 @@ it.each([false, true])('preserves indeterminate Rule capability for declared asy
 
 it('binds a Type used as a Rule without applying its own available Rules', () => {
 	let calls = 0
-	const unapplied = new Rule<string, [], false>({
+	const unapplied = new Rule<SchemaFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -338,14 +377,20 @@ it('binds a Type used as a Rule without applying its own available Rules', () =>
 			return (_value, ctx) => ctx.invalid([{ path: [], messages: ['Must not run'] }])
 		},
 	})
-	const constraint = new Type<string, [minimum: number], false, { unapplied: typeof unapplied }>({
+	const constraint = new Type<
+		TypeAuthoring<string, [minimum: number], false, { unapplied: typeof unapplied }>,
+		{ unapplied: typeof unapplied }
+	>({
 		arguments: [Argument.number()],
 		async: false,
 		compile: (minimum) => (value, ctx) =>
 			typeof value === 'string' && value.length >= minimum ? ctx.valid(value) : ctx.invalid([]),
 		rules: { unapplied },
 	})
-	const text = new Type<string, [], false, { constraint: typeof constraint }>({
+	const text = new Type<
+		TypeAuthoring<string, [], false, { constraint: typeof constraint }>,
+		{ constraint: typeof constraint }
+	>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),

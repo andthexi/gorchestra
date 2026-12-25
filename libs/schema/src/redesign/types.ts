@@ -1,19 +1,39 @@
 import { Argument } from './arguments.js'
-import { Rule, type RuleDefinition, type RuleDescription } from './rules.js'
-import { type Metadata } from './utils.js'
+import type { ArgumentValues } from './argumentValues.js'
+import { Rule, type RuleDefinition, type RuleDescription, type SchemaAuthoring } from './rules.js'
+import { Schema, type RuleFactories, type SchemaFactory, type SchemaRules, type SchemaValue } from './schemas.js'
+import type { Metadata } from './utils.js'
 import { ValidationContext } from './validators.js'
 
 export type TypeDescription = RuleDescription & { rules?: Record<string, RuleDescription> }
-
-export class Type<
+type RuleAuthors<Rules extends Record<string, Rule<SchemaAuthoring>>> = {
+	[Name in keyof Rules]: ReturnType<Rules[Name]['author']>
+}
+export type TypeAuthoring<
 	Value,
 	Args extends unknown[],
 	Async extends boolean,
-	Rules extends Record<string, Rule<Value, never[], boolean>>,
-> extends Rule<Value, Args, Async> {
+	Rules extends Record<string, Rule<SchemaAuthoring>>,
+> =
+	RuleAuthors<Rules> extends infer Factories extends RuleFactories<Value>
+		? SchemaFactory<Value, Args, Async, Factories>
+		: never
+
+type Compatible<Authoring extends SchemaAuthoring, Rules extends Record<string, Rule<SchemaAuthoring>>> = {
+	[Name in keyof Rules]: Name extends keyof SchemaRules<ReturnType<Authoring>>
+		? ReturnType<Rules[Name]['author']> extends SchemaRules<ReturnType<Authoring>>[Name]
+			? Rules[Name]
+			: never
+		: never
+}
+
+export class Type<
+	Authoring extends SchemaAuthoring,
+	Rules extends Record<string, Rule<SchemaAuthoring>>,
+> extends Rule<Authoring> {
 	readonly #rules: Readonly<Rules>
 
-	constructor({ rules, ...definition }: RuleDefinition<Value, Args, Async> & { rules: Readonly<Rules> }) {
+	constructor({ rules, ...definition }: RuleDefinition<Authoring> & { rules: Rules & Compatible<Authoring, Rules> }) {
 		super(definition)
 		this.#rules = { ...rules }
 	}
@@ -22,20 +42,32 @@ export class Type<
 		return this.#rules
 	}
 
-	override metadata(metadata: Metadata): Type<Value, Args, Async, Rules> {
+	override author(name: string): Authoring {
+		const registry: Readonly<Record<string, Rule<SchemaAuthoring>>> = this.#rules
+		const rules = Object.fromEntries(Object.entries(registry).map(([name, rule]) => [name, rule.author(name)]))
+		return ((...args: Parameters<Authoring>) =>
+			Schema.from({
+				type: name,
+				validator: this,
+				arguments: this.bindArguments(...args) as unknown as ArgumentValues<Parameters<Authoring>>,
+				rules: rules as unknown as RuleFactories<SchemaValue<ReturnType<Authoring>>>,
+			})) as unknown as Authoring
+	}
+
+	override metadata(metadata: Metadata): Type<Authoring, Rules> {
 		const { arguments: _arguments, ...previous } = super.describe()
-		return new Type<Value, Args, Async, Rules>({
+		return new Type<Authoring, Rules>({
 			...previous,
 			...metadata,
 			compile: this.compile.bind(this),
-			arguments: this.argumentDefinitions as RuleDefinition<Value, Args, Async>['arguments'],
+			arguments: this.argumentDefinitions as unknown as RuleDefinition<Authoring>['arguments'],
 			async: this.async,
-			rules: this.#rules,
+			rules: this.#rules as Rules & Compatible<Authoring, Rules>,
 		})
 	}
 
 	override describe(): TypeDescription {
-		const registry: Readonly<Record<string, Rule<Value, never[], boolean>>> = this.#rules
+		const registry: Readonly<Record<string, Rule<SchemaAuthoring>>> = this.#rules
 		const rules = Object.fromEntries(Object.entries(registry).map(([name, rule]) => [name, rule.describe()]))
 		return { ...super.describe(), ...(Object.keys(rules).length === 0 ? {} : { rules }) }
 	}
@@ -43,7 +75,7 @@ export class Type<
 
 if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
-	const minimum = new Rule<string, [minimum: number], false>({
+	const minimum = new Rule<SchemaFactory<string, [minimum: number], false>>({
 		label: 'Minimum length',
 		arguments: [Argument.number({ label: 'Minimum' })],
 		async: false,
@@ -54,13 +86,16 @@ if (import.meta.vitest) {
 	})
 
 	it('inherits Rule behavior and describes its available Rules without applying them', () => {
-		const deferred = new Rule<string, [], true>({
+		const deferred = new Rule<SchemaFactory<string, [], true>>({
 			label: 'Deferred',
 			arguments: [],
 			async: true,
 			compile: () => async (value, ctx) => ctx.valid(String(await Promise.resolve(value))),
 		})
-		const type = new Type<string, [], false, { min: typeof minimum; deferred: typeof deferred }>({
+		const type = new Type<
+			TypeAuthoring<string, [], false, { min: typeof minimum; deferred: typeof deferred }>,
+			{ min: typeof minimum; deferred: typeof deferred }
+		>({
 			label: 'Text',
 			arguments: [],
 			async: false,
@@ -84,7 +119,10 @@ if (import.meta.vitest) {
 	})
 
 	it('preserves its Rules, arguments, compiler, and capability across metadata copies', () => {
-		const original = new Type<string, [prefix: string], false, { min: typeof minimum }>({
+		const original = new Type<
+			TypeAuthoring<string, [prefix: string], false, { min: typeof minimum }>,
+			{ min: typeof minimum }
+		>({
 			label: 'Before',
 			description: 'Original',
 			arguments: [Argument.string({ label: 'Prefix' })],
@@ -107,7 +145,7 @@ if (import.meta.vitest) {
 
 	it('snapshots the supplied Rule registry', () => {
 		const registry = { min: minimum }
-		const type = new Type<string, [], false, typeof registry>({
+		const type = new Type<TypeAuthoring<string, [], false, typeof registry>, typeof registry>({
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -120,7 +158,7 @@ if (import.meta.vitest) {
 	})
 
 	it('supports an empty Rule registry without adding an empty description map', () => {
-		const type = new Type<string, [], false, Record<never, never>>({
+		const type = new Type<TypeAuthoring<string, [], false, Record<never, never>>, Record<never, never>>({
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -136,7 +174,7 @@ if (import.meta.vitest) {
 	})
 
 	it('preserves its own async declaration and async compiler on metadata copies', async () => {
-		const original = new Type<string, [], true, { min: typeof minimum }>({
+		const original = new Type<TypeAuthoring<string, [], true, { min: typeof minimum }>, { min: typeof minimum }>({
 			label: 'Async',
 			arguments: [],
 			async: true,

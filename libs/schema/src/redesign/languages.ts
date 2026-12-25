@@ -1,26 +1,10 @@
 import type { Codec } from './codecs.js'
-import type { Rule } from './rules.js'
-import { Schema, type RuleFactories } from './schemas.js'
+import type { Rule, SchemaAuthoring } from './rules.js'
 import type { Type, TypeDescription } from './types.js'
 
-type RegisteredType = Type<unknown, never[], boolean, Record<string, Rule<unknown, never[], boolean>>>
-
-type CompiledRules<Value, Rules extends Record<string, Rule<Value, never[], boolean>>> = {
-	[Name in keyof Rules]: Rules[Name] extends Rule<Value, infer Args, infer Async>
-		? (
-				...args: Args
-			) => [Async] extends [false]
-				? Schema<Value, Record<never, never>, false>
-				: [Async] extends [true]
-					? Schema<Value, Record<never, never>, true>
-					: Schema<Value, Record<never, never>, boolean>
-		: never
-}
-
+type RegisteredType = Type<SchemaAuthoring, Record<string, Rule<SchemaAuthoring>>>
 type CompiledLanguage<Types extends Record<string, RegisteredType>> = {
-	[Name in keyof Types]: Types[Name] extends Type<infer Value, infer Args, infer Async, infer Rules>
-		? (...args: Args) => ReturnType<typeof Schema.from<Value, Args, Async, CompiledRules<Value, Rules>>>
-		: never
+	[Name in keyof Types]: ReturnType<Types[Name]['author']>
 }
 
 export class Language<Types extends Record<string, RegisteredType>, Codecs extends Record<string, Codec>> {
@@ -42,39 +26,7 @@ export class Language<Types extends Record<string, RegisteredType>, Codecs exten
 	compile(): CompiledLanguage<Types> {
 		const types: Readonly<Record<string, RegisteredType>> = this.#types
 		return Object.fromEntries(
-			Object.entries(types).map(([name, type]) => {
-				const rules: RuleFactories<unknown> = Object.fromEntries(
-					Object.entries(type.rules).map(([ruleName, rule]) => {
-						const definition = rule as Rule<unknown, unknown[], boolean>
-						return [
-							ruleName,
-							(...args: unknown[]) =>
-								Schema.from({
-									type: ruleName,
-									validator: definition,
-									arguments: definition.bindArguments(...args),
-									rules: {},
-								}),
-						]
-					}),
-				)
-				const definition = type as Type<
-					unknown,
-					unknown[],
-					boolean,
-					Record<string, Rule<unknown, never[], boolean>>
-				>
-				return [
-					name,
-					(...args: unknown[]) =>
-						Schema.from<unknown, unknown[], boolean, Record<never, never>>({
-							type: name,
-							validator: definition,
-							arguments: definition.bindArguments(...args),
-							rules,
-						}),
-				]
-			}),
+			Object.entries(types).map(([name, type]) => [name, type.author(name)]),
 		) as CompiledLanguage<Types>
 	}
 

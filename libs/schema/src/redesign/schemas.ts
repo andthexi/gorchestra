@@ -23,6 +23,16 @@ export type RuleFactories<Value> = Record<
 		| Schema<Value, Record<never, never>, boolean>
 >
 
+export type SchemaFactory<
+	Value,
+	Args extends unknown[],
+	Async extends boolean,
+	Rules extends RuleFactories<Value> = Record<never, never>,
+> = (...args: Args) => SchemaChain<Value, Rules, Async>
+
+export type SchemaValue<Instance> = Instance extends Schema<infer Value, infer _Rules, infer _Async> ? Value : never
+export type SchemaRules<Instance> = Instance extends Schema<infer _Value, infer Rules, infer _Async> ? Rules : never
+
 type State<Value, Rules, Async extends boolean> = {
 	type: string
 	arguments: readonly ArgumentValue<unknown>[]
@@ -44,7 +54,11 @@ function mergeErrors(errors: readonly ValidationError[]): ValidationError[] {
 	return [...byPath.values()]
 }
 
-type SchemaChain<Value, Rules extends RuleFactories<Value>, Async extends boolean> = Schema<Value, Rules, Async> & {
+export type SchemaChain<Value, Rules extends RuleFactories<Value>, Async extends boolean> = Schema<
+	Value,
+	Rules,
+	Async
+> & {
 	[Name in keyof Rules]: (
 		...args: Parameters<Rules[Name]>
 	) => SchemaChain<
