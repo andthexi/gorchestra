@@ -1,6 +1,7 @@
 import { PipeError } from 'valleyed'
 import { expect, expectTypeOf, it } from 'vitest'
 
+import { MaybeString, MaybeSchema } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
 import { Codec } from './codecs.js'
 import { Language } from './languages.js'
@@ -11,7 +12,7 @@ import { type ValidationPathError, type ValidationResult, type ValidatorFn } fro
 
 const minimum = Rule.from<SchemaFactory<string, [minimum: number, message?: string], false>>({
 	label: 'Minimum length',
-	arguments: [Argument.number(), Argument.optional(Argument.string())],
+	arguments: [Argument.number(), new MaybeString()],
 	async: false,
 	compile: (minimum, message) => (value, ctx) =>
 		typeof value === 'string' && value.length >= minimum
@@ -224,7 +225,7 @@ it('preserves optional Type and Rule argument arity, including explicit undefine
 	const typeArities: number[] = []
 	const ruleArities: number[] = []
 	const check = Rule.from<SchemaFactory<string, [message?: string], false>>({
-		arguments: [Argument.optional(Argument.string())],
+		arguments: [new MaybeString()],
 		async: false,
 		compile: (...args) => {
 			ruleArities.push(args.length)
@@ -235,7 +236,7 @@ it('preserves optional Type and Rule argument arity, including explicit undefine
 		TypeAuthoring<string, [prefix?: string], false, { check: typeof check }>,
 		{ check: typeof check }
 	>({
-		arguments: [Argument.optional(Argument.string())],
+		arguments: [new MaybeString()],
 		async: false,
 		compile: (...args) => {
 			typeArities.push(args.length)
@@ -334,7 +335,7 @@ it('composes list, record, and optional Schema argument bindings', () => {
 		arguments: [
 			Argument.list(Argument.schema<string>()),
 			Argument.record(Argument.schema<string>()),
-			Argument.optional(Argument.schema<string>()),
+			new MaybeSchema<string>(true),
 		],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),

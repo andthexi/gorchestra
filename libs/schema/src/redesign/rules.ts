@@ -12,8 +12,13 @@ export type RuleApplication = Metadata & {
 	arguments?: RestoredArguments<Parameters<SchemaAuthoring>>
 }
 
+type DescribedValue = Parameters<Argument<unknown>['restore']>[0]
 type ArgumentDefinitions<Args extends unknown[]> = {
-	[Index in keyof Args]-?: Argument<Args[Index]>
+	[Index in keyof Args]-?: Argument<
+		Args[Index],
+		DescribedValue,
+		Record<never, never> extends Pick<Args, Index> ? true : false
+	>
 }
 // A registry's never[] signature erases inputs; it cannot describe restored values.
 type RestoredArguments<Args extends unknown[]> = number extends Args['length']
@@ -35,19 +40,19 @@ export class Rule<Authoring extends SchemaAuthoring> extends Validator<
 	Parameters<Authoring>,
 	ReturnType<Authoring>['async']
 > {
-	readonly #arguments: readonly Argument<unknown>[]
+	readonly #arguments: readonly Argument<unknown, DescribedValue, boolean>[]
 	readonly #metadata: Metadata
 
 	protected constructor({ compile, arguments: arguments_, async, ...metadata }: RuleDefinition<Authoring>) {
 		const args = [...arguments_]
 		let optional = false
 		for (const argument of args) {
-			const isOptional = argument.describe().type === 'optional'
+			const isOptional = argument.optional
 			if (optional && !isOptional) throw new Error('Required Rule arguments cannot follow optional arguments')
 			optional ||= isOptional
 		}
 		super(compile, async)
-		this.#arguments = args as unknown as readonly Argument<unknown>[]
+		this.#arguments = args as unknown as readonly Argument<unknown, DescribedValue, boolean>[]
 		this.#metadata = { ...metadata }
 	}
 
@@ -55,7 +60,7 @@ export class Rule<Authoring extends SchemaAuthoring> extends Validator<
 		return new Rule(definition)
 	}
 
-	protected get argumentDefinitions(): readonly Argument<unknown>[] {
+	protected get argumentDefinitions(): readonly Argument<unknown, DescribedValue, boolean>[] {
 		return [...this.#arguments]
 	}
 
@@ -63,14 +68,16 @@ export class Rule<Authoring extends SchemaAuthoring> extends Validator<
 		return args.map((value, index) => this.#arguments[index]!.value(value))
 	}
 
-	protected argumentsPipe(argsArr: ReadonlyArray<Argument<unknown>>, language: ArgumentLanguage) {
-		// TODO: figure out how to validate arguments based on the rule's argument definitions. we need to figure how to treat omitted arguments for optional values
+	protected argumentsPipe(
+		argsArr: ReadonlyArray<Argument<unknown, DescribedValue, boolean>>,
+		language: ArgumentLanguage,
+	) {
 		return v
-			.array(v.any<unknown>())
+			.defaults(v.array(v.any<unknown>()), [])
 			.pipe(
 				v.max(argsArr.length, 'Too many Rule arguments'),
 				v.custom(
-					(value) => argsArr.slice(value.length).every((argument) => argument.describe().type === 'optional'),
+					(value) => argsArr.slice(value.length).every((argument) => argument.optional),
 					'Missing required Rule arguments',
 				),
 			)
@@ -119,12 +126,13 @@ export class Rule<Authoring extends SchemaAuthoring> extends Validator<
 
 if (import.meta.vitest) {
 	const { expect, expectTypeOf, it } = import.meta.vitest
+	const { MaybeString } = await import('./arguments.fixtures.test.js')
 
 	it('describes the reusable definition and inherits typed argument compilation', () => {
 		const rule = Rule.from<SchemaFactory<string, [minimum: number, message?: string], false>>({
 			label: 'Minimum length',
 			description: 'Requires enough characters',
-			arguments: [Argument.number({ label: 'Minimum' }), Argument.optional(Argument.string())],
+			arguments: [Argument.number({ label: 'Minimum' }), new MaybeString()],
 			async: false,
 			compile: (minimum, message) => (value, ctx) =>
 				typeof value === 'string' && value.length >= minimum
@@ -135,11 +143,8 @@ if (import.meta.vitest) {
 			label: 'Minimum length',
 			description: 'Requires enough characters',
 			arguments: [
-				{ type: 'number', label: 'Minimum', kind: { type: 'primitive' } },
-				{
-					type: 'optional',
-					kind: { type: 'composite', argument: { type: 'string', kind: { type: 'primitive' } } },
-				},
+				{ type: 'number', optional: false, label: 'Minimum', kind: { type: 'primitive' } },
+				{ type: 'string', optional: true, kind: { type: 'primitive' } },
 			],
 		}
 		const ctx = new ValidationContext(false)
@@ -164,7 +169,7 @@ if (import.meta.vitest) {
 		const original = Rule.from<SchemaFactory<string, [minimum: number, message?: string], false>>({
 			label: 'Original',
 			description: 'Original description',
-			arguments: [Argument.number(), Argument.optional(Argument.string())],
+			arguments: [Argument.number(), new MaybeString()],
 			async: false,
 			compile: (minimum, message) => {
 				compilations += 1
@@ -195,7 +200,7 @@ if (import.meta.vitest) {
 		const { Language } = await import('./languages.js')
 		let compilations = 0
 		const rule = Rule.from<SchemaFactory<string, [minimum: number, message?: string], false>>({
-			arguments: [Argument.number(), Argument.optional(Argument.string())],
+			arguments: [Argument.number(), new MaybeString()],
 			async: false,
 			compile: (minimum, message) => {
 				compilations += 1
@@ -293,7 +298,7 @@ if (import.meta.vitest) {
 
 		expect(rule.describe()).toEqual({
 			label: 'Before',
-			arguments: [{ type: 'number', label: 'Original', kind: { type: 'primitive' } }],
+			arguments: [{ type: 'number', optional: false, label: 'Original', kind: { type: 'primitive' } }],
 		})
 		expect(rule.compile(2)('value', new ValidationContext(false))).toEqual({ valid: true, value: '2:value' })
 	})
@@ -306,7 +311,9 @@ if (import.meta.vitest) {
 		})
 
 		expect(rule.async).toBe(false)
-		expect(rule.describe()).toEqual({ arguments: [{ type: 'schema', kind: { type: 'primitive' } }] })
+		expect(rule.describe()).toEqual({
+			arguments: [{ type: 'schema', optional: false, kind: { type: 'primitive' } }],
+		})
 	})
 
 	it('retains a generic authoring signature through metadata copies', async () => {
@@ -356,7 +363,7 @@ if (import.meta.vitest) {
 	it('refuses required descriptors after optional descriptors', () => {
 		expect(() =>
 			Rule.from<SchemaFactory<string, [optional: string | undefined, required: number], false>>({
-				arguments: [Argument.optional(Argument.string()), Argument.number()],
+				arguments: [new MaybeString() as unknown as Argument<string | undefined>, Argument.number()],
 				async: false,
 				compile: () => (value, ctx) => ctx.valid(String(value)),
 			}),

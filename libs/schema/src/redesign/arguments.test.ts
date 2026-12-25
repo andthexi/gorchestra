@@ -1,6 +1,7 @@
 import { PipeError, v } from 'valleyed'
 import { expect, expectTypeOf, it } from 'vitest'
 
+import { MaybeSchema, MaybeList } from './arguments.fixtures.test.js'
 import { Argument, type ArgumentLanguage } from './arguments.js'
 import { Language } from './languages.js'
 import type { Schema, SchemaDescription, SchemaFactory } from './schemas.js'
@@ -51,7 +52,7 @@ it('delegates Schema recipes to the supplied Language and returns its restored i
 
 it('preserves optional undefined values without invoking Language restoration', () => {
 	const language = new ObservedLanguage()
-	const argument = Argument.optional(Argument.schema<string>())
+	const argument = new MaybeSchema<string>(true)
 
 	expect(argument.restore(undefined, language)).toBeUndefined()
 	expect(language.received).toHaveLength(0)
@@ -61,7 +62,7 @@ it('preserves optional undefined values without invoking Language restoration', 
 
 it('composes nested restoration through optional, list, record, and Schema arguments', () => {
 	const language = new ObservedLanguage()
-	const argument = Argument.optional(Argument.list(Argument.record(Argument.optional(Argument.schema<string>()))))
+	const argument = new MaybeList(Argument.record(new MaybeSchema<string>(true)))
 	const recipe = [{ present: childRecipe, missing: undefined }]
 	const restored = argument.restore(recipe, language)
 
@@ -112,14 +113,16 @@ it('propagates Language restoration failures without retrying', () => {
 
 it('forwards the same Language through custom Arguments and composites', () => {
 	const received: ArgumentLanguage[] = []
-	class RecordedSchema extends Argument<typeof child, SchemaDescription> {
+	class RecordedSchema extends Argument<typeof child | undefined, SchemaDescription | undefined, true> {
 		constructor() {
 			super({
 				type: 'recorded-schema',
+				optional: true,
 				metadata: {},
 				kind: { type: 'primitive' },
-				describe: (value) => value.describe(),
+				describe: (value) => (value === undefined ? undefined : value.describe()),
 				restore: (value, language) => {
+					if (value === undefined) return undefined
 					received.push(language)
 					// Custom restoration may use Language properties beyond restore().
 					expect(language.describe().types).toHaveProperty('child')
@@ -129,15 +132,19 @@ it('forwards the same Language through custom Arguments and composites', () => {
 		}
 	}
 	const primitive = new RecordedSchema()
-	const optional = Argument.optional(primitive)
+	const optional = primitive
 	const record = Argument.record(optional)
 	const list = Argument.list(record)
-	const nested = Argument.optional(list)
+	expect(list.optional).toBe(false)
+	const nested = new MaybeList(record)
 	const language = new ObservedLanguage()
 	const recipe = [{ first: childRecipe, missing: undefined, second: childRecipe }]
 	type Entries = Record<string, SchemaDescription | undefined>
 
-	expectTypeOf<typeof primitive.restore>().parameters.toEqualTypeOf<[SchemaDescription, ArgumentLanguage]>()
+	expectTypeOf<typeof primitive.restore>().parameters.toEqualTypeOf<
+		[SchemaDescription | undefined, ArgumentLanguage]
+	>()
+	expectTypeOf<typeof primitive.optional>().toEqualTypeOf<true>()
 	expectTypeOf<typeof optional.restore>().parameters.toEqualTypeOf<
 		[SchemaDescription | undefined, ArgumentLanguage]
 	>()
@@ -159,6 +166,7 @@ it('propagates Language restoration failures through custom Arguments without re
 		constructor() {
 			super({
 				type: 'restored-schema',
+				optional: false,
 				metadata: {},
 				kind: { type: 'primitive' },
 				describe: (value) => value.describe(),
@@ -198,6 +206,7 @@ it('supports custom primitive and single-child composite shapes', () => {
 		constructor() {
 			super({
 				type: 'encoded-text',
+				optional: false,
 				metadata: {},
 				kind: { type: 'primitive' },
 				describe: (value) => ({ encoded: value }),
@@ -209,6 +218,7 @@ it('supports custom primitive and single-child composite shapes', () => {
 		constructor(argument: Argument<string, Encoded>) {
 			super({
 				type: 'wrapped-text',
+				optional: false,
 				metadata: { label: 'Wrapped' },
 				kind: { type: 'composite', argument },
 				describe: (value) => ({ payload: argument.value(value.text).describe() }),
@@ -233,13 +243,14 @@ it('supports custom primitive and single-child composite shapes', () => {
 	expect(language.received).toHaveLength(0)
 	expect(composite.describe()).toEqual({
 		type: 'wrapped-text',
+		optional: false,
 		label: 'Wrapped',
-		kind: { type: 'composite', argument: { type: 'encoded-text', kind: { type: 'primitive' } } },
+		kind: { type: 'composite', argument: { type: 'encoded-text', optional: false, kind: { type: 'primitive' } } },
 	})
 })
 
 it('describes a present optional child and preserves undefined', () => {
-	const argument = Argument.optional(Argument.schema<string>())
+	const argument = new MaybeSchema<string>(true)
 	const present = argument.value(child)
 
 	expect(present.value).toBe(child)
@@ -258,7 +269,7 @@ it('describes each list item without replacing the raw value', () => {
 
 it('describes record values while preserving keys and optional undefined entries', () => {
 	const values = { present: child, missing: undefined }
-	const bound = Argument.record(Argument.optional(Argument.schema<string>())).value(values)
+	const bound = Argument.record(new MaybeSchema<string>(true)).value(values)
 	const description = bound.describe()
 
 	expect(bound.value).toBe(values)
@@ -269,7 +280,7 @@ it('describes record values while preserving keys and optional undefined entries
 
 it('composes optional, list, record, and schema describers recursively', () => {
 	const values = [{ nested: child }]
-	const argument = Argument.optional(Argument.list(Argument.record(Argument.schema<string>())))
+	const argument = new MaybeList(Argument.record(Argument.schema<string>()))
 	const bound = argument.value(values)
 
 	expect(bound.value).toBe(values)
@@ -284,24 +295,23 @@ it('describes primitive and recursive argument descriptors', () => {
 			Argument.number(),
 			Argument.boolean(),
 			Argument.schema(),
-			Argument.optional(Argument.list(Argument.string())),
+			Argument.list(Argument.string(), { optional: true }),
 			Argument.record(Argument.number()),
 		].map((argument) => argument.describe()),
 	).toEqual([
-		{ type: 'string', label: 'Text', kind: { type: 'primitive' } },
-		{ type: 'number', kind: { type: 'primitive' } },
-		{ type: 'boolean', kind: { type: 'primitive' } },
-		{ type: 'schema', kind: { type: 'primitive' } },
+		{ type: 'string', optional: false, label: 'Text', kind: { type: 'primitive' } },
+		{ type: 'number', optional: false, kind: { type: 'primitive' } },
+		{ type: 'boolean', optional: false, kind: { type: 'primitive' } },
+		{ type: 'schema', optional: false, kind: { type: 'primitive' } },
 		{
-			type: 'optional',
-			kind: {
-				type: 'composite',
-				argument: {
-					type: 'list',
-					kind: { type: 'composite', argument: { type: 'string', kind: { type: 'primitive' } } },
-				},
-			},
+			type: 'list',
+			optional: true,
+			kind: { type: 'composite', argument: { type: 'string', optional: false, kind: { type: 'primitive' } } },
 		},
-		{ type: 'record', kind: { type: 'composite', argument: { type: 'number', kind: { type: 'primitive' } } } },
+		{
+			type: 'record',
+			optional: false,
+			kind: { type: 'composite', argument: { type: 'number', optional: false, kind: { type: 'primitive' } } },
+		},
 	])
 })

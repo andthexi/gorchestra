@@ -1,6 +1,7 @@
 import { PipeError, v } from 'valleyed'
 import { expect, it } from 'vitest'
 
+import { MaybeString, MaybeSchema, MaybeList } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
 import { Codec } from './codecs.js'
 import { Language } from './languages.js'
@@ -32,7 +33,7 @@ const text = Type.from<
 	>,
 	{ append: typeof append; upper: typeof upper; replace: typeof replace }
 >({
-	arguments: [Argument.optional(Argument.string())],
+	arguments: [new MaybeString()],
 	async: false,
 	compile:
 		(prefix = '') =>
@@ -47,20 +48,6 @@ const number = Type.from<SchemaFactory<number, [], false>>({
 })
 const language = Language.from({ types: { text, number }, codecs: {} })
 
-// Supply explicit arrays until the omitted-arguments TODO is implemented.
-// The direct omission regression below intentionally retains that requirement.
-function explicitArguments(recipe: SchemaDescription): SchemaDescription {
-	return {
-		...recipe,
-		arguments: recipe.arguments ?? [],
-		...(recipe.rules === undefined
-			? {}
-			: {
-					rules: recipe.rules.map((rule) => ({ ...rule, arguments: rule.arguments ?? [] })),
-				}),
-	}
-}
-
 it('restores Type arguments, ordered one-use Rules, and instance metadata', async () => {
 	const original = language
 		.compile()
@@ -69,7 +56,7 @@ it('restores Type arguments, ordered one-use Rules, and instance metadata', asyn
 		.upper()
 		.metadata({ label: 'Restored', description: 'Ordered' })
 	const recipe = original.describe()
-	const restored = language.restore(explicitArguments(recipe))
+	const restored = language.restore(recipe)
 
 	expect(restored).toBeInstanceOf(Schema)
 	expect(restored).not.toBe(original)
@@ -79,18 +66,17 @@ it('restores Type arguments, ordered one-use Rules, and instance metadata', asyn
 	expect('upper' in restored).toBe(false)
 	expect('replace' in restored).toBe(true)
 	expect(await restored.validateAsync('x')).toEqual({ valid: true, value: 'PREFIX:XA' })
-	const reversed = language.restore(
-		explicitArguments({ type: 'text', rules: [{ type: 'upper' }, { type: 'append', arguments: ['a'] }] }),
-	)
+	const reversed = language.restore({
+		type: 'text',
+		rules: [{ type: 'upper' }, { type: 'append', arguments: ['a'] }],
+	})
 	expect(await reversed.validateAsync('x')).toEqual({ valid: true, value: 'Xa' })
-	const labeled = language.restore(
-		explicitArguments({
-			type: 'text',
-			rules: [{ type: 'append', arguments: ['!'], label: 'Rule', description: 'Application' }],
-			label: 'Parent',
-			description: 'Root',
-		}),
-	)
+	const labeled = language.restore({
+		type: 'text',
+		rules: [{ type: 'append', arguments: ['!'], label: 'Rule', description: 'Application' }],
+		label: 'Parent',
+		description: 'Root',
+	})
 	expect(labeled.describe()).toStrictEqual({
 		type: 'text',
 		rules: [{ type: 'append', arguments: ['!'], label: 'Rule', description: 'Application' }],
@@ -104,12 +90,10 @@ it('preserves omitted arguments versus explicitly supplied undefined', () => {
 	const omitted = s.text().describe()
 	const explicit = s.text(undefined).describe()
 
-	expect(language.restore(explicitArguments(omitted)).describe()).toStrictEqual(omitted)
+	expect(language.restore(omitted).describe()).toStrictEqual(omitted)
 	expect(language.restore(explicit).describe()).toStrictEqual(explicit)
 	expect(language.restore(explicit).describe().arguments).toHaveLength(1)
-	expect(language.restore({ type: 'number', arguments: [] }).describe()).toStrictEqual({ type: 'number' })
-	// Pending production TODO: an absent arguments property must behave like [].
-	expect(language.restore(omitted).describe()).toStrictEqual(omitted)
+	expect(language.restore({ type: 'number' }).describe()).toStrictEqual({ type: 'number' })
 })
 
 it('recursively restores nested Schema arguments without promoting capability or running validators', async () => {
@@ -123,10 +107,8 @@ it('recursively restores nested Schema arguments without promoting capability or
 		},
 	})
 	type Items = readonly Record<string, Schema<unknown, Record<never, never>, boolean> | undefined>[] | undefined
-	const compound = Type.from<SchemaFactory<unknown, [items: Items], false>>({
-		arguments: [
-			Argument.optional(Argument.list(Argument.record(Argument.optional(Argument.schema<unknown, boolean>())))),
-		],
+	const compound = Type.from<SchemaFactory<unknown, [items?: Items], false>>({
+		arguments: [new MaybeList(Argument.record(new MaybeSchema<unknown, boolean>(true)))],
 		async: false,
 		compile: (items) => (value, ctx) => ctx.valid({ items, value }),
 	})
@@ -137,7 +119,7 @@ it('recursively restores nested Schema arguments without promoting capability or
 	const recipe = original.describe()
 	const restored = nestedLanguage.restore({
 		...recipe,
-		arguments: [[{ present: explicitArguments(child.describe()), missing: undefined }]],
+		arguments: [[{ present: child.describe(), missing: undefined }]],
 	})
 
 	expect(restored.describe()).toStrictEqual(recipe)
@@ -162,7 +144,7 @@ it('restores Schema arguments supplied to Rules', async () => {
 	const restored = language.restore({
 		type: 'text',
 		arguments: [],
-		rules: [{ type: 'replace', arguments: [explicitArguments(child.describe())] }],
+		rules: [{ type: 'replace', arguments: [child.describe()] }],
 	})
 
 	expect(restored.describe()).toStrictEqual(original.describe())
@@ -190,22 +172,20 @@ it('preflights Rule names and restored arguments before compiling the owning Typ
 	})
 	const countedLanguage = Language.from({ types: { counted }, codecs: {} })
 
-	expect(() => countedLanguage.restore(explicitArguments({ type: 'counted', rules: [{ type: 'unknown' }] }))).toThrow(
+	expect(() => countedLanguage.restore({ type: 'counted', rules: [{ type: 'unknown' }] })).toThrow(PipeError)
+	expect(() => countedLanguage.restore({ type: 'counted', rules: [{ type: 'upper' }, { type: 'upper' }] })).toThrow(
 		PipeError,
 	)
-	expect(() =>
-		countedLanguage.restore(explicitArguments({ type: 'counted', rules: [{ type: 'upper' }, { type: 'upper' }] })),
-	).toThrow(PipeError)
-	expect(() => countedLanguage.restore(explicitArguments({ type: 'counted', rules: [{ type: 'append' }] }))).toThrow(
+	expect(() => countedLanguage.restore({ type: 'counted', rules: [{ type: 'append' }] })).toThrow(
 		expect.objectContaining({
 			messages: expect.arrayContaining([
 				expect.objectContaining({ message: 'Missing required Rule arguments' }),
 			]) as unknown,
 		}),
 	)
-	expect(() =>
-		countedLanguage.restore(explicitArguments({ type: 'counted', rules: [{ type: 'append', arguments: [3] }] })),
-	).toThrow(PipeError)
+	expect(() => countedLanguage.restore({ type: 'counted', rules: [{ type: 'append', arguments: [3] }] })).toThrow(
+		PipeError,
+	)
 	expect(() => countedLanguage.restore({ type: 'counted', arguments: [3] })).toThrow(
 		expect.objectContaining({
 			messages: expect.arrayContaining([
@@ -214,9 +194,7 @@ it('preflights Rule names and restored arguments before compiling the owning Typ
 		}),
 	)
 	expect(compilations).toBe(0)
-	const restored = countedLanguage.restore(
-		explicitArguments({ type: 'counted', rules: [{ type: 'append', arguments: ['!'] }] }),
-	)
+	const restored = countedLanguage.restore({ type: 'counted', rules: [{ type: 'append', arguments: ['!'] }] })
 	expect(restored).toBeInstanceOf(Schema)
 	expect(compilations).toBe(1)
 	expect(executions).toBe(0)

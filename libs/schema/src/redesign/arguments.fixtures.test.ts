@@ -1,0 +1,60 @@
+import { v } from 'valleyed'
+
+import { Argument } from './arguments.js'
+import type { Schema, SchemaDescription } from './schemas.js'
+import type { Metadata } from './utils.js'
+
+export class MaybeString extends Argument<string | undefined, string | undefined, true> {
+	constructor(metadata: Metadata = {}) {
+		super({
+			type: 'string',
+			optional: true,
+			metadata,
+			kind: { type: 'primitive' },
+			describe: (value) => v.assert(v.optional(v.string()), value),
+			restore: (value) => v.assert(v.optional(v.string()), value),
+		})
+	}
+}
+
+export class MaybeSchema<
+	Value = string,
+	Async extends boolean = false,
+	Optional extends boolean = true,
+> extends Argument<Schema<Value, Record<never, never>, Async> | undefined, SchemaDescription | undefined, Optional> {
+	constructor(optional: Optional, metadata: Metadata = {}) {
+		super({
+			type: 'schema',
+			optional,
+			metadata,
+			kind: { type: 'primitive' },
+			describe: (value) => (value === undefined ? undefined : value.describe()),
+			restore: (value, language) =>
+				value === undefined
+					? undefined
+					: (language.restore(value) as Schema<Value, Record<never, never>, Async>),
+		})
+	}
+}
+
+export class MaybeList<Value, Description, Optional extends boolean = false> extends Argument<
+	readonly Value[] | undefined,
+	readonly Description[] | undefined,
+	true
+> {
+	constructor(argument: Argument<Value, Description, Optional>, metadata: Metadata = {}) {
+		super({
+			type: 'list',
+			optional: true,
+			metadata,
+			kind: { type: 'composite', argument },
+			describe: (value) =>
+				v.assert(v.optional(v.array(v.any<Value>().pipe((item) => argument.value(item).describe()))), value),
+			restore: (value, language) =>
+				v.assert(
+					v.optional(v.array(v.any<Description>().pipe((item) => argument.restore(item, language)))),
+					value,
+				),
+		})
+	}
+}

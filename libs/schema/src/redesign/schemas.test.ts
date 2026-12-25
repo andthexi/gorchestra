@@ -1,5 +1,6 @@
 import { expect, expectTypeOf, it } from 'vitest'
 
+import { MaybeString, MaybeSchema } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
 import { ArgumentValue } from './argumentValues.js'
 import { Rule } from './rules.js'
@@ -16,7 +17,13 @@ const text = new Validator<string, [], false>(
 function factory<Value, Args extends unknown[], Async extends boolean>(
 	name: string,
 	validator: Validator<Value, Args, Async>,
-	descriptors: { [Index in keyof Args]-?: Argument<Args[Index]> },
+	descriptors: {
+		[Index in keyof Args]-?: Argument<
+			Args[Index],
+			Parameters<Argument<Args[Index]>['restore']>[0],
+			Record<never, never> extends Pick<Args, Index> ? true : false
+		>
+	},
 ) {
 	return (...args: Args) =>
 		Schema.from({
@@ -119,7 +126,7 @@ it('preserves omitted optional arguments and explicitly supplied undefined value
 	const explicit = Schema.from({
 		type: 'explicit',
 		validator: configurable,
-		arguments: [Argument.string().value('prefix:'), Argument.optional(Argument.string()).value(undefined)],
+		arguments: [Argument.string().value('prefix:'), new MaybeString().value(undefined)],
 		rules: {},
 	})
 
@@ -309,7 +316,7 @@ it('describes nested Schema values in lists and records without executing them',
 		arguments: [
 			Argument.list(Argument.schema<string, true>()).value([child]),
 			Argument.record(Argument.schema<string, true>()).value({ named: child }),
-			Argument.optional(Argument.schema<string, true>()).value(undefined),
+			new MaybeSchema<string, true>(true).value(undefined),
 		],
 		rules: {},
 	})
@@ -402,7 +409,7 @@ it('describes only supplied Rule values and preserves optional argument arity', 
 	const arities: number[] = []
 	const check = Rule.from<SchemaFactory<string, [minimum: number, message?: string], false>>({
 		label: 'Check',
-		arguments: [Argument.number(), Argument.optional(Argument.string({ label: 'Message' }))],
+		arguments: [Argument.number(), new MaybeString({ label: 'Message' })],
 		async: false,
 		compile: (...args) => {
 			arities.push(args.length)
@@ -416,7 +423,7 @@ it('describes only supplied Rule values and preserves optional argument arity', 
 		type: 'string',
 		validator: text,
 		arguments: [],
-		rules: { check: factory('check', check, [Argument.number(), Argument.optional(Argument.string())]) },
+		rules: { check: factory('check', check, [Argument.number(), new MaybeString()]) },
 	})
 	const omitted = original.check(2)
 	const explicit = original.check(2, undefined)

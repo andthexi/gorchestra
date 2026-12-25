@@ -28,6 +28,8 @@ Use JavaScript `#` fields and methods for private class state and behavior; do n
 
 Use ordinary project TypeScript checking to enforce authored type contracts, plus behavior-focused runtime tests for observable behavior. Do not create dedicated compilation-only test files or negative-compile harnesses (for example, `node.type.test.ts`). When removing compilation-only scaffolding, preserve every meaningful runtime test it contains by moving it to the owning module's runtime tests. Do not weaken production types or runtime validation to remove test scaffolding.
 
+Test-only fixture modules use `<module>.fixtures.test.ts`, making their non-production role explicit. Pure test files may import fixtures at the top level. Implementation files must keep fixture value imports dynamic and inside their guarded `if (import.meta.vitest)` test block; reference fixture types there with inline `import('./module.fixtures.test.js').TypeName` rather than top-level imports. Never import fixtures from package facades or unguarded production code. Keep fixture modules in ordinary TypeScript checking, but exclude `**/*.fixtures.test.ts` from test-suite discovery so helpers are not collected as empty suites.
+
 ## Validation boundaries
 
 Trust TypeScript definitions for ordinary internal function and constructor arguments. Do not duplicate those contracts with runtime shape, callable, or Pipe checks; Node authors are responsible for supplying correctly typed definitions and arguments.

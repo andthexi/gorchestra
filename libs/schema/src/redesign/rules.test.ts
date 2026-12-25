@@ -1,6 +1,7 @@
 import { v } from 'valleyed'
 import { expect, expectTypeOf, it } from 'vitest'
 
+import { MaybeString, MaybeSchema } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
 import { Language } from './languages.js'
 import { Rule, type RuleApplication } from './rules.js'
@@ -30,7 +31,7 @@ class ChildLanguage extends Language<{ child: typeof childType }, Record<never, 
 
 it('rejects invalid argument counts before restoring child Schemas', () => {
 	const rule = Rule.from<SchemaFactory<string, [child: typeof child, minimum: number, message?: string], false>>({
-		arguments: [Argument.schema<string>(), Argument.number(), Argument.optional(Argument.string())],
+		arguments: [Argument.schema<string>(), Argument.number(), new MaybeString()],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
 	})
@@ -69,12 +70,12 @@ it('rejects invalid argument counts before restoring child Schemas', () => {
 
 it('validates supplied values and sparse entries while preserving optional omission', () => {
 	const required = Rule.from<SchemaFactory<string, [minimum: number, message?: string], false>>({
-		arguments: [Argument.number(), Argument.optional(Argument.string())],
+		arguments: [Argument.number(), new MaybeString()],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
 	})
 	const optional = Rule.from<SchemaFactory<string, [message?: string], false>>({
-		arguments: [Argument.optional(Argument.string())],
+		arguments: [new MaybeString()],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
 	})
@@ -91,11 +92,82 @@ it('validates supplied values and sparse entries while preserving optional omiss
 	expect(0 in explicit).toBe(true)
 })
 
+it('does not infer omission from an Argument name or undefined value type', () => {
+	let restorations = 0
+	class UndefinedArgument extends Argument<undefined, undefined> {
+		constructor() {
+			super({
+				type: 'optional',
+				optional: false,
+				metadata: {},
+				kind: { type: 'primitive' },
+				describe: (value) => value,
+				restore: (value) => {
+					restorations += 1
+					return value
+				},
+			})
+		}
+	}
+	const rule = Rule.from<SchemaFactory<string, [value: undefined], false>>({
+		arguments: [new UndefinedArgument()],
+		async: false,
+		compile: () => (value, ctx) => ctx.valid(String(value)),
+	})
+	const language = Language.from({ types: {}, codecs: {} })
+	const pipe = rule.restorePipe('rule', language)
+
+	expect(() => v.assert(pipe, { type: 'rule' })).toThrow()
+	expect(restorations).toBe(0)
+	expect(v.assert(pipe, { type: 'rule', arguments: [undefined] }).arguments).toEqual([undefined])
+	expect(restorations).toBe(1)
+	expect(rule.metadata({ label: 'Copied' }).describe().arguments?.[0]?.optional).toBe(false)
+})
+
+it('permits omission without requiring acceptance of supplied undefined', async () => {
+	let restorations = 0
+	class TextArgument extends Argument<string | undefined, string, true> {
+		constructor() {
+			super({
+				type: 'custom-text',
+				optional: true,
+				metadata: {},
+				kind: { type: 'primitive' },
+				describe: (value) => v.assert(v.string(), value),
+				restore: (value) => {
+					restorations += 1
+					return v.assert(v.string(), value)
+				},
+			})
+		}
+	}
+	const type = Type.from<SchemaFactory<string, [prefix?: string], false>>({
+		arguments: [new TextArgument()],
+		async: false,
+		compile:
+			(prefix = 'default:') =>
+			(value, ctx) =>
+				ctx.valid(prefix + String(value)),
+	})
+	const language = Language.from({ types: { text: type }, codecs: {} })
+	const omitted = language.restore({ type: 'text' })
+
+	expect(restorations).toBe(0)
+	expect(omitted.describe()).toEqual({ type: 'text' })
+	await expect(omitted.validateAsync('value')).resolves.toEqual({ valid: true, value: 'default:value' })
+	expect(() => language.restore({ type: 'text', arguments: [undefined] })).toThrow()
+	expect(restorations).toBe(1)
+	const restored = language.restore({ type: 'text', arguments: ['prefix:'] })
+	expect(restored.describe()).toEqual({ type: 'text', arguments: ['prefix:'] })
+	expect(restorations).toBe(2)
+	expect(type.metadata({ label: 'Copied' }).describe().arguments?.[0]?.optional).toBe(true)
+})
+
 it('inherits nested argument restoration through Type metadata copies without compiling', () => {
 	type Entries = readonly Record<string, typeof child | undefined>[]
 	let compilations = 0
 	const type = Type.from<SchemaFactory<string, [entries: Entries], false>>({
-		arguments: [Argument.list(Argument.record(Argument.optional(Argument.schema<string>())))],
+		arguments: [Argument.list(Argument.record(new MaybeSchema<string>(true)))],
 		async: false,
 		compile: (entries) => {
 			compilations += 1
