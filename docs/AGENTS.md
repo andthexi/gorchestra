@@ -38,7 +38,7 @@ The `docs/` tree contains canonical domain context, ADRs, and focused documentat
 ## Child DOX Index
 
 - `docs/RULES.md` — canonical project-wide source-module organization, minimal export boundaries, and testing rules.
-- `docs/schema/AGENTS.md` — generic Schema framework, separate Gorchestra common-language docs, and qualifying [Schema ADRs](schema/CONTEXT.md#architectural-decisions). Start at [context](schema/CONTEXT.md); package tests are `pnpm --filter @gorchestra/schema test` and `pnpm --filter @gorchestra/schema-language test`.
+- `docs/schema/AGENTS.md` — generic Schema building block and qualifying [Schema ADRs](schema/CONTEXT.md#architectural-decisions). Start at [context](schema/CONTEXT.md); package tests are `pnpm --filter @gorchestra/schema test`.
 - `docs/core/AGENTS.md` — current Core language and architectural decisions at `libs/core`. Start at [context](core/CONTEXT.md) and relevant [ADRs](core/adr/).
 - `docs/nodes/AGENTS.md` — accepted Nodes language and architectural decisions at `libs/nodes`. Start at [context](nodes/CONTEXT.md) and relevant [ADRs](nodes/adr/).
 - `docs/sources/AGENTS.md` — concrete Source-provider context and guidance. Start at [InMemorySource context](sources/inmemory/CONTEXT.md) and follow links to the implemented package usage.
