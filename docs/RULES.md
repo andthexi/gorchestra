@@ -12,6 +12,8 @@ Package-owned implementation and tests import their own package's modules throug
 
 ## Module boundaries and exports
 
+Lower-level building blocks must not depend on higher-level abstractions, including through generic constraints or type extraction.
+
 A module encapsulates its functionality and exposes only declarations actually needed by another module or an established public package contract. Keep variables, functions, types, and classes file-local by default; do not export them eagerly for hypothetical future use.
 
 Keep implementation helpers out of module entry points and package facades. When multiple files need a helper, place it in the owning module's shared implementation file and import it directly. Companion tests alone do not justify widening the module entry point or package facade.
