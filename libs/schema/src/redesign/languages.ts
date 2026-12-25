@@ -1,6 +1,9 @@
-import type { Codec } from './codecs.js'
-import type { Rule, SchemaAuthoring } from './rules.js'
-import type { Type, TypeDescription } from './types.js'
+import { PipeError, v } from 'valleyed'
+
+import { type Codec } from './codecs.js'
+import { type Rule } from './rules.js'
+import { type RuleFactories, type Schema, type SchemaAuthoring, type SchemaDescription } from './schemas.js'
+import { type Type, type TypeDescription } from './types.js'
 
 type RegisteredType = Type<SchemaAuthoring, Record<string, Rule<SchemaAuthoring>>>
 type CompiledLanguage<Types extends Record<string, RegisteredType>> = {
@@ -33,6 +36,39 @@ export class Language<Types extends Record<string, RegisteredType>, Codecs exten
 	describe(): { types: Record<string, TypeDescription> } {
 		const types: Readonly<Record<string, RegisteredType>> = this.#types
 		return { types: Object.fromEntries(Object.entries(types).map(([name, type]) => [name, type.describe()])) }
+	}
+
+	restore(description: SchemaDescription): Schema<unknown, Record<never, never>, boolean> {
+		const restorePipe = v.discriminate(
+			(v) => v?.type,
+			Object.fromEntries(
+				Object.entries(this.#types).map(([name, type]: [string, RegisteredType]) => [
+					name,
+					type.restorePipe(name, this).pipe((val) => {
+						let schema = type
+							.author(val.type)(...(val.arguments as never[]))
+							.metadata({
+								...(val.label === undefined ? {} : { label: val.label }),
+								...(val.description === undefined ? {} : { description: val.description }),
+							}) as Schema<unknown, RuleFactories<unknown>, boolean>
+						for (const app of val.rules ?? []) {
+							const rule = type.rules[app.type]
+							if (!rule) return PipeError.root('rule is not available', app.type)
+							const ruleSchema = rule
+								.author(app.type)(...(app.arguments as never[]))
+								.metadata({
+									...(app.label === undefined ? {} : { label: app.label }),
+									...(app.description === undefined ? {} : { description: app.description }),
+								}) as Schema<unknown, RuleFactories<unknown>, boolean>
+							schema = schema.chain(app.type, ruleSchema)
+						}
+						return schema
+					}),
+				]),
+			),
+		)
+
+		return v.assert(restorePipe, description)
 	}
 
 	encode<Name extends keyof Codecs & string>(value: unknown, codec: Name): { codec: Name; value: string } {

@@ -1,3 +1,4 @@
+import { PipeError } from 'valleyed'
 import { expect, expectTypeOf, it } from 'vitest'
 
 import { Argument } from './arguments.js'
@@ -6,7 +7,7 @@ import { Language } from './languages.js'
 import { Rule } from './rules.js'
 import { Schema, type SchemaFactory, type SchemaChain } from './schemas.js'
 import { Type, type TypeAuthoring } from './types.js'
-import { type ValidationError, type ValidationResult, type ValidatorFn } from './validators.js'
+import { type ValidationPathError, type ValidationResult, type ValidatorFn } from './validators.js'
 
 const minimum = Rule.from<SchemaFactory<string, [minimum: number, message?: string], false>>({
 	label: 'Minimum length',
@@ -45,7 +46,10 @@ it('compiles raw Type and Rule arguments into named Schema recipes', () => {
 	expectTypeOf<ReturnType<typeof checked.validate>>().toEqualTypeOf<ValidationResult<string>>()
 	expect(checked).toBeInstanceOf(Schema)
 	expect(checked.validate('abc')).toEqual({ valid: true, value: 'abc' })
-	expect(checked.validate('ab')).toEqual({ valid: false, errors: [{ path: [], messages: ['Too short'] }] })
+	expect(checked.validate('ab')).toEqual({
+		valid: false,
+		error: expect.objectContaining({ errors: [{ path: [], messages: ['Too short'] }] }) as unknown,
+	})
 	expect(checked.describe()).toEqual({
 		type: 'string',
 		arguments: [4],
@@ -92,7 +96,7 @@ it('preserves generic list values through minimum Rules and nested authoring', a
 				if (!Array.isArray(value)) return ctx.invalid([{ path: [], messages: ['Expected list'] }])
 				const results = await Promise.all(value.map((value: unknown) => ctx.run(item, value)))
 				const values: Value[] = []
-				const errors: ValidationError[] = []
+				const errors: ValidationPathError[] = []
 				let failed = false
 				for (const [index, result] of results.entries()) {
 					switch (result.valid) {
@@ -102,7 +106,7 @@ it('preserves generic list values through minimum Rules and nested authoring', a
 						case false:
 							failed = true
 							errors.push(
-								...result.errors.map((error) => ({
+								...result.error.errors.map((error) => ({
 									path: [index, ...error.path],
 									messages: error.messages,
 								})),
@@ -149,16 +153,16 @@ it('preserves generic list values through minimum Rules and nested authoring', a
 	expect(nested.describe().arguments).toEqual([text.describe()])
 	expect(await numbers.validateAsync([1])).toEqual({
 		valid: false,
-		errors: [{ path: [], messages: ['Too few items'] }],
+		error: expect.objectContaining({ errors: [{ path: [], messages: ['Too few items'] }] }) as unknown,
 	})
 	const calls = minimumCalls
 	expect(await numbers.validateAsync(['bad', 2])).toEqual({
 		valid: false,
-		errors: [{ path: [0], messages: ['Expected number'] }],
+		error: expect.objectContaining({ errors: [{ path: [0], messages: ['Expected number'] }] }) as unknown,
 	})
 	expect(await numbers.validateAsync('bad')).toEqual({
 		valid: false,
-		errors: [{ path: [], messages: ['Expected list'] }],
+		error: expect.objectContaining({ errors: [{ path: [], messages: ['Expected list'] }] }) as unknown,
 	})
 	expect(minimumCalls).toBe(calls)
 })
@@ -491,10 +495,10 @@ it('propagates Codec errors unchanged without retrying', () => {
 	expect(calls).toBe(2)
 })
 
-it('supports empty registries without implementing deferred restoration', () => {
+it('supports empty registries and rejects unknown restoration Types', () => {
 	const language = Language.from({ types: {}, codecs: {} })
 
 	expect(language.compile()).toEqual({})
 	expect(language.describe()).toEqual({ types: {} })
-	expect('restore' in language).toBe(false)
+	expect(() => language.restore({ type: 'missing' })).toThrow(PipeError)
 })

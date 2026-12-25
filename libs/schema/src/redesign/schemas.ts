@@ -1,17 +1,16 @@
 import { type ArgumentValue } from './argumentValues.js'
+import type { TypeApplication } from './types.js'
 import { type Metadata } from './utils.js'
 import {
 	ValidationContext,
 	type Runnable,
-	type ValidationError,
+	type ValidationPathError,
 	type ValidationResult,
 	type Validator,
 	type ValidatorFn,
 } from './validators.js'
 
-type AppliedRuleDescription = { type: string; arguments?: unknown[] }
-
-export type SchemaDescription = Metadata & AppliedRuleDescription & { rules?: AppliedRuleDescription[] }
+export type SchemaDescription = Metadata & TypeApplication
 
 export type RuleFactories<Value> = Record<
 	string,
@@ -22,6 +21,7 @@ export type RuleFactories<Value> = Record<
 		| Schema<Value, Record<never, never>, true>
 		| Schema<Value, Record<never, never>, boolean>
 >
+export type SchemaAuthoring = RuleFactories<unknown>[string]
 
 export type SchemaFactory<
 	Value,
@@ -35,7 +35,7 @@ export type SchemaRules<Instance> = Instance extends Schema<infer _Value, infer 
 
 type State<Value, Rules, Async extends boolean> = {
 	type: string
-	arguments: readonly ArgumentValue<unknown>[]
+	arguments: readonly ArgumentValue<unknown, unknown>[]
 	validate: ValidatorFn<Value, boolean>
 	rules: Rules
 	applications: readonly Schema<Value, Record<never, never>, boolean>[]
@@ -43,16 +43,11 @@ type State<Value, Rules, Async extends boolean> = {
 	async: Async
 }
 
-function mergeErrors(errors: readonly ValidationError[]): ValidationError[] {
-	const byPath = new Map<string, ValidationError>()
-	for (const error of errors) {
-		const key = JSON.stringify(error.path)
-		const existing = byPath.get(key)
-		if (existing === undefined) byPath.set(key, { path: [...error.path], messages: [...error.messages] })
-		else existing.messages.push(...error.messages)
-	}
-	return [...byPath.values()]
-}
+type IsAnyTrue<Bool1 extends boolean, Bool2 extends boolean> = [Bool1] extends [true]
+	? true
+	: [Bool2] extends [true]
+		? true
+		: false
 
 export type SchemaChain<Value, Rules extends RuleFactories<Value>, Async extends boolean> = Schema<
 	Value,
@@ -87,25 +82,29 @@ export class Schema<Value, Rules extends RuleFactories<Value>, Async extends boo
 			if (name in this) throw new Error(`Rule ${name} collides with a Schema member`)
 			Object.defineProperty(this, name, {
 				enumerable: true,
-				value: (...args: unknown[]) => {
-					const application = factory(...(args as never[])) as Schema<Value, Record<never, never>, boolean>
-					const remaining: RuleFactories<Value> = { ...this.#state.rules }
-					delete remaining[name]
-					return new Schema<Value, typeof remaining, boolean>({
-						...this.#state,
-						rules: remaining,
-						async: this.#state.async || application.async,
-						applications: [...this.#state.applications, application],
-					})
-				},
+				value: (...args: unknown[]) => this.chain(name, factory(...(args as never[]))),
 			})
 		}
+	}
+
+	chain<Name extends keyof Rules & string, Async2 extends boolean>(
+		name: Name,
+		schema: Schema<Value, RuleFactories<Value>, Async2>,
+	) {
+		const rules = { ...this.#state.rules }
+		delete rules[name]
+		return new Schema<Value, Omit<Rules, Name>, IsAnyTrue<Async, Async2>>({
+			...this.#state,
+			rules,
+			async: (this.#state.async || schema.async) as IsAnyTrue<Async, Async2>,
+			applications: [...this.#state.applications, schema],
+		})
 	}
 
 	static from<Value, Args extends unknown[], Async extends boolean, Rules extends RuleFactories<Value>>(definition: {
 		type: string
 		validator: Validator<Value, Args, Async>
-		arguments: { [Index in keyof Args]: ArgumentValue<Args[Index]> }
+		arguments: { [Index in keyof Args]: ArgumentValue<Args[Index], unknown> }
 		rules: Rules
 	}): SchemaChain<Value, Rules, Async> {
 		const args = [...definition.arguments]
@@ -136,21 +135,21 @@ export class Schema<Value, Rules extends RuleFactories<Value>, Async extends boo
 		let currentValue: Value
 		switch (base.valid) {
 			case false:
-				return ctx.invalid(mergeErrors(base.errors))
+				return ctx.invalid(base.error.errors)
 			case true:
 				currentValue = base.value
 				break
 			default:
 				throw new Error('Invalid Schema validator result')
 		}
-		const errors: ValidationError[] = []
+		const errors: ValidationPathError[] = []
 		let failed = false
 		for (const application of this.#state.applications) {
 			const result = ctx.run(application, currentValue)
 			switch (result.valid) {
 				case false:
 					failed = true
-					errors.push(...result.errors)
+					errors.push(...result.error.errors)
 					break
 				case true:
 					currentValue = result.value
@@ -159,8 +158,14 @@ export class Schema<Value, Rules extends RuleFactories<Value>, Async extends boo
 					throw new Error('Invalid Rule validator result')
 			}
 		}
-		return failed ? ctx.invalid(mergeErrors(errors)) : ctx.valid(currentValue)
+		return failed ? ctx.invalid(errors) : ctx.valid(currentValue)
 	}) as [Async] extends [false] ? (value: unknown) => ValidationResult<Value> : never
+
+	assert: [Async] extends [false] ? (value: unknown) => Value : never = ((value: unknown) => {
+		const result = this.validate(value)
+		if (result.valid) return result.value
+		throw result.error
+	}) as [Async] extends [false] ? (value: unknown) => Value : never
 
 	async validateAsync(value: unknown): Promise<ValidationResult<Value>> {
 		const ctx = new ValidationContext(true)
@@ -168,21 +173,21 @@ export class Schema<Value, Rules extends RuleFactories<Value>, Async extends boo
 		let currentValue: Value
 		switch (base.valid) {
 			case false:
-				return ctx.invalid(mergeErrors(base.errors))
+				return ctx.invalid(base.error.errors)
 			case true:
 				currentValue = base.value
 				break
 			default:
 				throw new Error('Invalid Schema validator result')
 		}
-		const errors: ValidationError[] = []
+		const errors: ValidationPathError[] = []
 		let failed = false
 		for (const application of this.#state.applications) {
 			const result = await ctx.run(application, currentValue)
 			switch (result.valid) {
 				case false:
 					failed = true
-					errors.push(...result.errors)
+					errors.push(...result.error.errors)
 					break
 				case true:
 					currentValue = result.value
@@ -191,7 +196,14 @@ export class Schema<Value, Rules extends RuleFactories<Value>, Async extends boo
 					throw new Error('Invalid Rule validator result')
 			}
 		}
-		return failed ? ctx.invalid(mergeErrors(errors)) : ctx.valid(currentValue)
+		return failed ? ctx.invalid(errors) : ctx.valid(currentValue)
+	}
+
+	assertAsync(value: unknown): Promise<Value> {
+		return this.validateAsync(value).then((result) => {
+			if (result.valid) return result.value
+			throw result.error
+		})
 	}
 
 	metadata(metadata: Metadata): SchemaChain<Value, Rules, Async> {

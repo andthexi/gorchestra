@@ -1,14 +1,27 @@
-import { Argument, type ArgumentDescription } from './arguments.js'
+import { v, type Pipe } from 'valleyed'
+
+import { Argument, type ArgumentDescription, type ArgumentLanguage } from './arguments.js'
 import type { ArgumentValue, ArgumentValues } from './argumentValues.js'
-import { Schema, type RuleFactories, type SchemaFactory, type SchemaValue } from './schemas.js'
+import { Schema, type SchemaAuthoring, type SchemaFactory, type SchemaValue } from './schemas.js'
 import type { Metadata } from './utils.js'
 import { ValidationContext, Validator, type ValidatorFn } from './validators.js'
 
-export type SchemaAuthoring = RuleFactories<unknown>[string]
 export type RuleDescription = Metadata & { arguments?: ArgumentDescription[] }
+export type RuleApplication = Metadata & {
+	type: string
+	arguments?: RestoredArguments<Parameters<SchemaAuthoring>>
+}
+
 type ArgumentDefinitions<Args extends unknown[]> = {
 	[Index in keyof Args]-?: Argument<Args[Index]>
 }
+// A registry's never[] signature erases inputs; it cannot describe restored values.
+type RestoredArguments<Args extends unknown[]> = number extends Args['length']
+	? [Args[number]] extends [never]
+		? unknown[]
+		: Args
+	: Args
+
 export type RuleDefinition<Authoring extends SchemaAuthoring> = Metadata & {
 	compile: (
 		...args: Parameters<Authoring>
@@ -46,8 +59,27 @@ export class Rule<Authoring extends SchemaAuthoring> extends Validator<
 		return [...this.#arguments]
 	}
 
-	bindArguments(...args: Parameters<Authoring>): ArgumentValue<unknown>[] {
+	bindArguments(...args: Parameters<Authoring>): ArgumentValue<unknown, unknown>[] {
 		return args.map((value, index) => this.#arguments[index]!.value(value))
+	}
+
+	protected argumentsPipe(argsArr: ReadonlyArray<Argument<unknown>>, language: ArgumentLanguage) {
+		// TODO: figure out how to validate arguments based on the rule's argument definitions. we need to figure how to treat omitted arguments for optional values
+		return v
+			.array(v.any<unknown>())
+			.pipe(
+				v.max(argsArr.length, 'Too many Rule arguments'),
+				v.custom(
+					(value) => argsArr.slice(value.length).every((argument) => argument.describe().type === 'optional'),
+					'Missing required Rule arguments',
+				),
+			)
+			.pipe(
+				(value) =>
+					value.map((v, index) => argsArr[index]!.restore(v, language)) as RestoredArguments<
+						Parameters<Authoring>
+					>,
+			)
 	}
 
 	author(name: string): Authoring {
@@ -58,6 +90,15 @@ export class Rule<Authoring extends SchemaAuthoring> extends Validator<
 				arguments: this.bindArguments(...args) as unknown as ArgumentValues<Parameters<Authoring>>,
 				rules: {},
 			})) as unknown as Authoring
+	}
+
+	restorePipe(name: string, language: ArgumentLanguage) {
+		return v.object({
+			type: v.is(name),
+			arguments: this.argumentsPipe(this.#arguments, language),
+			label: v.optional(v.string()),
+			description: v.optional(v.string()),
+		}) as Pipe<RuleApplication, RuleApplication>
 	}
 
 	metadata(metadata: Metadata): Rule<Authoring> {
@@ -107,10 +148,13 @@ if (import.meta.vitest) {
 		expect(rule.async).toBe(false)
 		expect(rule.describe()).toEqual(expected)
 		expect(rule.compile(2)('text', ctx)).toEqual({ valid: true, value: 'text' })
-		expect(rule.compile(2)('x', ctx)).toEqual({ valid: false, errors: [{ path: [], messages: ['Too short'] }] })
+		expect(rule.compile(2)('x', ctx)).toEqual({
+			valid: false,
+			error: expect.objectContaining({ errors: [{ path: [], messages: ['Too short'] }] }) as unknown,
+		})
 		expect(rule.compile(3, 'Custom')('x', ctx)).toEqual({
 			valid: false,
-			errors: [{ path: [], messages: ['Custom'] }],
+			error: expect.objectContaining({ errors: [{ path: [], messages: ['Custom'] }] }) as unknown,
 		})
 		expect(rule.describe()).toEqual(expected)
 	})
@@ -138,13 +182,47 @@ if (import.meta.vitest) {
 		expect(copy.compile(2)('text', ctx)).toEqual({ valid: true, value: 'text' })
 		expect(copy.compile(2, 'Custom')('x', ctx)).toEqual({
 			valid: false,
-			errors: [{ path: [], messages: ['Custom'] }],
+			error: expect.objectContaining({ errors: [{ path: [], messages: ['Custom'] }] }) as unknown,
 		})
 		expect(compilations).toBe(2)
 		expect(copy.async).toBe(false)
 		expect(copy.describe()).toEqual({ ...original.describe(), label: 'Copy', description: 'Updated' })
 		expect(original.describe().label).toBe('Original')
 		expect(original.describe().description).toBe('Original description')
+	})
+
+	it('restores raw positional arguments without binding or compiling them', async () => {
+		const { Language } = await import('./languages.js')
+		let compilations = 0
+		const rule = Rule.from<SchemaFactory<string, [minimum: number, message?: string], false>>({
+			arguments: [Argument.number(), Argument.optional(Argument.string())],
+			async: false,
+			compile: (minimum, message) => {
+				compilations += 1
+				return (value, ctx) => ctx.valid(`${minimum}:${String(value)}:${message ?? '-'}`)
+			},
+		})
+		const language = Language.from({ types: {}, codecs: {} })
+		const supplied = Object.freeze([4, 'Custom'])
+		const pipe = rule.restorePipe('minimum', language)
+		const recipe = v.assert(pipe, { type: 'minimum', arguments: supplied })
+		const restored = recipe.arguments!
+		const omitted = v.assert(pipe, { type: 'minimum', arguments: [4] }).arguments!
+		const explicit = v.assert(pipe, { type: 'minimum', arguments: [4, undefined] }).arguments!
+
+		expectTypeOf<typeof recipe>().toEqualTypeOf<RuleApplication>()
+		expect(restored).toEqual([4, 'Custom'])
+		expect(restored).not.toBe(supplied)
+		expect(omitted).toEqual([4])
+		expect(explicit).toEqual([4, undefined])
+		expect(1 in explicit).toBe(true)
+		expect(compilations).toBe(0)
+		expect(
+			rule
+				.author('minimum')(restored[0] as number, restored[1] as string | undefined)
+				.validate('value'),
+		).toEqual({ valid: true, value: '4:value:Custom' })
+		expect(compilations).toBe(1)
 	})
 
 	it('preserves async compilation and inherited metadata on a metadata copy', async () => {
@@ -164,13 +242,22 @@ if (import.meta.vitest) {
 		})
 	})
 
-	it('supports zero-argument definitions without adding an empty descriptor list', () => {
+	it('supports zero-argument definitions without adding an empty descriptor list', async () => {
+		const { Language } = await import('./languages.js')
 		const rule = Rule.from<SchemaFactory<string, [], false>>({
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
 		})
 
+		const supplied: unknown[] = []
+		const restored = v.assert(rule.restorePipe('empty', Language.from({ types: {}, codecs: {} })), {
+			type: 'empty',
+			arguments: supplied,
+		}).arguments!
+
+		expect(restored).toEqual([])
+		expect(restored).not.toBe(supplied)
 		expect(rule.describe()).toEqual({})
 		expect(rule.compile()(37, new ValidationContext(false))).toEqual({ valid: true, value: '37' })
 	})
@@ -237,7 +324,7 @@ if (import.meta.vitest) {
 						case true:
 							return ctx.valid(result.value)
 						case false:
-							return ctx.invalid(result.errors)
+							return ctx.invalid(result.error.errors)
 						default:
 							throw new Error('Invalid child result')
 					}

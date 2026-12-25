@@ -1,11 +1,27 @@
 export type ValidationPath = (string | number)[]
-export type ValidationError = { path: ValidationPath; messages: string[] }
-export type ValidationResult<Value> = { valid: true; value: Value } | { valid: false; errors: ValidationError[] }
+export type ValidationPathError = Readonly<{ path: ValidationPath; messages: string[] }>
+
+export class ValidationError extends Error {
+	readonly #errors: ReadonlyArray<ValidationPathError>
+
+	constructor(errors: ReadonlyArray<ValidationPathError>) {
+		super('Validation failed')
+		this.#errors = errors
+	}
+
+	get errors(): ReadonlyArray<ValidationPathError> {
+		return this.#errors
+	}
+}
+
+export type ValidationResult<Value> = { valid: true; value: Value } | { valid: false; error: ValidationError }
 
 export type Runnable<Value, Async extends boolean> = {
 	readonly async: Async
 	validate: [Async] extends [false] ? (value: unknown) => ValidationResult<Value> : never
+	assert: [Async] extends [false] ? (value: unknown) => Value : never
 	validateAsync(value: unknown): Promise<ValidationResult<Value>>
+	assertAsync(value: unknown): Promise<Value>
 }
 
 export type ValidatorFn<Value, Async extends boolean> = <Mode extends boolean>(
@@ -59,7 +75,15 @@ export class ValidationContext<Mode extends boolean> {
 		return { valid: true, value }
 	}
 
-	invalid(errors: ValidationError[]): Extract<ValidationResult<never>, { valid: false }> {
-		return { valid: false, errors }
+	invalid(errors: ReadonlyArray<ValidationPathError>): Extract<ValidationResult<never>, { valid: false }> {
+		const byPath = new Map<string, ValidationPathError>()
+		for (const error of errors) {
+			const key = JSON.stringify(error.path)
+			const existing = byPath.get(key)
+			if (existing === undefined) byPath.set(key, { path: [...error.path], messages: [...error.messages] })
+			else existing.messages.push(...error.messages)
+		}
+
+		return { valid: false, error: new ValidationError([...byPath.values()]) }
 	}
 }

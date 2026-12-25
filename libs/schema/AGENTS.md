@@ -10,6 +10,14 @@
 - Keep Argument descriptors in JavaScript `#` state and Language registries as authored typed maps. Typed authoring trusts those definitions while preserving optional argument ordering, required Rule/Schema-member collision checks, and finite numeric normalization; `restore(description: unknown)` retains full shape, key, name, count, nested-value and metadata preflight before authored factories run.
 - `Language.from` requires explicit `{ types, codecs }` maps. Encoding is explicit; schema description and restoration preserve their described payloads without implicit codec calls. Box/Object/List/Tuple return copied containers that preserve successful child outputs and existing descriptor/prototype/hole behavior.
 
+## Isolated redesign
+
+- `src/redesign` remains separate from the legacy implementation and package facade; do not integrate it without explicit authorization.
+- `Argument<Value, Description>` and `ArgumentValue<Value, Description>` distinguish runtime values from reconstruction payloads. Composite Arguments propagate both types; restoration validates described values through Valleyed pipes.
+- Custom Argument restoration receives the Language itself. This Argument-to-Language dependency is an operator-approved exception to the lower-level dependency-direction rule because custom Arguments may need Language properties the framework cannot anticipate. Do not replace it with a callback or a framework-selected capability subset.
+- Rule and Type pipes restore recipes; Language transforms them into Schemas without executing validators or implicitly invoking codecs. Applied Rule metadata belongs to the bound Rule Schema, not the parent.
+- Omitted `arguments` properties remain a deferred restoration TODO. Keep its regression visible rather than suppressing it or changing production defaulting without authorization.
+
 ## Local contracts
 
 - Follow repository package conventions: source exports, package-local Vitest config, and one root-extended TypeScript project containing owned source, tests, and tool config. Internal implementation and tests import source modules through relative paths.

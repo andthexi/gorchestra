@@ -23,7 +23,7 @@ function factory<Value, Args extends unknown[], Async extends boolean>(
 			type: name,
 			validator,
 			arguments: args.map((value, index) => descriptors[index]!.value(value)) as {
-				[Index in keyof Args]: ArgumentValue<Args[Index]>
+				[Index in keyof Args]: ArgumentValue<Args[Index], unknown>
 			},
 			rules: {},
 		})
@@ -35,7 +35,7 @@ it('binds argument values once and keeps metadata copies independent', () => {
 		compilations += 1
 		return (value, ctx) => ctx.valid(prefix + String(value))
 	}, false)
-	const args: [ArgumentValue<string>] = [Argument.string().value('prefix:')]
+	const args: [ArgumentValue<string, string>] = [Argument.string().value('prefix:')]
 	const original = Schema.from({ type: 'prefixed', validator: prefixed, arguments: args, rules: {} })
 	const described = original.metadata({ label: 'Prefixed' })
 	args[0] = Argument.string().value('changed:')
@@ -179,7 +179,10 @@ it('provides immutable fluent chains and describes only names, values, and insta
 
 	expectTypeOf<typeof checked.async>().toEqualTypeOf<false>()
 	expect(checked.validate('abc')).toEqual({ valid: true, value: 'abc' })
-	expect(checked.validate('a')).toEqual({ valid: false, errors: [{ path: [], messages: ['Too short'] }] })
+	expect(checked.validate('a')).toEqual({
+		valid: false,
+		error: expect.objectContaining({ errors: [{ path: [], messages: ['Too short'] }] }) as unknown,
+	})
 	expect(original.describe()).toEqual({ type: 'string' })
 	expect(checked.describe()).toEqual({
 		type: 'string',
@@ -334,6 +337,14 @@ it('propagates an argument describer failure without executing its value', () =>
 			calls += 1
 			return { valid: true, value: String(await Promise.resolve(value)) }
 		},
+		assert: (value) => {
+			calls += 1
+			return String(value)
+		},
+		assertAsync: async (value) => {
+			calls += 1
+			return String(await Promise.resolve(value))
+		},
 	}
 	const failure = new Error('Cannot describe child')
 	const parent = Schema.from({
@@ -415,7 +426,10 @@ it('describes only supplied Rule values and preserves optional argument arity', 
 	expect(omitted.describe().rules).toEqual([{ type: 'check', arguments: [2] }])
 	expect(explicit.describe().rules?.[0]?.arguments).toEqual([2, undefined])
 	expect(custom.describe().rules?.[0]?.arguments).toEqual([2, 'Custom'])
-	expect(custom.validate('x')).toEqual({ valid: false, errors: [{ path: [], messages: ['Custom'] }] })
+	expect(custom.validate('x')).toEqual({
+		valid: false,
+		error: expect.objectContaining({ errors: [{ path: [], messages: ['Custom'] }] }) as unknown,
+	})
 })
 
 it.each([false, true])('preserves outputs, Rule order, and merged failures in async mode=%s', async (async) => {
@@ -461,11 +475,17 @@ it.each([false, true])('preserves outputs, Rule order, and merged failures in as
 		.observe()
 	const result = async ? await schema.validateAsync(' text ') : schema.validate(' text ')
 
-	expect(result).toEqual({ valid: false, errors: [{ path: ['field'], messages: ['first', 'second'] }] })
+	expect(result).toEqual({
+		valid: false,
+		error: expect.objectContaining({ errors: [{ path: ['field'], messages: ['first', 'second'] }] }) as unknown,
+	})
 	expect(calls).toEqual(['trim', 'first', 'second', 'text'])
 	calls.length = 0
 	const invalid = async ? await schema.validateAsync(37) : schema.validate(37)
-	expect(invalid).toEqual({ valid: false, errors: [{ path: [], messages: ['Expected text'] }] })
+	expect(invalid).toEqual({
+		valid: false,
+		error: expect.objectContaining({ errors: [{ path: [], messages: ['Expected text'] }] }) as unknown,
+	})
 	expect(calls).toEqual([])
 })
 
@@ -638,7 +658,10 @@ it('does not turn an empty returned Rule failure into success', () => {
 		rules: { fail: factory('fail', fail, []) },
 	}).fail()
 
-	expect(schema.validate('value')).toEqual({ valid: false, errors: [] })
+	expect(schema.validate('value')).toEqual({
+		valid: false,
+		error: expect.objectContaining({ errors: [] }) as unknown,
+	})
 })
 
 it('refuses Rule names that collide with Schema members', () => {

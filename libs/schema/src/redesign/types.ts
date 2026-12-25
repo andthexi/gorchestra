@@ -1,11 +1,22 @@
-import { Argument } from './arguments.js'
-import type { ArgumentValues } from './argumentValues.js'
-import { Rule, type RuleDefinition, type RuleDescription, type SchemaAuthoring } from './rules.js'
-import { Schema, type RuleFactories, type SchemaFactory, type SchemaRules, type SchemaValue } from './schemas.js'
-import type { Metadata } from './utils.js'
+import { PipeError, v, type Pipe } from 'valleyed'
+
+import { Argument, type ArgumentLanguage } from './arguments.js'
+import { type ArgumentValues } from './argumentValues.js'
+import { Rule, type RuleApplication, type RuleDefinition, type RuleDescription } from './rules.js'
+import {
+	Schema,
+	type RuleFactories,
+	type SchemaAuthoring,
+	type SchemaFactory,
+	type SchemaRules,
+	type SchemaValue,
+} from './schemas.js'
+import { type Metadata } from './utils.js'
 import { ValidationContext } from './validators.js'
 
 export type TypeDescription = RuleDescription & { rules?: Record<string, RuleDescription> }
+export type TypeApplication = Metadata & RuleApplication & { rules?: RuleApplication[] }
+
 type RuleAuthors<Rules extends Record<string, Rule<SchemaAuthoring>>> = {
 	[Name in keyof Rules]: ReturnType<Rules[Name]['author']>
 }
@@ -71,6 +82,40 @@ export class Type<
 			})) as unknown as Authoring
 	}
 
+	override restorePipe(name: string, language: ArgumentLanguage) {
+		return v.object({
+			type: v.is(name),
+			arguments: this.argumentsPipe(this.argumentDefinitions, language),
+			rules: v
+				.define<TypeApplication['rules'], TypeApplication['rules']>((val) => {
+					const apps = val === undefined ? [] : val
+					if (!Array.isArray(apps)) return apps
+					const used = new Set<string>()
+					for (const rule of apps) {
+						if (typeof rule?.type !== 'string') return apps
+						if (used.has(rule.type)) return PipeError.root('duplicate rule use', rule.type, rule.type)
+						used.add(rule.type)
+					}
+					return apps
+				})
+				.pipe(
+					v.array(
+						v.discriminate(
+							(v) => v?.type,
+							Object.fromEntries(
+								Object.entries(this.#rules).map(([name, rule]: [string, Rule<SchemaAuthoring>]) => [
+									name,
+									rule.restorePipe(name, language),
+								]),
+							),
+						),
+					),
+				),
+			label: v.optional(v.string()),
+			description: v.optional(v.string()),
+		}) as Pipe<TypeApplication, TypeApplication>
+	}
+
 	override metadata(metadata: Metadata): Type<Authoring, Rules> {
 		const { arguments: _arguments, ...previous } = super.describe()
 		return new Type<Authoring, Rules>({
@@ -131,7 +176,7 @@ if (import.meta.vitest) {
 		expect(type.compile()('x', new ValidationContext(false))).toEqual({ valid: true, value: 'x' })
 		expect(type.rules.min.compile(3)('x', new ValidationContext(false))).toEqual({
 			valid: false,
-			errors: [{ path: [], messages: ['Too short'] }],
+			error: expect.objectContaining({ errors: [{ path: [], messages: ['Too short'] }] }) as unknown,
 		})
 	})
 

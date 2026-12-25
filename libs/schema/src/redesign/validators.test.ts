@@ -1,7 +1,13 @@
 import { expect, expectTypeOf, it } from 'vitest'
 
 import { Schema } from './schemas.js'
-import { ValidationContext, Validator, type ValidationError } from './validators.js'
+import {
+	ValidationContext,
+	ValidationError,
+	Validator,
+	type ValidationPathError,
+	type ValidationResult,
+} from './validators.js'
 
 it('binds Validator arguments and returns a value-checking function', () => {
 	const validator = new Validator<string, [minimum: number], false>(
@@ -17,7 +23,10 @@ it('binds Validator arguments and returns a value-checking function', () => {
 	expect(validator.async).toBe(false)
 	expectTypeOf<Parameters<typeof validator.compile>>().toEqualTypeOf<[minimum: number]>()
 	expect(validate('long', ctx)).toEqual({ valid: true, value: 'long' })
-	expect(validate('no', ctx)).toEqual({ valid: false, errors: [{ path: [], messages: ['Too short'] }] })
+	expect(validate('no', ctx)).toEqual({
+		valid: false,
+		error: expect.objectContaining({ errors: [{ path: [], messages: ['Too short'] }] }) as unknown,
+	})
 })
 
 it('preserves a Validator’s declared async capability', async () => {
@@ -33,14 +42,16 @@ it('preserves a Validator’s declared async capability', async () => {
 it('constructs valid and invalid results without changing their payloads', () => {
 	const ctx = new ValidationContext(false)
 	const value = { text: ' unchanged ' }
-	const errors: ValidationError[] = [{ path: ['text'], messages: ['Rejected'] }]
+	const errors: ValidationPathError[] = [{ path: ['text'], messages: ['Rejected'] }]
 	const valid = ctx.valid(value)
 	const invalid = ctx.invalid(errors)
 
 	expect(valid).toEqual({ valid: true, value })
 	expect(valid.value).toBe(value)
-	expect(invalid).toEqual({ valid: false, errors })
-	expect(invalid.errors).toBe(errors)
+	expect(invalid).toEqual({ valid: false, error: expect.any(ValidationError) as unknown })
+	expect(invalid.error.errors).toEqual(errors)
+	expect(invalid.error.errors).not.toBe(errors)
+	expect(errors).toEqual([{ path: ['text'], messages: ['Rejected'] }])
 })
 
 it('runs a synchronous child immediately in synchronous mode', () => {
@@ -52,9 +63,7 @@ it('runs a synchronous child immediately in synchronous mode', () => {
 	})
 	const result = new ValidationContext(false).run(child, ' value ')
 
-	expectTypeOf<typeof result>().toEqualTypeOf<
-		{ valid: true; value: string } | { valid: false; errors: ValidationError[] }
-	>()
+	expectTypeOf<typeof result>().toEqualTypeOf<ValidationResult<string>>()
 	expect(result).toEqual({ valid: true, value: 'value' })
 })
 

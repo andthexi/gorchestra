@@ -1,94 +1,129 @@
-import { v } from 'valleyed'
+import { PipeError, v } from 'valleyed'
 import { expect, expectTypeOf, it } from 'vitest'
 
-import { Argument } from './arguments.js'
-import { Schema } from './schemas.js'
-import { Validator } from './validators.js'
+import { Argument, type ArgumentLanguage } from './arguments.js'
+import { Language } from './languages.js'
+import type { Schema, SchemaDescription, SchemaFactory } from './schemas.js'
+import { Type } from './types.js'
 
-type RestoreSchema = Parameters<Argument<unknown>['restore']>[1]
-
-const child = Schema.from({
-	type: 'child',
-	validator: new Validator<string, [], false>(() => (value, ctx) => ctx.valid(String(value)), false),
+const childType = Type.from<SchemaFactory<string, [], false>>({
 	arguments: [],
-	rules: {},
+	async: false,
+	compile: () => (value, ctx) => ctx.valid(String(value)),
 })
+const child = childType.author('child')()
+// Keep omission defaulting out of these restoration fixtures.
+const childRecipe: SchemaDescription = { type: 'child', arguments: [] }
 
-it('delegates Schema recipes to the supplied restorer and returns its instance', () => {
-	const recipe = child.describe()
-	const argument = Argument.schema<string>()
-	expectTypeOf<typeof argument.restore>().parameters.toEqualTypeOf<[unknown, RestoreSchema]>()
-	let received: unknown
-	const restored = argument.restore(recipe, (value) => {
-		received = value
-		return child
-	})
-
-	expect(received).toBe(recipe)
-	expect(restored).toBe(child)
-})
-
-it('preserves optional undefined values without invoking the Schema restorer', () => {
-	let calls = 0
-	const restoreSchema = () => {
-		calls += 1
-		return child
+class ObservedLanguage extends Language<{ child: typeof childType }, Record<never, never>> {
+	readonly received: SchemaDescription[] = []
+	readonly restored: Schema<unknown, Record<never, never>, boolean>[] = []
+	readonly errors: unknown[] = []
+	constructor(type = childType) {
+		super({ child: type }, {})
 	}
+	override restore(recipe: SchemaDescription) {
+		this.received.push(recipe)
+		try {
+			const schema = super.restore(recipe)
+			this.restored.push(schema)
+			return schema
+		} catch (error) {
+			this.errors.push(error)
+			throw error
+		}
+	}
+}
+
+it('delegates Schema recipes to the supplied Language and returns its restored instance', () => {
+	const language = new ObservedLanguage()
+	const argument = Argument.schema<string>()
+	expectTypeOf<typeof argument.restore>().parameters.toEqualTypeOf<[SchemaDescription, ArgumentLanguage]>()
+	const restored = argument.restore(childRecipe, language)
+
+	expect(language.received).toHaveLength(1)
+	expect(language.received[0]).toBe(childRecipe)
+	expect(restored).toBe(language.restored[0])
+	expect(restored).not.toBe(child)
+	expect(restored.describe()).toEqual(child.describe())
+	expect(restored.validate('value')).toEqual({ valid: true, value: 'value' })
+})
+
+it('preserves optional undefined values without invoking Language restoration', () => {
+	const language = new ObservedLanguage()
 	const argument = Argument.optional(Argument.schema<string>())
 
-	expect(argument.restore(undefined, restoreSchema)).toBeUndefined()
-	expect(calls).toBe(0)
-	expect(argument.restore(child.describe(), restoreSchema)).toBe(child)
-	expect(calls).toBe(1)
+	expect(argument.restore(undefined, language)).toBeUndefined()
+	expect(language.received).toHaveLength(0)
+	expect(argument.restore(childRecipe, language)).toBe(language.restored[0])
+	expect(language.received).toHaveLength(1)
 })
 
 it('composes nested restoration through optional, list, record, and Schema arguments', () => {
+	const language = new ObservedLanguage()
 	const argument = Argument.optional(Argument.list(Argument.record(Argument.optional(Argument.schema<string>()))))
-	const recipe = [{ present: child.describe(), missing: undefined }]
-	const restored = argument.restore(recipe, () => child)
+	const recipe = [{ present: childRecipe, missing: undefined }]
+	const restored = argument.restore(recipe, language)
 
-	expect(restored).toEqual([{ present: child, missing: undefined }])
-	expect(restored?.[0]).toHaveProperty('missing')
-	expect(argument.value(restored).describe()).toEqual(recipe)
+	expect(restored?.[0]?.present).toBe(language.restored[0])
+	expect(restored?.[0]).toHaveProperty('missing', undefined)
+	expect(argument.value(restored).describe()).toEqual([{ present: child.describe(), missing: undefined }])
+	expect(language.received).toHaveLength(1)
 })
 
 it('rejects invalid containers before invoking child Schema restoration', () => {
-	let calls = 0
-	const restoreSchema = () => {
-		calls += 1
-		return child
-	}
-
-	expect(() => Argument.list(Argument.schema()).restore(3, restoreSchema)).toThrow()
-	expect(() => Argument.record(Argument.schema()).restore([], restoreSchema)).toThrow()
-	expect(calls).toBe(0)
-})
-
-it('propagates Schema restorer failures without retrying', () => {
-	const failure = new Error('Schema restoration failed')
-	let calls = 0
+	const language = new ObservedLanguage()
 
 	expect(() =>
-		Argument.schema().restore(child.describe(), () => {
-			calls += 1
-			throw failure
-		}),
-	).toThrow(failure)
-	expect(calls).toBe(1)
+		Argument.list(Argument.schema()).restore(3 as unknown as readonly SchemaDescription[], language),
+	).toThrow()
+	expect(() =>
+		Argument.record(Argument.schema()).restore([] as unknown as Record<string, SchemaDescription>, language),
+	).toThrow()
+	expect(language.received).toHaveLength(0)
 })
 
-it('forwards the same Schema restorer through custom Arguments and composites', () => {
-	const received: RestoreSchema[] = []
-	class RecordedSchema extends Argument<typeof child> {
+it('propagates Language restoration failures without retrying', () => {
+	const failure = new Error('Schema restoration failed')
+	const broken = Type.from<SchemaFactory<string, [], false>>({
+		arguments: [],
+		async: false,
+		compile: () => {
+			throw failure
+		},
+	})
+	const language = new ObservedLanguage(broken)
+	let thrown: unknown
+	try {
+		Argument.schema().restore(childRecipe, language)
+	} catch (error) {
+		thrown = error
+	}
+
+	expect(thrown).toBeInstanceOf(PipeError)
+	expect(thrown).toBe(language.errors[0])
+	expect(thrown).toEqual(
+		expect.objectContaining({
+			messages: expect.arrayContaining([expect.objectContaining({ message: failure.message })]) as unknown,
+		}),
+	)
+	expect(language.received).toHaveLength(1)
+})
+
+it('forwards the same Language through custom Arguments and composites', () => {
+	const received: ArgumentLanguage[] = []
+	class RecordedSchema extends Argument<typeof child, SchemaDescription> {
 		constructor() {
 			super({
 				type: 'recorded-schema',
 				metadata: {},
 				kind: { type: 'primitive' },
 				describe: (value) => value.describe(),
-				restore: (value, restoreSchema) => {
-					received.push(restoreSchema)
-					return restoreSchema(value) as typeof child
+				restore: (value, language) => {
+					received.push(language)
+					// Custom restoration may use Language properties beyond restore().
+					expect(language.describe().types).toHaveProperty('child')
+					return language.restore(value) as typeof child
 				},
 			})
 		}
@@ -98,46 +133,68 @@ it('forwards the same Schema restorer through custom Arguments and composites', 
 	const record = Argument.record(optional)
 	const list = Argument.list(record)
 	const nested = Argument.optional(list)
-	const restoreSchema: RestoreSchema = () => child
-	const recipe = [{ first: child.describe(), missing: undefined, second: child.describe() }]
+	const language = new ObservedLanguage()
+	const recipe = [{ first: childRecipe, missing: undefined, second: childRecipe }]
+	type Entries = Record<string, SchemaDescription | undefined>
 
-	expectTypeOf<typeof primitive.restore>().parameters.toEqualTypeOf<[unknown, RestoreSchema]>()
-	expectTypeOf<typeof optional.restore>().parameters.toEqualTypeOf<[unknown, RestoreSchema]>()
-	expectTypeOf<typeof record.restore>().parameters.toEqualTypeOf<[unknown, RestoreSchema]>()
-	expectTypeOf<typeof list.restore>().parameters.toEqualTypeOf<[unknown, RestoreSchema]>()
-	expectTypeOf<typeof nested.restore>().parameters.toEqualTypeOf<[unknown, RestoreSchema]>()
-	expect(primitive.restore(child.describe(), restoreSchema)).toBe(child)
-	expect(nested.restore(recipe, restoreSchema)).toEqual([{ first: child, missing: undefined, second: child }])
-	expect(nested.restore(undefined, restoreSchema)).toBeUndefined()
+	expectTypeOf<typeof primitive.restore>().parameters.toEqualTypeOf<[SchemaDescription, ArgumentLanguage]>()
+	expectTypeOf<typeof optional.restore>().parameters.toEqualTypeOf<
+		[SchemaDescription | undefined, ArgumentLanguage]
+	>()
+	expectTypeOf<typeof record.restore>().parameters.toEqualTypeOf<[Entries, ArgumentLanguage]>()
+	expectTypeOf<typeof list.restore>().parameters.toEqualTypeOf<[readonly Entries[], ArgumentLanguage]>()
+	expectTypeOf<typeof nested.restore>().parameters.toEqualTypeOf<[readonly Entries[] | undefined, ArgumentLanguage]>()
+	expect(primitive.restore(childRecipe, language)).toBe(language.restored[0])
+	const restored = nested.restore(recipe, language)
+	expect(restored?.[0]?.first).toBe(language.restored[1])
+	expect(restored?.[0]?.second).toBe(language.restored[2])
+	expect(restored?.[0]).toHaveProperty('missing', undefined)
+	expect(nested.restore(undefined, language)).toBeUndefined()
 	expect(received).toHaveLength(3)
-	for (const receivedRestorer of received) expect(receivedRestorer).toBe(restoreSchema)
+	for (const receivedLanguage of received) expect(receivedLanguage).toBe(language)
 })
 
-it('propagates Schema restorer failures through custom Arguments without retrying', () => {
-	class RestoredSchema extends Argument<typeof child> {
+it('propagates Language restoration failures through custom Arguments without retrying', () => {
+	class RestoredSchema extends Argument<typeof child, SchemaDescription> {
 		constructor() {
 			super({
 				type: 'restored-schema',
 				metadata: {},
 				kind: { type: 'primitive' },
 				describe: (value) => value.describe(),
-				restore: (value, restoreSchema) => restoreSchema(value) as typeof child,
+				restore: (value, language) => language.restore(value) as typeof child,
 			})
 		}
 	}
 	const failure = new Error('Schema restoration failed')
-	let calls = 0
-	const restoreSchema: RestoreSchema = () => {
-		calls += 1
-		throw failure
+	const broken = Type.from<SchemaFactory<string, [], false>>({
+		arguments: [],
+		async: false,
+		compile: () => {
+			throw failure
+		},
+	})
+	const language = new ObservedLanguage(broken)
+	let thrown: unknown
+	try {
+		new RestoredSchema().restore(childRecipe, language)
+	} catch (error) {
+		thrown = error
 	}
 
-	expect(() => new RestoredSchema().restore(child.describe(), restoreSchema)).toThrow(failure)
-	expect(calls).toBe(1)
+	expect(thrown).toBeInstanceOf(PipeError)
+	expect(thrown).toBe(language.errors[0])
+	expect(thrown).toEqual(
+		expect.objectContaining({
+			messages: expect.arrayContaining([expect.objectContaining({ message: failure.message })]) as unknown,
+		}),
+	)
+	expect(language.received).toHaveLength(1)
 })
 
 it('supports custom primitive and single-child composite shapes', () => {
-	class EncodedText extends Argument<string> {
+	type Encoded = { encoded: string }
+	class EncodedText extends Argument<string, Encoded> {
 		constructor() {
 			super({
 				type: 'encoded-text',
@@ -148,17 +205,17 @@ it('supports custom primitive and single-child composite shapes', () => {
 			})
 		}
 	}
-	class WrappedText extends Argument<{ text: string }> {
-		constructor(argument: Argument<string>) {
+	class WrappedText extends Argument<{ text: string }, { payload: Encoded }> {
+		constructor(argument: Argument<string, Encoded>) {
 			super({
 				type: 'wrapped-text',
 				metadata: { label: 'Wrapped' },
 				kind: { type: 'composite', argument },
 				describe: (value) => ({ payload: argument.value(value.text).describe() }),
-				restore: (value, restoreSchema) => ({
+				restore: (value, language) => ({
 					text: argument.restore(
-						v.assert(v.object({ payload: v.any<unknown>() }), value).payload,
-						restoreSchema,
+						v.assert(v.object({ payload: v.object({ encoded: v.string() }) }), value).payload,
+						language,
 					),
 				}),
 			})
@@ -168,12 +225,12 @@ it('supports custom primitive and single-child composite shapes', () => {
 	const composite = new WrappedText(primitive)
 	const value = { text: 'hello' }
 	const description = composite.value(value).describe()
-	const restoreSchema = () => {
-		throw new Error('Unexpected Schema restoration')
-	}
+	const language = new ObservedLanguage()
 
+	expectTypeOf<typeof description>().toEqualTypeOf<{ payload: Encoded }>()
 	expect(description).toEqual({ payload: { encoded: 'hello' } })
-	expect(composite.restore(description, restoreSchema)).toEqual(value)
+	expect(composite.restore(description, language)).toEqual(value)
+	expect(language.received).toHaveLength(0)
 	expect(composite.describe()).toEqual({
 		type: 'wrapped-text',
 		label: 'Wrapped',

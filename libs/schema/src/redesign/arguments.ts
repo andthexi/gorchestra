@@ -1,7 +1,8 @@
 import { v } from 'valleyed'
 
 import { ArgumentValue } from './argumentValues.js'
-import { Schema } from './schemas.js'
+import type { Language } from './languages.js'
+import { Schema, type SchemaDescription } from './schemas.js'
 import { type Metadata } from './utils.js'
 
 export type ArgumentDescription = Metadata & {
@@ -9,21 +10,23 @@ export type ArgumentDescription = Metadata & {
 	kind: { type: 'primitive' } | { type: 'composite'; argument: ArgumentDescription }
 }
 
-type RestoreSchema = (description: unknown) => Schema<unknown, Record<never, never>, boolean>
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export type ArgumentLanguage = Language<{}, {}>
 
-type ArgumentDefinition<Value> = {
+type ArgumentDefinition<Value, Description> = {
 	type: string
 	metadata: Metadata
 	kind: { type: 'primitive' } | { type: 'composite'; argument: { describe(): ArgumentDescription } }
-	describe: (value: Value) => unknown
-	restore: (value: unknown, restoreSchema: RestoreSchema) => Value
+	describe: (value: Value) => Description
+	restore: (value: Description, language: ArgumentLanguage) => Value
 }
 
-export class Argument<Value> {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export class Argument<Value, Description = any> {
 	declare readonly valueType: Value
-	readonly #definition: ArgumentDefinition<Value>
+	readonly #definition: ArgumentDefinition<Value, Description>
 
-	protected constructor(definition: ArgumentDefinition<Value>) {
+	protected constructor(definition: ArgumentDefinition<Value, Description>) {
 		this.#definition = {
 			...definition,
 			metadata: { ...definition.metadata },
@@ -31,7 +34,7 @@ export class Argument<Value> {
 		}
 	}
 
-	static string(metadata: Metadata = {}): Argument<string> {
+	static string(metadata: Metadata = {}): Argument<string, string> {
 		return new Argument({
 			type: 'string',
 			metadata,
@@ -41,7 +44,7 @@ export class Argument<Value> {
 		})
 	}
 
-	static number(metadata: Metadata = {}): Argument<number> {
+	static number(metadata: Metadata = {}): Argument<number, number> {
 		return new Argument({
 			type: 'number',
 			metadata,
@@ -51,7 +54,7 @@ export class Argument<Value> {
 		})
 	}
 
-	static boolean(metadata: Metadata = {}): Argument<boolean> {
+	static boolean(metadata: Metadata = {}): Argument<boolean, boolean> {
 		return new Argument({
 			type: 'boolean',
 			metadata,
@@ -63,8 +66,8 @@ export class Argument<Value> {
 
 	static schema<Value = unknown, Async extends boolean = false>(
 		metadata: Metadata = {},
-	): Argument<Schema<Value, Record<never, never>, Async>> {
-		return new Argument<Schema<Value, Record<never, never>, Async>>({
+	): Argument<Schema<Value, Record<never, never>, Async>, SchemaDescription> {
+		return new Argument<Schema<Value, Record<never, never>, Async>, SchemaDescription>({
 			type: 'schema',
 			metadata,
 			kind: { type: 'primitive' },
@@ -75,24 +78,33 @@ export class Argument<Value> {
 						value,
 					)
 					.describe(),
-			restore: (value, restoreSchema) => restoreSchema(value) as Schema<Value, Record<never, never>, Async>,
+			restore: (value, language) => language.restore(value) as Schema<Value, Record<never, never>, Async>,
 		})
 	}
 
-	static optional<Value>(argument: Argument<Value>, metadata: Metadata = {}): Argument<Value | undefined> {
-		return new Argument<Value | undefined>({
+	static optional<Value, Description>(
+		argument: Argument<Value, Description>,
+		metadata: Metadata = {},
+	): Argument<Value | undefined, Description | undefined> {
+		return new Argument<Value | undefined, Description | undefined>({
 			type: 'optional',
 			metadata,
 			kind: { type: 'composite', argument },
 			describe: (value) =>
 				v.assert(v.optional(v.any<Value>().pipe((value) => argument.value(value).describe())), value),
 			restore: (value, restoreSchema) =>
-				v.assert(v.optional(v.any<Value>().pipe((value) => argument.restore(value, restoreSchema))), value),
+				v.assert(
+					v.optional(v.any<Description>().pipe((value) => argument.restore(value, restoreSchema))),
+					value,
+				),
 		})
 	}
 
-	static record<Value>(argument: Argument<Value>, metadata: Metadata = {}): Argument<Record<string, Value>> {
-		return new Argument<Record<string, Value>>({
+	static record<Value, Description>(
+		argument: Argument<Value, Description>,
+		metadata: Metadata = {},
+	): Argument<Record<string, Value>, Record<string, Description>> {
+		return new Argument<Record<string, Value>, Record<string, Description>>({
 			type: 'record',
 			metadata,
 			kind: { type: 'composite', argument },
@@ -108,31 +120,34 @@ export class Argument<Value> {
 				v.assert(
 					v.record(
 						v.string(),
-						v.any<Value>().pipe((value) => argument.restore(value, restoreSchema)),
+						v.any<Description>().pipe((value) => argument.restore(value, restoreSchema)),
 					),
 					value,
 				),
 		})
 	}
 
-	static list<Value>(argument: Argument<Value>, metadata: Metadata = {}): Argument<readonly Value[]> {
-		return new Argument<readonly Value[]>({
+	static list<Value, Description>(
+		argument: Argument<Value, Description>,
+		metadata: Metadata = {},
+	): Argument<readonly Value[], readonly Description[]> {
+		return new Argument<readonly Value[], readonly Description[]>({
 			type: 'list',
 			metadata,
 			kind: { type: 'composite', argument },
 			describe: (value) =>
 				v.assert(v.array(v.any<Value>().pipe((value) => argument.value(value).describe())), value),
 			restore: (value, restoreSchema) =>
-				v.assert(v.array(v.any<Value>().pipe((value) => argument.restore(value, restoreSchema))), value),
+				v.assert(v.array(v.any<Description>().pipe((value) => argument.restore(value, restoreSchema))), value),
 		})
 	}
 
-	value(value: Value): ArgumentValue<Value> {
+	value(value: Value): ArgumentValue<Value, Description> {
 		return new ArgumentValue(value, (value) => this.#definition.describe(value))
 	}
 
-	restore(describedValue: unknown, restoreSchema: RestoreSchema): Value {
-		return this.#definition.restore(describedValue, restoreSchema)
+	restore(describedValue: Description, language: ArgumentLanguage): Value {
+		return this.#definition.restore(describedValue, language)
 	}
 
 	describe(): ArgumentDescription {
@@ -150,34 +165,37 @@ export class Argument<Value> {
 
 if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
-	it('restores primitive values without coercion or normalization', () => {
-		const restoreSchema = () => {
-			throw new Error('Unexpected Schema restoration')
-		}
+	it('restores primitive values without coercion or normalization', async () => {
+		const { Language } = await import('./languages.js')
+		const language = Language.from({ types: {}, codecs: {} })
 
-		expect(Argument.string().restore(' unchanged ', restoreSchema)).toBe(' unchanged ')
-		expect(Argument.number().restore(3.5, restoreSchema)).toBe(3.5)
-		expect(Argument.boolean().restore(false, restoreSchema)).toBe(false)
-		expect(() => Argument.string().restore(3, restoreSchema)).toThrow()
-		expect(() => Argument.number().restore('3', restoreSchema)).toThrow()
-		expect(() => Argument.boolean().restore(0, restoreSchema)).toThrow()
+		expect(Argument.string().restore(' unchanged ', language)).toBe(' unchanged ')
+		expect(Argument.number().restore(3.5, language)).toBe(3.5)
+		expect(Argument.boolean().restore(false, language)).toBe(false)
+		// Forged input still receives runtime validation at restoration boundaries.
+		expect(() => Argument.string().restore(3 as unknown as string, language)).toThrow()
+		expect(() => Argument.number().restore('3' as unknown as number, language)).toThrow()
+		expect(() => Argument.boolean().restore(0 as unknown as boolean, language)).toThrow()
 	})
 
-	it('restores list items and record entries into new containers', () => {
-		const restoreSchema = () => {
-			throw new Error('Unexpected Schema restoration')
-		}
+	it('restores list items and record entries into new containers', async () => {
+		const { Language } = await import('./languages.js')
+		const language = Language.from({ types: {}, codecs: {} })
 		const values = [3, 5]
 		const entries = { first: 3, second: 5 }
-		const list = Argument.list(Argument.number()).restore(values, restoreSchema)
-		const record = Argument.record(Argument.number()).restore(entries, restoreSchema)
+		const list = Argument.list(Argument.number()).restore(values, language)
+		const record = Argument.record(Argument.number()).restore(entries, language)
 
 		expect(list).toEqual(values)
 		expect(list).not.toBe(values)
 		expect(record).toEqual(entries)
 		expect(record).not.toBe(entries)
-		expect(() => Argument.list(Argument.number()).restore(['3'], restoreSchema)).toThrow()
-		expect(() => Argument.record(Argument.number()).restore({ first: '3' }, restoreSchema)).toThrow()
+		expect(() =>
+			Argument.list(Argument.number()).restore(['3'] as unknown as readonly number[], language),
+		).toThrow()
+		expect(() =>
+			Argument.record(Argument.number()).restore({ first: '3' } as unknown as Record<string, number>, language),
+		).toThrow()
 	})
 
 	it('returns fresh descriptions without exposing child instances or callbacks', () => {

@@ -1,9 +1,9 @@
-export type ArgumentValues<Args extends unknown[]> = { [Index in keyof Args]: ArgumentValue<Args[Index]> }
+export type ArgumentValues<Args extends unknown[]> = { [Index in keyof Args]: ArgumentValue<Args[Index], unknown> }
 
-export class ArgumentValue<Value> {
+export class ArgumentValue<Value, Description> {
 	readonly #value: Value
-	readonly #valueDescriptor: (value: Value) => unknown
-	constructor(value: Value, valueDescriptor: (value: Value) => unknown) {
+	readonly #valueDescriptor: (value: Value) => Description
+	constructor(value: Value, valueDescriptor: (value: Value) => Description) {
 		this.#value = value
 		this.#valueDescriptor = valueDescriptor
 	}
