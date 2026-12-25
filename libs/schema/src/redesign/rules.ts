@@ -88,8 +88,11 @@ if (import.meta.vitest) {
 			label: 'Minimum length',
 			description: 'Requires enough characters',
 			arguments: [
-				{ type: 'number', label: 'Minimum' },
-				{ type: 'optional', argument: { type: 'string' } },
+				{ type: 'number', label: 'Minimum', kind: { type: 'primitive' } },
+				{
+					type: 'optional',
+					kind: { type: 'composite', argument: { type: 'string', kind: { type: 'primitive' } } },
+				},
 			],
 		}
 		const ctx = new ValidationContext(false)
@@ -195,7 +198,10 @@ if (import.meta.vitest) {
 		definition.compile = () => (value, ctx) => ctx.valid(String(value))
 		arguments_[0] = Argument.number({ label: 'Changed' })
 
-		expect(rule.describe()).toEqual({ label: 'Before', arguments: [{ type: 'number', label: 'Original' }] })
+		expect(rule.describe()).toEqual({
+			label: 'Before',
+			arguments: [{ type: 'number', label: 'Original', kind: { type: 'primitive' } }],
+		})
 		expect(rule.compile(2)('value', new ValidationContext(false))).toEqual({ valid: true, value: '2:value' })
 	})
 
@@ -207,7 +213,7 @@ if (import.meta.vitest) {
 		})
 
 		expect(rule.async).toBe(false)
-		expect(rule.describe()).toEqual({ arguments: [{ type: 'schema' }] })
+		expect(rule.describe()).toEqual({ arguments: [{ type: 'schema', kind: { type: 'primitive' } }] })
 	})
 
 	it('retains a generic authoring signature through metadata copies', async () => {
