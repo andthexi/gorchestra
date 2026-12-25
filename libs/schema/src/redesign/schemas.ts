@@ -80,7 +80,7 @@ export class Schema<Value, Rules extends RuleFactories<Value>, Async extends boo
 > {
 	readonly #state: State<Value, Rules, Async>
 
-	private constructor(state: State<Value, Rules, Async>) {
+	protected constructor(state: State<Value, Rules, Async>) {
 		this.#state = state
 		const rules: Readonly<RuleFactories<Value>> = state.rules
 		for (const [name, factory] of Object.entries(rules)) {

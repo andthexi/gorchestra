@@ -150,7 +150,7 @@ it('keeps configuration argument types independent of the validated value type',
 })
 
 it('provides immutable fluent chains and describes only names, values, and instance metadata', () => {
-	const minimum = new Rule<SchemaFactory<string, [minimum: number], false>>({
+	const minimum = Rule.from<SchemaFactory<string, [minimum: number], false>>({
 		label: 'Minimum length',
 		description: 'Minimum characters',
 		arguments: [Argument.number({ label: 'Minimum' })],
@@ -160,7 +160,7 @@ it('provides immutable fluent chains and describes only names, values, and insta
 				? ctx.valid(value)
 				: ctx.invalid([{ path: [], messages: ['Too short'] }]),
 	})
-	const maximum = new Rule<SchemaFactory<string, [maximum: number], false>>({
+	const maximum = Rule.from<SchemaFactory<string, [maximum: number], false>>({
 		label: 'Maximum length',
 		arguments: [Argument.number({ label: 'Maximum' })],
 		async: false,
@@ -237,7 +237,7 @@ it('removes used methods at runtime while preserving unused methods and original
 })
 
 it('uses a Type’s factories while returning detached reconstruction recipes', () => {
-	const minimum = new Rule<SchemaFactory<string, [minimum: number], false>>({
+	const minimum = Rule.from<SchemaFactory<string, [minimum: number], false>>({
 		label: 'Minimum length',
 		arguments: [Argument.number({ label: 'Minimum' })],
 		async: false,
@@ -247,7 +247,7 @@ it('uses a Type’s factories while returning detached reconstruction recipes', 
 				: ctx.invalid([{ path: [], messages: ['Too short'] }]),
 	})
 	const maximum = Argument.number({ label: 'Maximum' })
-	const type = new Type<
+	const type = Type.from<
 		TypeAuthoring<string, [maximum: number], false, { min: typeof minimum }>,
 		{ min: typeof minimum }
 	>({
@@ -355,12 +355,12 @@ it('propagates an argument describer failure without executing its value', () =>
 })
 
 it('binds a Type used as a Rule without applying or serializing its available definitions', () => {
-	const unapplied = new Rule<SchemaFactory<string, [], false>>({
+	const unapplied = Rule.from<SchemaFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => (_value, ctx) => ctx.invalid([{ path: [], messages: ['Must not run'] }]),
 	})
-	const constraint = new Type<
+	const constraint = Type.from<
 		TypeAuthoring<string, [minimum: number], false, { unapplied: typeof unapplied }>,
 		{ unapplied: typeof unapplied }
 	>({
@@ -389,7 +389,7 @@ it('binds a Type used as a Rule without applying or serializing its available de
 
 it('describes only supplied Rule values and preserves optional argument arity', () => {
 	const arities: number[] = []
-	const check = new Rule<SchemaFactory<string, [minimum: number, message?: string], false>>({
+	const check = Rule.from<SchemaFactory<string, [minimum: number, message?: string], false>>({
 		label: 'Check',
 		arguments: [Argument.number(), Argument.optional(Argument.string({ label: 'Message' }))],
 		async: false,
@@ -420,7 +420,7 @@ it('describes only supplied Rule values and preserves optional argument arity', 
 
 it.each([false, true])('preserves outputs, Rule order, and merged failures in async mode=%s', async (async) => {
 	const calls: string[] = []
-	const trim = new Rule<SchemaFactory<string, [], false>>({
+	const trim = Rule.from<SchemaFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => {
@@ -428,7 +428,7 @@ it.each([false, true])('preserves outputs, Rule order, and merged failures in as
 			return ctx.valid(String(value).trim())
 		},
 	})
-	const fail = new Rule<SchemaFactory<string, [message: string], false>>({
+	const fail = Rule.from<SchemaFactory<string, [message: string], false>>({
 		arguments: [Argument.string()],
 		async: false,
 		compile: (message) => (_value, ctx) => {
@@ -436,7 +436,7 @@ it.each([false, true])('preserves outputs, Rule order, and merged failures in as
 			return ctx.invalid([{ path: ['field'], messages: [message] }])
 		},
 	})
-	const observe = new Rule<SchemaFactory<string, [], false>>({
+	const observe = Rule.from<SchemaFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => {
@@ -471,7 +471,7 @@ it.each([false, true])('preserves outputs, Rule order, and merged failures in as
 
 it('promotes applied async Rules and retains capability after removing their methods', async () => {
 	let calls = 0
-	const delayed = new Rule<SchemaFactory<string, [], true>>({
+	const delayed = Rule.from<SchemaFactory<string, [], true>>({
 		label: 'Delayed',
 		arguments: [],
 		async: true,
@@ -547,7 +547,7 @@ it('does not promote a Rule merely because its supplied child is async', async (
 		arguments: [],
 		rules: {},
 	})
-	const check = new Rule<SchemaFactory<string, [child: Schema<string, Record<never, never>, true>], false>>({
+	const check = Rule.from<SchemaFactory<string, [child: Schema<string, Record<never, never>, true>], false>>({
 		arguments: [Argument.schema<string, true>()],
 		async: false,
 		compile: (child) => (value, ctx) => (value === 'skip' ? ctx.valid(value) : ctx.run(child, value)),
@@ -587,7 +587,7 @@ it('rejects undeclared thenables synchronously without retrying validators', () 
 it('propagates bound Rule exceptions and rejections without retrying them', async () => {
 	const thrown = new Error('Original Rule failure')
 	let calls = 0
-	const throwing = new Rule<SchemaFactory<string, [], false>>({
+	const throwing = Rule.from<SchemaFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => () => {
@@ -606,7 +606,7 @@ it('propagates bound Rule exceptions and rejections without retrying them', asyn
 	await expect(sync.validateAsync('value')).rejects.toBe(thrown)
 	expect(calls).toBe(2)
 	calls = 0
-	const rejecting = new Rule<SchemaFactory<string, [], true>>({
+	const rejecting = Rule.from<SchemaFactory<string, [], true>>({
 		arguments: [],
 		async: true,
 		compile: () => () => {
@@ -626,7 +626,7 @@ it('propagates bound Rule exceptions and rejections without retrying them', asyn
 })
 
 it('does not turn an empty returned Rule failure into success', () => {
-	const fail = new Rule<SchemaFactory<string, [], false>>({
+	const fail = Rule.from<SchemaFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => (_value, ctx) => ctx.invalid([]),
@@ -642,7 +642,7 @@ it('does not turn an empty returned Rule failure into success', () => {
 })
 
 it('refuses Rule names that collide with Schema members', () => {
-	const rule = new Rule<SchemaFactory<string, [], false>>({
+	const rule = Rule.from<SchemaFactory<string, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),

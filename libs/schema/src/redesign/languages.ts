@@ -11,7 +11,7 @@ export class Language<Types extends Record<string, RegisteredType>, Codecs exten
 	readonly #types: Readonly<Types>
 	readonly #codecs: Readonly<Codecs>
 
-	private constructor(types: Types, codecs: Codecs) {
+	protected constructor(types: Types, codecs: Codecs) {
 		this.#types = { ...types }
 		this.#codecs = { ...codecs }
 	}
