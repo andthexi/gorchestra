@@ -23,6 +23,7 @@ import {
 	type RuleInstance,
 	type Runnable,
 	type SchemaDescription,
+	type SchemaFactory,
 	type SchemaValue,
 	type TypeAuthoring,
 	type UseDefinition,
@@ -53,7 +54,7 @@ it('exposes standalone proof authoring and both execution modes through the cons
 	expect(operations).toBe(1)
 })
 
-it('authors Rule and Type knowledge through the public facade while binding validation only', () => {
+it('authors Rule and Type knowledge through the public facade and binds reusable proofs', () => {
 	let proofs = 0
 	const constant = Rule.from<UseFactory<string, [value: string], false>>({
 		arguments: [Argument.string()],
@@ -79,16 +80,57 @@ it('authors Rule and Type knowledge through the public facade while binding vali
 	expect(copy.guarantee).toBe(type.guarantee)
 	expect(copy.rules.constant.guarantee).toBe(constant.guarantee)
 	expect(schema.assert('ignored')).toBe('bye')
-	expect(proofs).toBe(0)
+	expect(proofs).toBe(2)
 	expect(copy.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
 	expect(constant.guarantee?.compile('bye')((value) => value === 'bye', new ExecutionContext(false))).toBe(true)
-	expect(proofs).toBe(2)
+	expect(proofs).toBe(4)
+	expect('guarantee' in schema).toBe(false)
 	expect('guarantee' in copy.describe()).toBe(false)
 	expect(schema.describe()).toEqual({
 		type: 'literal',
 		arguments: ['hey'],
 		uses: [{ type: 'constant', arguments: ['bye'] }],
 	})
+})
+
+it('compares authored literal outputs against a required string chain through the public Language facade', async () => {
+	const min = Rule.from<UseFactory<string, [minimum: number], false>>({
+		arguments: [Argument.number()],
+		async: false,
+		compile: (minimum) => (value, ctx) =>
+			typeof value === 'string' && value.length >= minimum ? ctx.valid(value) : ctx.invalid([]),
+	})
+	const max = Rule.from<UseFactory<string, [maximum: number], false>>({
+		arguments: [Argument.number()],
+		async: false,
+		compile: (maximum) => (value, ctx) =>
+			typeof value === 'string' && value.length <= maximum ? ctx.valid(value) : ctx.invalid([]),
+	})
+	const string = Type.from<TypeAuthoring<string, [], false, { min: typeof min; max: typeof max }>>({
+		arguments: [],
+		async: false,
+		rules: { min, max },
+		compile: () => (value, ctx) => (typeof value === 'string' ? ctx.valid(value) : ctx.invalid([])),
+	})
+	const literal = Type.from<SchemaFactory<string, [value: string], false>>({
+		arguments: [Argument.string()],
+		async: false,
+		compile: (expected) => (value, ctx) => (Object.is(value, expected) ? ctx.valid(expected) : ctx.invalid([])),
+		guarantee: Guarantee.finite((value) => [value]),
+	})
+	const language = Language.from({ types: { string, literal }, codecs: {} })
+	const factories = language.compile()
+	const required = factories.string().min(2).max(5)
+	const hey = factories.literal('hey')
+	const dot = factories.literal('.')
+	expect(required.guarantees(hey)).toBe(true)
+	expect(required.guarantees(dot)).toBe(false)
+	expect(await required.guaranteeAsync(hey)).toBe(true)
+	expect(await required.guaranteeAsync(dot)).toBe(false)
+	expect(await required.guaranteeAsync(language.restore(hey.describe()))).toBe(true)
+	expect(await required.guaranteeAsync(language.restore(dot.describe()))).toBe(false)
+	expect(required.guarantees(hey.metadata({ label: 'Copy' }))).toBe(true)
+	expect('guarantee' in hey).toBe(false)
 })
 
 it('authors, executes, describes and restores a language through the consumer facade', async () => {

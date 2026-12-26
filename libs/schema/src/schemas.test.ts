@@ -293,7 +293,7 @@ it('uses a Type’s factories while returning detached reconstruction recipes', 
 
 it('describes nested Schema values in lists and records without executing them', () => {
 	let calls = 0
-	const child = Schema.from({
+	const child: Schema<string, Record<never, never>, true> = Schema.from({
 		type: 'child',
 		validator: new Validator<string, [], true>(
 			() => async (value, ctx) => {
@@ -796,4 +796,46 @@ it('refuses use names that collide with Schema members', () => {
 			availableUses: { metadata: factory('metadata', rule, []) },
 		}),
 	).toThrow('Use metadata collides with a Schema member')
+})
+
+it('preserves transformed values for later Uses while keeping an earlier failure authoritative', async () => {
+	const seen: unknown[] = []
+	const trim = Use.from({
+		type: 'trim',
+		validator: new Validator<string, [], false>(() => (value, ctx) => ctx.valid(String(value).trim()), false),
+		arguments: [],
+	})
+	const fail = Use.from({
+		type: 'fail',
+		validator: new Validator<string, [], false>(() => (_value, ctx) => ctx.invalid([]), false),
+		arguments: [],
+	})
+	const observe = Use.from({
+		type: 'observe',
+		validator: new Validator<string, [], false>(
+			() => (value, ctx) => {
+				seen.push(value)
+				return ctx.valid(String(value))
+			},
+			false,
+		),
+		arguments: [],
+	})
+	const schema = Schema.from({
+		type: 'string',
+		validator: new Validator<string, [], false>(() => (value, ctx) => ctx.valid(String(value)), false),
+		arguments: [],
+		availableUses: { trim: () => trim, fail: () => fail, observe: () => observe },
+	})
+		.trim()
+		.fail()
+		.observe()
+
+	expect(schema.validate(' hey ').valid).toBe(false)
+	expect(seen).toEqual(['hey'])
+	expect(await schema.validateAsync(' hey ')).toEqual({
+		valid: false,
+		error: expect.objectContaining({ errors: [] }) as unknown,
+	})
+	expect(seen).toEqual(['hey', 'hey'])
 })

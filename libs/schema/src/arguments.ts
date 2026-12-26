@@ -1,6 +1,7 @@
 import { v } from 'valleyed'
 
 import { ArgumentValue } from './argumentValues.js'
+import { type Acceptance } from './guarantees.js'
 import { type Language } from './languages.js'
 import { Schema, type SchemaDescription } from './schemas.js'
 import { assertPipe, catchValidationError, type Metadata } from './utils.js'
@@ -129,7 +130,8 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 					v.instanceOf(Schema as unknown as new () => Schema<unknown, Record<never, never>, boolean>),
 					value,
 				).describe(),
-			restore: (value, language) => language.restore(value) as Schema<Value, Record<never, never>, Async>,
+			restore: (value, language) =>
+				language.restore(value) as Schema<Value, Record<never, never>, Async, Acceptance<unknown>>,
 		})
 	}
 

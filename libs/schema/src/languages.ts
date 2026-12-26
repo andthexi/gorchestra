@@ -1,6 +1,7 @@
 import { v } from 'valleyed'
 
 import { type Codec } from './codecs.js'
+import { type Acceptance } from './guarantees.js'
 import { type RuleInstance } from './rules.js'
 import { Schema, type SchemaDescription } from './schemas.js'
 import { type Type, type TypeDescription, type TypeInstance } from './types.js'
@@ -45,26 +46,27 @@ export class Language<Types extends Record<string, TypeInstance>, Codecs extends
 	#schema(
 		type: TypeInstance,
 		description: SchemaDescription,
-		schema: Schema<unknown, UseFactories<unknown>, boolean> = type
+		schema: Schema<unknown, UseFactories<unknown>, boolean, Acceptance<unknown>> = type
 			.use(description.type)(...(description.arguments as never[]))
 			.metadata({
 				...(description.label === undefined ? {} : { label: description.label }),
 				...(description.description === undefined ? {} : { description: description.description }),
-			}) as Schema<unknown, UseFactories<unknown>, boolean>,
-	): Schema<unknown, UseFactories<unknown>, boolean> {
+			}) as Schema<unknown, UseFactories<unknown>, boolean, Acceptance<unknown>>,
+	): Schema<unknown, UseFactories<unknown>, boolean, Acceptance<unknown>> {
 		for (const use of description.uses ?? []) {
 			const rule = type.rules[use.type]
 			if (!rule) throw new Error('Use is not available')
 			schema = schema.chain(use.type, this.#use(rule, use)) as unknown as Schema<
 				unknown,
 				UseFactories<unknown>,
-				boolean
+				boolean,
+				Acceptance<unknown>
 			>
 		}
 		return schema
 	}
 
-	#use(rule: RuleInstance, description: UseDescription): Use<unknown, boolean> {
+	#use(rule: RuleInstance, description: UseDescription): Use<unknown, boolean, never> {
 		const use = rule
 			.use(description.type)(...(description.arguments as never[]))
 			.metadata({
@@ -72,11 +74,15 @@ export class Language<Types extends Record<string, TypeInstance>, Codecs extends
 				...(description.description === undefined ? {} : { description: description.description }),
 			})
 		return use instanceof Schema
-			? this.#schema(rule as TypeInstance, description, use as Schema<unknown, UseFactories<unknown>, boolean>)
+			? this.#schema(
+					rule as TypeInstance,
+					description,
+					use as Schema<unknown, UseFactories<unknown>, boolean, Acceptance<unknown>>,
+				)
 			: use
 	}
 
-	restore(description: SchemaDescription): Schema<unknown, Record<never, never>, boolean> {
+	restore(description: SchemaDescription): Schema<unknown, Record<never, never>, boolean, Acceptance<unknown>> {
 		const pipe = v.discriminate(
 			(value) => value?.type,
 			Object.fromEntries(

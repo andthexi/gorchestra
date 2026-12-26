@@ -18,7 +18,7 @@ const childType = Type.from<SchemaFactory<string, [], false>>({
 	async: false,
 	compile: () => (value, ctx) => ctx.valid(String(value)),
 })
-const child = childType.use('child')()
+const child: Schema<string, Record<never, never>, false> = childType.use('child')()
 
 class ChildLanguage extends Language<{ child: typeof childType }, Record<never, never>> {
 	readonly received: SchemaDescription[] = []
@@ -223,11 +223,12 @@ it('owns acceptance-compatible Rule knowledge with inferred arguments and preser
 	expect('guarantee' in copy.describe()).toBe(false)
 	const use = copy.use('constant')('hey')
 	expect(use.assert('ignored')).toBe('hey')
-	expect(bindings).toEqual([])
+	expect('guarantee' in use).toBe(false)
+	expect(bindings).toEqual([['hey']])
 	expect(copy.guarantee?.compile('hey')((value) => value === 'hey', ctx)).toBe(true)
 	expect(copy.guarantee?.compile('hey', undefined)((value) => value === 'hey', ctx)).toBe(true)
 	expect(copy.guarantee?.compile('hey', '!')((value) => value === 'hey', ctx)).toBe(false)
-	expect(bindings).toEqual([['hey'], ['hey', undefined], ['hey', '!']])
+	expect(bindings).toEqual([['hey'], ['hey'], ['hey', undefined], ['hey', '!']])
 	expect(copy.compile('hey')('ignored', new ValidationContext(false))).toEqual({ valid: true, value: 'hey' })
 })
 

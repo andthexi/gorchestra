@@ -1,4 +1,6 @@
 import { type ArgumentValue } from './argumentValues.js'
+import { ExecutionContext } from './execution.js'
+import { type Acceptance, type ProofFn } from './guarantees.js'
 import { type Metadata } from './utils.js'
 import {
 	ValidationContext,
@@ -10,44 +12,73 @@ import {
 
 export type UseDescription = Metadata & { type: string; arguments?: unknown[] }
 
-export type UseInstance<Value> = Use<Value, false> | Use<Value, true> | Use<Value, boolean>
-export type UseAuthoring<Args extends unknown[] = never[], Result = UseInstance<unknown>> = (...args: Args) => Result
-export type UseFactories<Value> = Record<string, UseAuthoring<never[], UseInstance<Value>>>
-export type UseFactory<Value, Args extends unknown[], Async extends boolean> = UseAuthoring<Args, Use<Value, Async>>
-export type UseValue<Instance> = Instance extends Use<infer Value, infer _Async> ? Value : never
-export type UseDefinition<Value, Args extends unknown[], Async extends boolean> = Metadata & {
+export type UseInstance<Value, Subject = Acceptance<unknown>> =
+	Use<Value, false, Subject> | Use<Value, true, Subject> | Use<Value, boolean, Subject>
+export type UseAuthoring<Args extends unknown[] = never[], Result = UseInstance<unknown, never>> = (
+	...args: Args
+) => Result
+export type UseFactories<Value> = Record<string, UseAuthoring<never[], UseInstance<Value, never>>>
+export type UseFactory<
+	Value,
+	Args extends unknown[],
+	Async extends boolean,
+	Subject = Acceptance<unknown>,
+> = UseAuthoring<Args, Use<Value, Async, Subject>>
+export type UseValue<Instance> = Instance extends Use<infer Value, infer _Async, infer _Subject> ? Value : never
+export type UseDefinition<Value, Args extends unknown[], Async extends boolean, Subject = never> = Metadata & {
 	type: string
-	validator: Validator<Value, Args, Async, never>
+	validator: Validator<Value, Args, Async, Subject>
 	arguments: { [Index in keyof Args]: ArgumentValue<Args[Index], unknown> }
 }
 
-type State<Value> = {
+type State<Value, Subject> = {
 	type: string
 	arguments: readonly ArgumentValue<unknown, unknown>[]
 	validate: ValidatorFn<Value, boolean>
+	guarantee: ProofFn<Subject> | undefined
 	async: boolean
 	metadata: Metadata
 }
 
-export class Use<Value, Async extends boolean> implements Runnable<Value, Async> {
-	readonly #state: State<Value>
+export class Use<Value, Async extends boolean, Subject = never> implements Runnable<Value, Async> {
+	readonly #state: State<Value, Subject>
 
-	protected constructor(source: State<Value> | UseInstance<Value>) {
+	protected constructor(
+		source:
+			| {
+					type: string
+					arguments: readonly ArgumentValue<unknown, unknown>[]
+					validate: ValidatorFn<Value, boolean>
+					guarantee: ProofFn<Subject> | undefined
+					async: boolean
+					metadata: Metadata
+			  }
+			| UseInstance<Value, Subject>,
+	) {
 		this.#state = source instanceof Use ? source.#state : source
 	}
 
-	static from<Value, Args extends unknown[], Async extends boolean>(
-		definition: UseDefinition<Value, Args, Async>,
-	): Use<Value, Async> {
+	static from<Value, Args extends unknown[], Async extends boolean, Subject = never>(
+		definition: UseDefinition<Value, Args, Async, Subject>,
+	): Use<Value, Async, Subject> {
 		const { type, validator, arguments: arguments_, ...metadata } = definition
 		const args = [...arguments_]
-		return new Use<Value, Async>({
+		const values = args.map((argument) => argument.value) as Args
+		const guarantee = validator.guarantee?.compile(...values)
+		return new Use<Value, Async, Subject>({
 			type,
 			arguments: args,
-			validate: validator.compile(...(args.map((argument) => argument.value) as Args)),
+			validate: validator.compile(...values),
+			guarantee,
 			async: validator.async,
 			metadata: { ...metadata },
 		})
+	}
+
+	protected static withoutGuarantee<Value, Subject>(
+		source: UseInstance<Value, Subject>,
+	): Use<Value, boolean, Subject> {
+		return new Use<Value, boolean, Subject>({ ...source.#state, guarantee: undefined })
 	}
 
 	get type(): string {
@@ -59,6 +90,34 @@ export class Use<Value, Async extends boolean> implements Runnable<Value, Async>
 
 	compile(): ValidatorFn<Value, Async> {
 		return this.#state.validate
+	}
+
+	guarantees: [Async] extends [false] ? (provided: UseInstance<unknown, Acceptance<unknown>>) => boolean : never = ((
+		provided: UseInstance<unknown, Acceptance<unknown>>,
+	) => {
+		if (this.async) throw new Error('Cannot synchronously check guarantees for an asynchronous Use')
+		const proof = provided.#state.guarantee
+		if (proof === undefined) return false
+		const ctx = new ExecutionContext(false)
+		return ctx.map(
+			proof((value, context) => this.#accept(value, context), ctx),
+			(result) => result === true,
+		)
+	}) as [Async] extends [false] ? (provided: UseInstance<unknown, Acceptance<unknown>>) => boolean : never
+
+	async guaranteeAsync(provided: UseInstance<unknown, Acceptance<unknown>>): Promise<boolean> {
+		const proof = provided.#state.guarantee
+		if (proof === undefined) return false
+		const ctx = new ExecutionContext(true)
+		return await ctx.map(
+			proof((value, context) => this.#accept(value, context), ctx),
+			(result) => result === true,
+		)
+	}
+
+	#accept<Mode extends boolean>(value: unknown, ctx: ExecutionContext<Mode>) {
+		const validation = new ValidationContext(ctx.mode)
+		return ctx.map(validation.run(this, value), (result) => result.valid)
 	}
 
 	validate: [Async] extends [false] ? (value: unknown) => ValidationResult<Value> : never = ((value: unknown) => {
@@ -83,8 +142,8 @@ export class Use<Value, Async extends boolean> implements Runnable<Value, Async>
 		throw result.error
 	}
 
-	metadata(metadata: Metadata): Use<Value, Async> {
-		return new Use<Value, Async>({
+	metadata(metadata: Metadata): Use<Value, Async, Subject> {
+		return new Use<Value, Async, Subject>({
 			...this.#state,
 			async: this.async,
 			metadata: { ...this.#state.metadata, ...metadata },
@@ -115,8 +174,8 @@ if (import.meta.vitest) {
 		)
 		const use = Use.from({ type: 'text', validator, arguments: [] })
 		expectTypeOf<typeof use>().toMatchTypeOf<Runnable<string, false>>()
-		expectTypeOf<UseAuthoring>().toEqualTypeOf<(...args: never[]) => UseInstance<unknown>>()
-		expectTypeOf<UseFactory<string, [], false>>().toEqualTypeOf<() => typeof use>()
+		expectTypeOf<UseAuthoring>().toEqualTypeOf<(...args: never[]) => UseInstance<unknown, never>>()
+		expectTypeOf<UseFactory<string, [], false, unknown>>().toEqualTypeOf<() => typeof use>()
 		expectTypeOf<Parameters<UseFactory<string, [prefix: string, message?: string], false>>>().toEqualTypeOf<
 			[prefix: string, message?: string]
 		>()
@@ -191,7 +250,7 @@ if (import.meta.vitest) {
 		})
 		const use = Use.from({ type: 'prefix', validator, arguments: [argument] })
 		const annotated = use.metadata({ label: 'Named' })
-		expectTypeOf<typeof use>().toEqualTypeOf<Use<string, false>>()
+		expectTypeOf<typeof use>().toEqualTypeOf<Use<string, false, unknown>>()
 		expect(compilations).toBe(1)
 		expect(use.compile()('value', new ValidationContext(false))).toEqual({ valid: true, value: 'prefix:value' })
 		expect(descriptions).toBe(0)

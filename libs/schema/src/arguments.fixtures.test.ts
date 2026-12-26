@@ -1,6 +1,7 @@
 import { v } from 'valleyed'
 
 import { Argument } from './arguments.js'
+import { type Acceptance } from './guarantees.js'
 import { type Schema, type SchemaDescription } from './schemas.js'
 import { assertPipe, type Metadata } from './utils.js'
 
@@ -32,7 +33,7 @@ export class MaybeSchema<
 			restore: (value, language) =>
 				value === undefined
 					? undefined
-					: (language.restore(value) as Schema<Value, Record<never, never>, Async>),
+					: (language.restore(value) as Schema<Value, Record<never, never>, Async, Acceptance<unknown>>),
 		})
 	}
 }

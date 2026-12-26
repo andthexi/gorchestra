@@ -482,7 +482,7 @@ if (import.meta.vitest) {
 		expect(calls).toBe(1)
 	})
 
-	it('preserves generic Type authoring and Guarantee identity without compiling knowledge during binding', () => {
+	it('preserves generic Type authoring and Guarantee identity while binding knowledge once', () => {
 		type LiteralAuthoring = <const Value extends string>(
 			value: Value,
 		) => SchemaChain<Value, Record<never, never>, false>
@@ -498,15 +498,16 @@ if (import.meta.vitest) {
 			}),
 		})
 		const copy = original.metadata({ label: 'Copy' }).metadata({ description: 'Constant output' })
+		expect(proofs).toBe(0)
 		const schema = copy.use('literal')('hey')
 		expectTypeOf<SchemaValue<typeof schema>>().toEqualTypeOf<'hey'>()
 		expect(copy.guarantee).toBe(original.guarantee)
-		expect(proofs).toBe(0)
+		expect(proofs).toBe(1)
 		expect(schema.assert('ignored')).toBe('hey')
 		expect('guarantee' in copy.describe()).toBe(false)
 		expect(schema.describe()).toEqual({ type: 'literal', arguments: ['hey'] })
 		expect(copy.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
-		expect(proofs).toBe(1)
+		expect(proofs).toBe(2)
 	})
 
 	it('carries composite definition knowledge through metadata and reconstruction without executing it', async () => {
@@ -534,13 +535,13 @@ if (import.meta.vitest) {
 		const restored = language.restore(schema.describe())
 		expect(copy.guarantee).toBe(composite.guarantee)
 		expect(bindings).toEqual(['hey', 'hey'])
-		expect(proofs).toBe(0)
+		expect(proofs).toBe(2)
 		expect(schema.assert('ignored')).toBe('hey')
 		expect(await restored.assertAsync('ignored')).toBe('hey')
 		expect(copy.describe()).toEqual({ ...composite.describe(), label: 'Copy' })
 		expect(schema.describe()).toEqual({ type: 'literal', arguments: ['hey'] })
 		expect(restored.describe()).toEqual(schema.describe())
 		expect(copy.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
-		expect(proofs).toBe(1)
+		expect(proofs).toBe(3)
 	})
 }

@@ -62,6 +62,20 @@ it('preserves a Validator’s declared async capability', async () => {
 	expect(await validator.compile()(37, new ValidationContext(true))).toEqual({ valid: true, value: '37' })
 })
 
+it('merges repeated validation paths without mutating authored messages on the shared execution engine', () => {
+	const ctx = new ValidationContext(false)
+	const errors = [
+		{ path: ['value'], messages: ['first'] },
+		{ path: ['value'], messages: ['second'] },
+	]
+	const result = ctx.invalid(errors)
+	expect(ctx).toBeInstanceOf(ExecutionContext)
+	expect(result.error).toBeInstanceOf(ValidationError)
+	expect(result.error.errors).toEqual([{ path: ['value'], messages: ['first', 'second'] }])
+	expect(errors[0]?.messages).toEqual(['first'])
+	expect(ctx.map(ctx.valid(42), (result) => result.value)).toBe(42)
+})
+
 it('constructs valid and invalid results without changing their payloads', () => {
 	const ctx = new ValidationContext(false)
 	const value = { text: ' unchanged ' }
@@ -230,7 +244,7 @@ it('preserves child exceptions without retrying execution', async () => {
 	expect(calls).toBe(2)
 })
 
-it('preserves validation-only Use and Schema binding regardless of the declared proof subject', async () => {
+it('preserves validation binding while retaining independently compiled proof subjects', async () => {
 	let proofs = 0
 	const guarantee = Guarantee.compare((value: number) => {
 		proofs += 1
@@ -253,7 +267,7 @@ it('preserves validation-only Use and Schema binding regardless of the declared 
 	expect(schema.assert('ignored')).toBe(42)
 	expect(await schema.assertAsync('ignored')).toBe(42)
 	expect(schema.describe()).toEqual({ type: 'constant', arguments: [42] })
-	expect(proofs).toBe(0)
+	expect(proofs).toBe(2)
 	expect(validator.guarantee).toBe(guarantee)
 })
 

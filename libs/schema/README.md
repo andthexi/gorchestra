@@ -44,7 +44,7 @@ For lower-level binding, `Use.from({ type, validator, arguments, ...metadata })`
 
 ## Execution and composition
 
-`Use<Value, Async>` implements `Runnable<Value, Async>` and owns `validate`, `validateAsync`, `assert`, and `assertAsync`. Schema extends Use: inherited execution dispatches through its complete-chain `compile()` and aggregate `async` capability.
+`Use<Value, Async, Subject = never>` implements `Runnable<Value, Async>` and owns validation, assertion and guarantee entrypoints. Schema extends Use: inherited execution dispatches through its complete-chain `compile()` and aggregate `async` capability.
 
 - `validate(value)` returns an immediate result only when capability is known to be `false`; TypeScript does not expose it for `true` or indeterminate `boolean` capability.
 - `validateAsync(value)` always returns a Promise and supports synchronous or asynchronous contracts.
@@ -53,7 +53,7 @@ For lower-level binding, `Use.from({ type, validator, arguments, ...metadata })`
 
 Schema validates its base first; base failure skips attached Uses. Otherwise each Use receives the latest successful output in authored order. A failed Use contributes errors without replacing that output or skipping later Uses. Errors merge by path in order; an empty error list still represents failure.
 
-Schema owns chaining, not Use. Schema factories return `SchemaChain<Value, Factories, Async>`, combining the Schema with its remaining fluent methods. Generated methods and `schema.chain(name, use)` return immutable branches with the selected name removed from availability, both statically and at runtime. Direct attachment rejects unavailable, repeated, or mismatched names; factory names cannot collide with Schema members. A complete Schema can itself be attached as a Use.
+Schema owns chaining, not Use. Schema factories return `SchemaChain<Value, Factories, Async, Subject = Acceptance<unknown>>`, combining the Schema with its remaining fluent methods. Generated methods and `schema.chain(name, use)` return immutable branches with the selected name removed from availability, both statically and at runtime. Direct attachment rejects unavailable, repeated, or mismatched names; factory names cannot collide with Schema members. A complete Schema can itself be attached as a Use.
 
 Definition metadata and authored metadata are separate. Apply `.metadata(...)` to a bound Use before attachment to annotate that Use; `schema.metadata(...)` annotates the parent Schema and preserves its chain. Copies do not consume availability on the original branch.
 
@@ -113,7 +113,7 @@ Finite proof compilation captures the domain once. Checks run sequentially, pres
 
 ProofFn requires the selected ExecutionContext. `ExecutionContext.execute(async, thunk)` admits declared work before invocation: calling `proof(accepts, new ExecutionContext(false))` in the example rejects before the async thunk runs or creates its Promise. Async mode permits boolean or awaitable proof results; a bare finite proof need not always return a Promise. Exceptions and rejected Promises propagate without retries, and truthy non-boolean results are not success.
 
-The public Validator can own an optional Guarantee definition. Public Rule/Type definitions accept optional acceptance-compatible Guarantee knowledge and retain it through metadata and primitive/composite Type binding. Public Use/Schema do not yet bind it or expose `guarantees` or `guaranteeAsync`. No automatic Schema matching, provided-chain proof composition, symbolic transformation analysis or Guarantee reconstruction is supplied by the primitive. Direct comparison subjects are author-defined knowledge, not framework-inferred output summaries.
+The public Validator can own an optional Guarantee definition. Public Rule/Type definitions accept optional acceptance-compatible Guarantee knowledge and retain it through metadata and primitive/composite Type binding. Use/Schema bind that knowledge once and expose `guarantees` and `guaranteeAsync` for compatible provided handles. No automatic Schema matching, provided-chain proof composition, symbolic transformation analysis or Guarantee reconstruction is supplied by the primitive. Direct comparison subjects are author-defined knowledge, not framework-inferred output summaries.
 
 ### Validator-owned definitions
 
@@ -135,7 +135,7 @@ const validate = literal.compile(42)
 
 Omitting the Guarantee preserves the original two-argument constructor and yields an undefined getter. Its identity and argument arity are retained, including omission versus explicitly supplied undefined. Validator.async still describes value validation: an async Validator may own synchronously usable output knowledge without executing its validator.
 
-Normal Use/Schema construction currently binds validation only, regardless of the definition's proof subject. It does not compile the optional Guarantee. Bound proof execution remains outside this public integration stage; Rule/Type definitions transport optional knowledge without compiling it.
+Normal Use/Schema construction compiles optional knowledge once with the same exact supplied arguments as validation. Validator.guarantee returns the definition; bound Use/Schema proofs remain private, exposed only through guarantees and guaranteeAsync comparison methods. Metadata copies preserve it without recompilation, and descriptions omit it. Handles retain arbitrary proof subjects for validation; comparison accepts provided handles whose subject can receive Acceptance<unknown>.
 
 ### Rule and Type definition knowledge
 
@@ -172,7 +172,38 @@ copy.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(
 replace.use('replace')('hey').assert('ignored') // 'hey'
 ```
 
-These finite domains are exhaustive because the validators always return their bound value. A minimum/maximum filter does not, by itself, have a singleton output domain. Normal .use authoring still binds validation only; its construction and reconstruction do not execute the proof compiler. This stage transports definitions, not general Schema proofs.
+These finite domains are exhaustive because the validators always return their bound value. A minimum/maximum filter does not, by itself, have a singleton output domain. Normal .use authoring binds validation and optional proof knowledge; construction and reconstruction may compile knowledge but do not execute proofs or value validators. General transformed-domain and symbolic composition remain unsupported.
+
+### Comparing bound contracts
+
+`required.guarantees(provided)` returns an immediate boolean only for known-sync required capability. It checks required.async before invoking any proof or validator. `await required.guaranteeAsync(provided)` supports sync, async or indeterminate required capability. Both pass an explicit execution context, admit candidate outputs through the complete required validation pipeline and accept only literal true. Missing knowledge returns false; exceptions and rejections propagate without retries. Provided validators are not executed, even if they are async.
+
+```ts
+import { Argument, Guarantee, Type, type SchemaFactory } from '@gorchestra/schema'
+
+const text = Type.from<SchemaFactory<string, [], false>>({
+	arguments: [],
+	async: false,
+	compile: () => (value, ctx) =>
+		typeof value === 'string' && value.length >= 2 && value.length <= 5 ? ctx.valid(value) : ctx.invalid([]),
+})
+const literal = Type.from<SchemaFactory<string, [value: string], false>>({
+	arguments: [Argument.string()],
+	async: false,
+	compile: (expected) => (value, ctx) => (Object.is(value, expected) ? ctx.valid(expected) : ctx.invalid([])),
+	guarantee: Guarantee.finite((value) => [value]),
+})
+const required = text.use('text')()
+const hey = literal.use('literal')('hey')
+const dot = literal.use('literal')('.')
+required.guarantees(hey) // true
+required.guarantees(dot) // false
+await required.guaranteeAsync(hey) // true
+```
+
+`Use` carries Subject as its third generic and `Schema` as its fourth; bare class references default to a never-subject validation view accepting any proof-bearing instance. `UseFactory`/`SchemaFactory`/`SchemaChain` default to acceptance-compatible authoring and preserve the concrete subject. Factory inference normally supplies it; explicitly typed validation-only definitions can erase it through a never-subject view. A general string-subject proof remains usable directly with string information, but that provided handle is not accepted by guarantee comparison. Unknown-subject proofs and acceptance-compatible proofs can receive the injected callback. No strategy tags or alternate binding factory are used.
+
+A provided Schema with any applied Uses privately discards inherited base proof knowledge, including metadata copies, without mutating earlier branches. This deliberately returns false rather than assuming filters or transformations preserve the original output domain. Required chains still execute in full. Executable knowledge is supplied by registered definitions during reconstruction, not serialized in recipes; dedicated proof restoration and general composition are not implemented.
 
 ## Arguments and reconstruction
 
