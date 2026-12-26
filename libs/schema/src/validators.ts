@@ -1,3 +1,5 @@
+import { ExecutionContext } from './execution.js'
+
 export type ValidationPath = (string | number)[]
 export type ValidationPathError = Readonly<{ path: ValidationPath; messages: string[] }>
 
@@ -50,46 +52,17 @@ export class Validator<Value, Args extends unknown[], Async extends boolean> {
 	}
 }
 
-export class ValidationContext<Mode extends boolean> {
-	readonly #mode: Mode
-
-	constructor(mode: Mode) {
-		this.#mode = mode
-	}
-
+export class ValidationContext<Mode extends boolean> extends ExecutionContext<Mode> {
 	run<Value, Async extends boolean>(
 		child: Runnable<Value, Async>,
 		value: unknown,
 	): Mode extends true ? Promise<ValidationResult<Value>> : ValidationResult<Value> {
-		if (this.#mode)
-			return Promise.resolve().then(() => child.validateAsync(value)) as Mode extends true
-				? Promise<ValidationResult<Value>>
-				: ValidationResult<Value>
-		if (child.async) throw new Error('Cannot synchronously run an asynchronous child')
-		return (child.validate as (value: unknown) => ValidationResult<Value>)(value) as Mode extends true
-			? Promise<ValidationResult<Value>>
-			: ValidationResult<Value>
-	}
-
-	map<Input, Output>(
-		value: Input | PromiseLike<Input>,
-		apply: (value: Input) => Output | PromiseLike<Output>,
-	): Mode extends true ? Promise<Output> : Output {
-		if (this.#mode) return Promise.resolve(value).then(apply) as Mode extends true ? Promise<Output> : Output
-		return this.#now(apply(this.#now(value))) as Mode extends true ? Promise<Output> : Output
-	}
-
-	#now<Value>(value: Value | PromiseLike<Value>): Value {
-		if (
-			value !== null &&
-			(typeof value === 'object' || typeof value === 'function') &&
-			'then' in value &&
-			typeof value.then === 'function'
-		) {
-			void Promise.resolve(value).catch(() => undefined)
-			throw new Error('Synchronous validator returned a thenable')
-		}
-		return value as Value
+		if (!this.mode && child.async) throw new Error('Cannot synchronously run an asynchronous child')
+		return this.execute<ValidationResult<Value>, Async>(child.async, () => {
+			if (this.mode)
+				return child.validateAsync(value) as Mode extends true ? Promise<ValidationResult<Value>> : never
+			return (child.validate as (value: unknown) => ValidationResult<Value>)(value)
+		})
 	}
 
 	valid<Value>(value: Value): Extract<ValidationResult<Value>, { valid: true }> {

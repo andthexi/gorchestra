@@ -1,5 +1,6 @@
 import { expect, expectTypeOf, it } from 'vitest'
 
+import { ExecutionContext } from './execution.js'
 import { Schema } from './schemas.js'
 import {
 	ValidationContext,
@@ -8,6 +9,25 @@ import {
 	type ValidationPathError,
 	type ValidationResult,
 } from './validators.js'
+
+it('inherits the common execution engine while preserving validation context construction', async () => {
+	const sync = new ValidationContext(false)
+	const async = new ValidationContext(true)
+	expect(sync).toBeInstanceOf(ExecutionContext)
+	expect(async).toBeInstanceOf(ExecutionContext)
+	expect(sync.mode).toBe(false)
+	expect(async.mode).toBe(true)
+	expect(sync.execute(false, () => sync.valid(42))).toEqual({ valid: true, value: 42 })
+	expect(await async.execute(true, () => Promise.resolve(async.valid(42)))).toEqual({ valid: true, value: 42 })
+	let invoked = false
+	expect(() =>
+		sync.execute(true, () => {
+			invoked = true
+			return Promise.resolve(true)
+		}),
+	).toThrow(/asynchronous operation/)
+	expect(invoked).toBe(false)
+})
 
 it('binds Validator arguments and returns a value-checking function', () => {
 	const validator = new Validator<string, [minimum: number], false>(

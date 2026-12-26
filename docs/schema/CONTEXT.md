@@ -12,6 +12,10 @@ Schema is a reusable building block for authoring validation languages, executin
 
 **Argument**: A descriptor of one ordered definition parameter, with independent runtime-value and reconstruction-payload types. Its optionality permits positional omission; it does not imply that an explicitly supplied undefined value is accepted. Parameters may contain child Schemas or composed containers.
 
+**ExecutionContext**: The generic synchronous/asynchronous execution mode and mapping engine. It admits declared work before invoking it and rejects unsupported asynchronous execution without starting that work.
+
+**ValidationContext**: An ExecutionContext specialised for validation results, errors and child validation. Validation behavior reuses the common execution engine rather than maintaining a second mode implementation.
+
 **Validator**: A reusable compiler with declared execution capability. Binding its arguments produces a value-check function whose successful output is authoritative and whose returned failures carry structured paths and messages.
 
 **Rule**: A reusable constraint definition with declared Arguments. Authoring binds it into a named Use rather than a Schema.
@@ -29,6 +33,7 @@ Schema is a reusable building block for authoring validation languages, executin
 - **Language → Type → Schema**: Language registration supplies Type identity and exposes its complete authoring signature. Each Type's Rule registry supplies the identities and factories available on an authored Schema. Composite binding policies remain attached to Type definitions through metadata copies and reconstruction; the framework does not infer capability from Argument contents.
 - **Rule → Use**: Authoring binds declared Arguments and a validator without executing value validation. Definition metadata and authored Use metadata are separate; attaching a Use does not overwrite the parent Schema's metadata.
 - **Schema → Use**: The base validator runs first. Base failure skips attached Uses; otherwise every attached Use receives the latest successful value in authored order. A failed Use contributes errors without replacing that value or skipping later Uses. Returned errors are merged by path; thrown exceptions remain distinct from returned failures.
+- **ValidationContext → ExecutionContext**: Validation retains result construction, path-error merging and child validation while inheriting generic mode, mapping and guarded execution. The execution foundation does not depend on validation-specific contracts.
 - **Schema → execution**: Capability comes from the base validator's declaration and attached Uses, not from Argument contents or available but unapplied factories. Only known synchronous contracts admit synchronous execution. Runtime guards reject declared async work and undeclared thenables without retrying validators; child execution follows the selected validation context.
 - **Argument → Language**: Custom Argument restoration receives the full Language so it can reconstruct child Schemas and use other language capabilities needed by extensions. Reconstruction restores supplied arguments, ordered Uses, and authored metadata without executing value validators or implicitly invoking codecs.
 
