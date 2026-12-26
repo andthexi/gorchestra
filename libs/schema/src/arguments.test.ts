@@ -327,3 +327,22 @@ it('describes primitive and recursive argument descriptors', () => {
 		},
 	])
 })
+
+it('preserves nested description and restoration diagnostics as Schema errors', () => {
+	const language = new ObservedLanguage()
+	const argument = Argument.list(Argument.record(Argument.number()))
+	const malformed = [{ child: 'bad' }] as unknown as readonly Record<string, number>[]
+	for (const operation of [() => argument.value(malformed).describe(), () => argument.restore(malformed, language)]) {
+		expect(operation).toThrow(ValidationError)
+		expect(operation).toThrow(
+			expect.objectContaining({
+				errors: [
+					{
+						path: ['0', 'child'],
+						messages: expect.arrayContaining([expect.stringContaining('number')]) as unknown,
+					},
+				],
+			}),
+		)
+	}
+})

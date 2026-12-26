@@ -1,4 +1,4 @@
-import type { SchemaValue, TypeAuthoring } from '@gorchestra/schema'
+import type { TypeAuthoring } from '@gorchestra/schema'
 import { Type } from '@gorchestra/schema'
 
 import type { LiteralValue } from './__arguments.js'
@@ -22,17 +22,13 @@ export const inType = Type.from<
 })
 
 if (import.meta.vitest) {
-	const { expect, expectTypeOf, it } = import.meta.vitest
+	const { expect, it } = import.meta.vitest
 	const create = inType.use('in')
 
-	it('infers exact heterogeneous member unions with no Rules', () => {
+	it('accepts heterogeneous members without coercion', () => {
 		const schema = create([2, 'hello', true, null])
-		expectTypeOf<SchemaValue<typeof schema>>().toEqualTypeOf<2 | 'hello' | true | null>()
-		expectTypeOf<typeof schema.async>().toEqualTypeOf<false>()
-		expect(inType.rules).toEqual({})
 		for (const value of [2, 'hello', true, null]) expect(schema.validate(value)).toEqual({ valid: true, value })
-		const zero = create([0]).assert(-0)
-		expect(Object.is(zero, -0)).toBe(true)
+		expect(create([0]).validate(-0)).toEqual({ valid: true, value: -0 })
 	})
 
 	it('rejects nonmembers without coercion and respects error messages', () => {
@@ -49,40 +45,12 @@ if (import.meta.vitest) {
 		})
 	})
 
-	it('allows empty member lists as always-invalid never contracts', () => {
+	it('rejects every value for an empty member list', () => {
 		const empty = create([])
-		expectTypeOf<SchemaValue<typeof empty>>().toEqualTypeOf<never>()
 		for (const value of [undefined, null, 0, true, 'hello'])
 			expect(empty.validate(value)).toMatchObject({
 				valid: false,
 				error: { errors: [{ path: [], messages: ['is not an allowed value'] }] },
 			})
-	})
-
-	it('validates and snapshots members at binding without mutating the caller array', async () => {
-		const { ValidationError } = await import('@gorchestra/schema')
-		const values = [1, 2]
-		const schema = create(values)
-		expect(values).toEqual([1, 2])
-		values[0] = 3
-		values.push(4)
-		expect(schema.assert(1)).toBe(1)
-		expect(schema.validate(3)).toMatchObject({ valid: false })
-		expect(schema.describe().arguments).toEqual([[1, 2]])
-		class AliasedMembers extends Array<number> {
-			override slice(): number[] {
-				return this
-			}
-		}
-		const aliased = new AliasedMembers(1, 2)
-		const isolated = create(aliased)
-		aliased[0] = 3
-		expect(isolated.assert(1)).toBe(1)
-		expect(isolated.validate(3)).toMatchObject({ valid: false })
-		expect(isolated.describe().arguments).toEqual([[1, 2]])
-		for (const value of [Infinity, -Infinity, NaN]) expect(() => create([value])).toThrow(ValidationError)
-		const sparse: number[] = []
-		sparse.length = 1
-		expect(() => create(sparse)).toThrow(ValidationError)
 	})
 }

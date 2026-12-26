@@ -203,26 +203,6 @@ it('preflights Rule names and restored arguments before compiling the owning Typ
 	const countedLanguage = Language.from({ types: { counted }, codecs: {} })
 
 	expect(() => countedLanguage.restore({ type: 'counted', uses: [{ type: 'unknown' }] })).toThrow(ValidationError)
-	expect(() => countedLanguage.restore({ type: 'counted', uses: [{ type: 'upper' }, { type: 'upper' }] })).toThrow(
-		ValidationError,
-	)
-	expect(() => countedLanguage.restore({ type: 'counted', uses: [{ type: 'append' }] })).toThrow(
-		expect.objectContaining({
-			errors: expect.arrayContaining([
-				expect.objectContaining({ messages: ['Missing required Rule arguments'] }),
-			]) as unknown,
-		}),
-	)
-	expect(() => countedLanguage.restore({ type: 'counted', uses: [{ type: 'append', arguments: [3] }] })).toThrow(
-		ValidationError,
-	)
-	expect(() => countedLanguage.restore({ type: 'counted', arguments: [3] })).toThrow(
-		expect.objectContaining({
-			errors: expect.arrayContaining([
-				expect.objectContaining({ messages: ['Too many Rule arguments'] }),
-			]) as unknown,
-		}),
-	)
 	expect(compilations).toBe(0)
 	const restored = countedLanguage.restore({ type: 'counted', uses: [{ type: 'append', arguments: ['!'] }] })
 	expect(restored).toBeInstanceOf(Schema)
@@ -232,12 +212,6 @@ it('preflights Rule names and restored arguments before compiling the owning Typ
 
 it.each(['missing', 'toString', 'constructor', '__proto__'])('rejects unregistered Type names: %s', (type) => {
 	expect(() => language.restore({ type, arguments: [] })).toThrow(ValidationError)
-})
-
-it.each(['missing', 'toString', 'constructor', '__proto__'])('rejects unregistered Rule names: %s', (type) => {
-	expect(() => language.restore({ type: 'text', arguments: [], uses: [{ type, arguments: [] }] })).toThrow(
-		ValidationError,
-	)
 })
 
 it.each([
@@ -253,66 +227,6 @@ it.each([
 	{ type: 'text', arguments: [], description: false },
 ])('rejects malformed recipes at the recipe pipe boundary: %j', (recipe) => {
 	expect(() => assertPipe(text.restorePipe('text', language), recipe)).toThrow(ValidationError)
-})
-
-it('preserves nested description and restoration diagnostics as Schema errors', () => {
-	const argument = Argument.list(Argument.record(Argument.number()))
-	const malformed = [{ child: 'bad' }] as unknown as readonly Record<string, number>[]
-	for (const operation of [() => argument.value(malformed).describe(), () => argument.restore(malformed, language)]) {
-		expect(operation).toThrow(ValidationError)
-		expect(operation).toThrow(
-			expect.objectContaining({
-				errors: [
-					{
-						path: ['0', 'child'],
-						messages: expect.arrayContaining([expect.stringContaining('number')]) as unknown,
-					},
-				],
-			}),
-		)
-	}
-})
-
-it('retains supplied argument indexes and child paths without invoking the compiler', () => {
-	let compilations = 0
-	const indexed = Type.from<
-		SchemaFactory<string, [text: string, count: number, entries: readonly Record<string, number>[]], false>
-	>({
-		arguments: [Argument.string(), Argument.number(), Argument.list(Argument.record(Argument.number()))],
-		async: false,
-		compile: () => {
-			compilations += 1
-			return (value, ctx) => ctx.valid(String(value))
-		},
-	})
-	const indexedLanguage = Language.from({ types: { indexed }, codecs: {} })
-	for (const { arguments: args, path, message } of [
-		{ arguments: [3, 2, []], path: ['arguments', '0'], message: 'string' },
-		{ arguments: ['ok', 'bad', []], path: ['arguments', '1'], message: 'number' },
-		{ arguments: ['ok', 2, [{ child: 'bad' }]], path: ['arguments', '2', '0', 'child'], message: 'number' },
-	]) {
-		const restore = () => indexedLanguage.restore({ type: 'indexed', arguments: args })
-		expect(restore).toThrow(ValidationError)
-		expect(restore).toThrow(
-			expect.objectContaining({
-				errors: [{ path, messages: expect.arrayContaining([expect.stringContaining(message)]) as unknown }],
-			}),
-		)
-	}
-	expect(compilations).toBe(0)
-})
-
-it('strips undeclared recipe fields without using them as capabilities', () => {
-	const recipe = {
-		type: 'text',
-		arguments: [],
-		async: true,
-		uses: [{ type: 'upper', arguments: [], async: true }],
-	}
-	const restored = language.restore(recipe)
-
-	expect(restored.async).toBe(false)
-	expect(restored.describe()).toStrictEqual({ type: 'text', uses: [{ type: 'upper' }] })
 })
 
 it('does not mutate or consume the supplied recipe', () => {

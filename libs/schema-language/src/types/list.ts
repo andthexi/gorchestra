@@ -35,86 +35,36 @@ export const listType = Type.composite<
 )
 
 if (import.meta.vitest) {
-	const { expect, expectTypeOf, it } = import.meta.vitest
-	const { capabilityInputs, invalidResult, protectedArrayFixture, syncSchema } =
-		await import('../schema.fixtures.test.js')
-
+	const { expect, it } = import.meta.vitest
+	const { stringType } = await import('./string/index.js')
 	const use = listType.use('list')
+	const string = stringType.use('string')
 
-	it('declares capability from its child contract', () => {
-		const { sync, deferred, uncertain } = capabilityInputs()
-		const synchronous = use(sync)
-		const asynchronous = use(deferred)
-		const indeterminate = use(uncertain)
-
-		expectTypeOf<typeof synchronous.async>().toEqualTypeOf<false>()
-		expectTypeOf<typeof asynchronous.async>().toEqualTypeOf<true>()
-		expectTypeOf<typeof indeterminate.async>().toEqualTypeOf<boolean>()
-		expect([synchronous.async, asynchronous.async, indeterminate.async]).toEqual([false, true, true])
+	it('accepts lists of strings, including empty lists', () => {
+		const list = use(string())
+		for (const value of [[], ['one'], ['one', 'two']]) expect(list.validate(value)).toEqual({ valid: true, value })
 	})
 
-	it('returns a dense new array of child outputs, including holes and empty lists', () => {
-		let calls = 0
-		const element = syncSchema<string>('element', (value) => {
-			calls += 1
-			return {
-				valid: true,
-				value: value === undefined ? 'default' : typeof value === 'string' ? value.trim() : 'other',
-			}
+	it('rejects non-arrays and invalid items', () => {
+		const list = use(string())
+		for (const value of [undefined, null, 1, true, 'one', {}])
+			expect(list.validate(value)).toMatchObject({
+				valid: false,
+				error: { errors: [{ path: [], messages: ['is not an array'] }] },
+			})
+		expect(list.validate(['one', 2])).toMatchObject({
+			valid: false,
+			error: { errors: [{ path: [1], messages: ['is not a string'] }] },
 		})
-		const list = use(element)
-		const empty: unknown[] = []
-		const sparse: unknown[] = []
-		Object.setPrototypeOf(sparse, { 0: 'inherited' })
-		sparse.length = 2
-		sparse[1] = ' item '
+	})
 
-		const emptyResult = list.validate(empty)
-		const sparseResult = list.validate(sparse)
-		expect(emptyResult).toEqual({ valid: true, value: [] })
-		expect(sparseResult).toEqual({ valid: true, value: ['default', 'item'] })
-		if (emptyResult.valid) expect(emptyResult.value).not.toBe(empty)
-		if (sparseResult.valid) {
-			expect(sparseResult.value).not.toBe(sparse)
-			expect(Object.hasOwn(sparseResult.value, 0)).toBe(true)
+	it('returns only validated indexed items in a new array', () => {
+		const input = Object.assign(['one', 'two'], { extra: 'discarded' })
+		const result = use(string()).validate(input)
+		expect(result).toEqual({ valid: true, value: ['one', 'two'] })
+		if (result.valid) {
+			expect(result.value).not.toBe(input)
+			expect(Reflect.ownKeys(result.value)).toEqual(['0', '1', 'length'])
 		}
-		expect(calls).toBe(2)
-		expect(Object.hasOwn(sparse, 0)).toBe(false)
 	})
-
-	it('validates each item and retains its indexed error path', () => {
-		const element = syncSchema<string>('element', (value) =>
-			typeof value === 'string'
-				? { valid: true, value }
-				: invalidResult([{ path: [], messages: ['Must be text'] }]),
-		)
-		const list = use(element)
-		expect(list.validate(['ok', 2])).toMatchObject({
-			valid: false,
-			error: { errors: [{ path: [1], messages: ['Must be text'] }] },
-		})
-		const sparse: unknown[] = []
-		sparse.length = 2
-		sparse[1] = 'ok'
-		expect(list.validate(sparse)).toMatchObject({
-			valid: false,
-			error: { errors: [{ path: [0], messages: ['Must be text'] }] },
-		})
-	})
-
-	it.each([Object.freeze, Object.seal, Object.preventExtensions])(
-		'strips extras and returns plain list outputs (%#)',
-		(protect) => {
-			const input = protectedArrayFixture(protect)
-			const text = syncSchema<string>('string', (value) =>
-				typeof value === 'string'
-					? { valid: true, value: value.trim() }
-					: invalidResult([{ path: [], messages: ['Must be text'] }]),
-			)
-			const result = use(text).validate(input.submitted)
-
-			expect(result).toEqual({ valid: true, value: ['first', 'second'] })
-			input.assertPlainOutput(result)
-		},
-	)
 }

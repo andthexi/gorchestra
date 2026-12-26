@@ -1,4 +1,4 @@
-import type { SchemaValue, TypeAuthoring } from '@gorchestra/schema'
+import type { TypeAuthoring } from '@gorchestra/schema'
 import { Type } from '@gorchestra/schema'
 
 import { errMessage } from './__arguments.js'
@@ -14,16 +14,11 @@ export const nullType = Type.from<TypeAuthoring<null, [err?: string], false, Rec
 })
 
 if (import.meta.vitest) {
-	const { expect, expectTypeOf, it } = import.meta.vitest
+	const { expect, it } = import.meta.vitest
 	const use = nullType.use('null')
 
-	it('returns null with an exact synchronous, rule-free contract', () => {
+	it('accepts null', () => {
 		const schema = use()
-		expectTypeOf<SchemaValue<typeof schema>>().toEqualTypeOf<null>()
-		expectTypeOf<typeof schema.async>().toEqualTypeOf<false>()
-		expect(nullType.rules).toEqual({})
-		expect(schema.async).toBe(false)
-		expect(schema.assert(null)).toBeNull()
 		expect(schema.validate(null)).toEqual({ valid: true, value: null })
 	})
 

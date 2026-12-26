@@ -1,10 +1,9 @@
 import { v } from 'valleyed'
 import { expect, expectTypeOf, it } from 'vitest'
 
-import { MaybeSchema, MaybeString } from './arguments.fixtures.test.js'
+import { MaybeString } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
 import { ArgumentValue } from './argumentValues.js'
-import { ExecutionContext } from './execution.js'
 import { Guarantee } from './guarantees.js'
 import type { Acceptance, ProofCompiler } from './guarantees.js'
 import { Language } from './languages.js'
@@ -14,7 +13,7 @@ import type { Schema, SchemaDescription, SchemaFactory } from './schemas.js'
 import { Type } from './types.js'
 import type { UseDescription, UseFactory } from './uses.js'
 import { assertPipe } from './utils.js'
-import { ValidationContext } from './validators.js'
+import { ValidationError } from './validators.js'
 
 const childType = Type.from<SchemaFactory<string, [], false>>({
 	arguments: [],
@@ -132,7 +131,7 @@ it('does not infer omission from an Argument name or undefined value type', () =
 	expect(rule.metadata({ label: 'Copied' }).describe().arguments?.[0]?.optional).toBe(false)
 })
 
-it('permits omission without requiring acceptance of supplied undefined', async () => {
+it('permits omission without requiring acceptance of supplied undefined', () => {
 	let restorations = 0
 	class TextArgument extends Argument<string | undefined, string, true> {
 		constructor() {
@@ -149,7 +148,7 @@ it('permits omission without requiring acceptance of supplied undefined', async 
 			})
 		}
 	}
-	const type = Type.from<SchemaFactory<string, [prefix?: string], false>>({
+	const rule = Rule.from<UseFactory<string, [prefix?: string], false>>({
 		arguments: [new TextArgument()],
 		async: false,
 		compile:
@@ -157,50 +156,16 @@ it('permits omission without requiring acceptance of supplied undefined', async 
 			(value, ctx) =>
 				ctx.valid(prefix + String(value)),
 	})
-	const language = Language.from({ types: { text: type }, codecs: {} })
-	const omitted = language.restore({ type: 'text' })
-
+	const language = Language.from({ types: {}, codecs: {} })
+	const pipe = rule.restorePipe('text', language)
+	expect(assertPipe(pipe, { type: 'text' }).arguments).toEqual([])
 	expect(restorations).toBe(0)
-	expect(omitted.describe()).toEqual({ type: 'text' })
-	await expect(omitted.validateAsync('value')).resolves.toEqual({ valid: true, value: 'default:value' })
-	expect(() => language.restore({ type: 'text', arguments: [undefined] })).toThrow()
+	expect(rule.use('text')().describe()).toEqual({ type: 'text' })
+	expect(() => assertPipe(pipe, { type: 'text', arguments: [undefined] })).toThrow()
 	expect(restorations).toBe(1)
-	const restored = language.restore({ type: 'text', arguments: ['prefix:'] })
-	expect(restored.describe()).toEqual({ type: 'text', arguments: ['prefix:'] })
+	expect(assertPipe(pipe, { type: 'text', arguments: ['prefix:'] }).arguments).toEqual(['prefix:'])
 	expect(restorations).toBe(2)
-	expect(type.metadata({ label: 'Copied' }).describe().arguments?.[0]?.optional).toBe(true)
-})
-
-it('inherits nested argument restoration through Type metadata copies without compiling', () => {
-	type Entries = readonly Record<string, typeof child | undefined>[]
-	let compilations = 0
-	const type = Type.from<SchemaFactory<string, [entries: Entries], false>>({
-		arguments: [Argument.list(Argument.record(new MaybeSchema<string>(true)))],
-		async: false,
-		compile: (entries) => {
-			compilations += 1
-			return (value, ctx) => ctx.valid(`${entries.length}:${String(value)}`)
-		},
-	})
-	const copy = type.metadata({ label: 'Copied' })
-	const childRecipe = { ...child.describe(), arguments: [] }
-	const supplied = [[{ present: childRecipe, missing: undefined }]]
-	const language = new ChildLanguage()
-	const restoredRecipe = assertPipe(copy.restorePipe('entries', language), { type: 'entries', arguments: supplied })
-	expect(language.received[0]).toBe(childRecipe)
-	expect(language.received).toHaveLength(1)
-	const restored = restoredRecipe.arguments!
-
-	expectTypeOf<typeof restoredRecipe>().toEqualTypeOf<SchemaDescription>()
-	expect(restored).toEqual([[{ present: language.restored[0], missing: undefined }]])
-	expect((restored[0] as Entries)[0]?.present).toBe(language.restored[0])
-	expect(restored).not.toBe(supplied)
-	expect(restored[0]).not.toBe(supplied[0])
-	expect(compilations).toBe(0)
-	const schema = copy.use('entries')(restored[0] as Entries)
-	expect(compilations).toBe(1)
-	expect(schema.describe().arguments).toEqual([[{ present: child.describe(), missing: undefined }]])
-	expect(schema.validate('value')).toEqual({ valid: true, value: '1:value' })
+	expect(rule.metadata({ label: 'Copied' }).describe().arguments?.[0]?.optional).toBe(true)
 })
 
 it('owns acceptance-compatible Rule knowledge with inferred arguments and preserves its identity in metadata', () => {
@@ -224,7 +189,6 @@ it('owns acceptance-compatible Rule knowledge with inferred arguments and preser
 	const rule = Rule.from<Authoring>(definition)
 	const copy = rule.metadata({ label: 'Copy' }).metadata({ description: 'Bound constant' })
 	definition.guarantee = Guarantee.compare(() => () => false)
-	const ctx = new ExecutionContext(false)
 	expectTypeOf<typeof copy>().toEqualTypeOf<Rule<Authoring>>()
 	expectTypeOf<typeof rule.guarantee>().toEqualTypeOf<
 		Guarantee<ProofCompiler<[value: string, suffix?: string], Acceptance<unknown>>> | undefined
@@ -238,19 +202,10 @@ it('owns acceptance-compatible Rule knowledge with inferred arguments and preser
 	expect(rule.describe().label).toBe('Original')
 	expect('guarantee' in rule.describe()).toBe(false)
 	expect('guarantee' in copy.describe()).toBe(false)
-	expect(copy.guarantee?.compile('hey')((value) => value === 'hey', ctx)).toBe(true)
-	expect(copy.guarantee?.compile('hey', undefined)((value) => value === 'hey', ctx)).toBe(true)
-	expect(copy.guarantee?.compile('hey', '!')((value) => value === 'hey', ctx)).toBe(false)
-	expect(bindings).toEqual([['hey'], ['hey', undefined], ['hey', '!']])
-	expect(validationCompilations).toBe(0)
 	const use = copy.use('constant')('hey')
-	expect(use.assert('ignored')).toBe('hey')
-	expect(use.guarantees(use)).toBe(true)
-	expect('guarantee' in use).toBe(false)
-	expect(bindings).toEqual([['hey'], ['hey', undefined], ['hey', '!'], ['hey']])
+	expect(use.describe()).toEqual({ type: 'constant', arguments: ['hey'] })
+	expect(bindings).toEqual([['hey']])
 	expect(validationCompilations).toBe(1)
-	expect(copy.compile('hey')('ignored', new ValidationContext(false))).toEqual({ valid: true, value: 'hey' })
-	expect(validationCompilations).toBe(2)
 })
 
 it('preserves absent Rule knowledge without inventing a proof or changing validation', () => {
@@ -274,62 +229,32 @@ it('preserves absent Rule knowledge without inventing a proof or changing valida
 	expect(copy.describe()).toEqual({ label: 'Copy' })
 })
 
-it('propagates Rule proof compiler exceptions through metadata without compiling validation or retrying', () => {
-	const failure = new Error('Cannot compile Rule guarantee')
-	let proofs = 0,
-		validations = 0
-	const rule = Rule.from<UseFactory<number, [literal: number], false>>({
-		arguments: [Argument.number()],
+it('retains supplied argument indexes and child paths without invoking the compiler', () => {
+	let compilations = 0
+	const indexed = Rule.from<
+		UseFactory<string, [text: string, count: number, entries: readonly Record<string, number>[]], false>
+	>({
+		arguments: [Argument.string(), Argument.number(), Argument.list(Argument.record(Argument.number()))],
 		async: false,
-		guarantee: Guarantee.compare(() => {
-			proofs += 1
-			throw failure
-		}),
-		compile: (literal) => {
-			validations += 1
-			return (_value, ctx) => ctx.valid(literal)
+		compile: () => {
+			compilations += 1
+			return (value, ctx) => ctx.valid(String(value))
 		},
 	})
-	const copy = rule.metadata({ label: 'Copy' })
-	expect(proofs).toBe(0)
-	expect(validations).toBe(0)
-	let thrown: unknown
-	try {
-		copy.guarantee?.compile(42)
-	} catch (error) {
-		thrown = error
+	const indexedLanguage = Language.from({ types: {}, codecs: {} })
+	for (const { arguments: args, path, message } of [
+		{ arguments: [3, 2, []], path: ['arguments', '0'], message: 'string' },
+		{ arguments: ['ok', 'bad', []], path: ['arguments', '1'], message: 'number' },
+		{ arguments: ['ok', 2, [{ child: 'bad' }]], path: ['arguments', '2', '0', 'child'], message: 'number' },
+	]) {
+		const restore = () =>
+			assertPipe(indexed.restorePipe('indexed', indexedLanguage), { type: 'indexed', arguments: args })
+		expect(restore).toThrow(ValidationError)
+		expect(restore).toThrow(
+			expect.objectContaining({
+				errors: [{ path, messages: expect.arrayContaining([expect.stringContaining(message)]) as unknown }],
+			}),
+		)
 	}
-	expect(thrown).toBe(failure)
-	expect(proofs).toBe(1)
-	expect(validations).toBe(0)
-})
-
-it('propagates bound Rule proof exceptions through metadata without retrying', () => {
-	const failure = new Error('Cannot resolve Rule guarantee')
-	let proofs = 0,
-		validations = 0
-	const rule = Rule.from<UseFactory<number, [literal: number], false>>({
-		arguments: [Argument.number()],
-		async: false,
-		guarantee: Guarantee.compare(() => () => {
-			proofs += 1
-			throw failure
-		}),
-		compile: (literal) => {
-			validations += 1
-			return (_value, ctx) => ctx.valid(literal)
-		},
-	})
-	const proof = rule.metadata({ label: 'Copy' }).guarantee?.compile(42)
-	if (!proof) throw new Error('Expected a bound Rule proof')
-	expect(proofs).toBe(0)
-	let thrown: unknown
-	try {
-		proof(() => true, new ExecutionContext(false))
-	} catch (error) {
-		thrown = error
-	}
-	expect(thrown).toBe(failure)
-	expect(proofs).toBe(1)
-	expect(validations).toBe(0)
+	expect(compilations).toBe(0)
 })

@@ -1,4 +1,4 @@
-import type { SchemaValue, TypeAuthoring } from '@gorchestra/schema'
+import type { TypeAuthoring } from '@gorchestra/schema'
 import { Type } from '@gorchestra/schema'
 
 import { errMessage } from './__arguments.js'
@@ -14,15 +14,11 @@ export const booleanType = Type.from<TypeAuthoring<boolean, [err?: string], fals
 })
 
 if (import.meta.vitest) {
-	const { expect, expectTypeOf, it } = import.meta.vitest
+	const { expect, it } = import.meta.vitest
 	const use = booleanType.use('boolean')
 
-	it('accepts primitive booleans synchronously without Rules', () => {
+	it('accepts primitive booleans', () => {
 		const schema = use()
-		expectTypeOf<SchemaValue<typeof schema>>().toEqualTypeOf<boolean>()
-		expectTypeOf<typeof schema.async>().toEqualTypeOf<false>()
-		expect(schema.async).toBe(false)
-		expect(booleanType.rules).toEqual({})
 		expect(schema.validate(true)).toEqual({ valid: true, value: true })
 		expect(schema.validate(false)).toEqual({ valid: true, value: false })
 	})

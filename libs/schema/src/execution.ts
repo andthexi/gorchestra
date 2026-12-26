@@ -86,9 +86,16 @@ if (import.meta.vitest) {
 		).rejects.toBe(failure)
 	})
 
-	it('rejects undeclared thenables in synchronous mapping without retrying', () => {
+	it('rejects input and output thenables in synchronous mapping without retrying', () => {
 		const ctx = new ExecutionContext(false)
 		let calls = 0
+		expect(() =>
+			ctx.map(Promise.resolve(true), () => {
+				calls += 1
+				return true
+			}),
+		).toThrow(/thenable/)
+		expect(calls).toBe(0)
 		expect(() =>
 			ctx.map(true, () => {
 				calls += 1

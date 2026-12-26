@@ -1,4 +1,4 @@
-import type { Schema as SchemaInstance, SchemaValue, TypeAuthoring } from '@gorchestra/schema'
+import type { SchemaValue, TypeAuthoring } from '@gorchestra/schema'
 import { Argument, Type } from '@gorchestra/schema'
 
 import type { ArrayDescriptors } from '../utils/arrays.js'
@@ -57,131 +57,44 @@ export const tupleType = Type.composite<
 )
 
 if (import.meta.vitest) {
-	const { expect, expectTypeOf, it } = import.meta.vitest
-	const { capabilityInputs, invalidResult, protectedArrayFixture, syncSchema } =
-		await import('../schema.fixtures.test.js')
-
+	const { expect, it } = import.meta.vitest
+	const { stringType } = await import('./string/index.js')
+	const { numberType } = await import('./number/index.js')
 	const use = tupleType.use('tuple')
+	const string = stringType.use('string')
+	const number = numberType.use('number')
 
-	it('declares sync, async, and indeterminate child capabilities', () => {
-		const { sync, deferred, uncertain } = capabilityInputs()
-		const synchronous = use([sync])
-		const asynchronous = use([deferred])
-		const indeterminate = use([uncertain])
-		const mixed = use([uncertain, deferred])
-		const empty = use([])
-		const children: readonly SchemaInstance<string, Record<never, never>, boolean>[] = [uncertain]
-		const open = use(children)
-
-		expectTypeOf<typeof synchronous.async>().toEqualTypeOf<false>()
-		expectTypeOf<typeof asynchronous.async>().toEqualTypeOf<true>()
-		expectTypeOf<typeof indeterminate.async>().toEqualTypeOf<boolean>()
-		expectTypeOf<typeof mixed.async>().toEqualTypeOf<true>()
-		expectTypeOf<typeof empty.async>().toEqualTypeOf<false>()
-		expectTypeOf<typeof open.async>().toEqualTypeOf<boolean>()
-		expect([
-			synchronous.async,
-			asynchronous.async,
-			indeterminate.async,
-			mixed.async,
-			empty.async,
-			open.async,
-		]).toEqual([false, true, true, true, false, true])
-	})
-
-	it('returns dense new tuple arrays and validates sparse positions as undefined', () => {
-		const optional = syncSchema<string | undefined>('optional', (value) => ({
-			valid: true,
-			value: value === undefined ? 'default' : typeof value === 'string' ? value.trim() : 'other',
-		}))
-		const tuple = use([optional])
-		const emptyInput: unknown[] = []
-		const emptyTuple = use([])
-		const sparse: unknown[] = []
-		sparse.length = 1
-		const emptyResult = emptyTuple.validate(emptyInput)
-		const sparseResult = tuple.validate(sparse)
-		expect(emptyResult).toEqual({ valid: true, value: [] })
-		expect(sparseResult).toEqual({ valid: true, value: ['default'] })
-		if (emptyResult.valid) expect(emptyResult.value).not.toBe(emptyInput)
-		if (sparseResult.valid) {
-			expect(sparseResult.value).not.toBe(sparse)
-			expect(Object.hasOwn(sparseResult.value, 0)).toBe(true)
-		}
-		expect(Object.hasOwn(sparse, 0)).toBe(false)
-		expect(tuple.validate([])).toMatchObject({ valid: false })
-	})
-
-	it('returns new arrays for empty tuples', () => {
-		const tuple = use([])
-		const input: unknown[] = []
-		const result = tuple.validate(input)
-
-		expect(result).toEqual({ valid: true, value: [] })
+	it('accepts heterogeneous tuples and empty tuples', () => {
+		const input = ['Ada', 37]
+		const result = use([string(), number()]).validate(input)
+		expect(result).toEqual({ valid: true, value: ['Ada', 37] })
 		if (result.valid) expect(result.value).not.toBe(input)
+		expect(use([]).validate([])).toEqual({ valid: true, value: [] })
 	})
 
-	it('validates tuple holes as undefined and returns dense new arrays', () => {
-		const optional = syncSchema<string | undefined>('optional', (value) => ({
-			valid: true,
-			value: value === undefined ? 'default' : typeof value === 'string' ? value : 'other',
-		}))
-		const tuple = use([optional])
-		const sparse: unknown[] = []
-		sparse.length = 1
+	it('rejects non-arrays and requires exact tuple length', () => {
+		const tuple = use([string(), number()])
+		for (const value of [undefined, null, 1, 'Ada', {}])
+			expect(tuple.validate(value)).toMatchObject({
+				valid: false,
+				error: { errors: [{ path: [], messages: ['is not an array'] }] },
+			})
+		for (const value of [[], ['Ada'], ['Ada', 37, 'extra']])
+			expect(tuple.validate(value)).toMatchObject({
+				valid: false,
+				error: { errors: [{ path: [], messages: ['must be a tuple of exactly 2 elements'] }] },
+			})
+	})
 
-		const result = tuple.validate(sparse)
-		expect(result).toEqual({ valid: true, value: ['default'] })
-		if (result.valid) {
-			expect(result.value).not.toBe(sparse)
-			expect(Object.hasOwn(result.value, 0)).toBe(true)
-		}
-		expect(Object.hasOwn(sparse, 0)).toBe(false)
-
-		const rejecting = use([
-			syncSchema<string>('required', (value) =>
-				typeof value === 'string'
-					? { valid: true, value }
-					: invalidResult([{ path: [], messages: ['Must be text'] }]),
-			),
-		])
-		expect(rejecting.validate(sparse)).toMatchObject({
+	it('validates each position against its declared Type', () => {
+		const tuple = use([string(), number()])
+		expect(tuple.validate([37, 37])).toMatchObject({
 			valid: false,
-			error: { errors: [{ path: [0], messages: ['Must be text'] }] },
+			error: { errors: [{ path: [0], messages: ['is not a string'] }] },
+		})
+		expect(tuple.validate(['Ada', '37'])).toMatchObject({
+			valid: false,
+			error: { errors: [{ path: [1], messages: ['is not a number'] }] },
 		})
 	})
-
-	it('validates tuple positions and exact heterogeneous length', () => {
-		const element = syncSchema<string>('element', (value) =>
-			typeof value === 'string'
-				? { valid: true, value }
-				: invalidResult([{ path: [], messages: ['Must be text'] }]),
-		)
-		const tuple = use([element])
-		expect(tuple.validate([2])).toMatchObject({
-			valid: false,
-			error: { errors: [{ path: [0], messages: ['Must be text'] }] },
-		})
-		const input = ['ok']
-		const result = tuple.validate(input)
-		expect(result).toEqual({ valid: true, value: input })
-		if (result.valid) expect(result.value).not.toBe(input)
-		expect(tuple.validate(['ok', 'extra'])).toMatchObject({ valid: false })
-	})
-
-	it.each([Object.freeze, Object.seal, Object.preventExtensions])(
-		'strips extras and returns plain tuple outputs (%#)',
-		(protect) => {
-			const input = protectedArrayFixture(protect)
-			const text = syncSchema<string>('string', (value) =>
-				typeof value === 'string'
-					? { valid: true, value: value.trim() }
-					: invalidResult([{ path: [], messages: ['Must be text'] }]),
-			)
-			const result = use([text, text]).validate(input.submitted)
-
-			expect(result).toEqual({ valid: true, value: ['first', 'second'] })
-			input.assertPlainOutput(result)
-		},
-	)
 }

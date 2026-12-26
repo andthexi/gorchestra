@@ -1,17 +1,101 @@
 # Schema
 
-`@gorchestra/schema` is a reusable building block for authored validation languages. Define Arguments, Rules, and Types; assemble a Language into typed factories; execute Uses and Schemas; and describe or restore authored contracts through that Language. The framework supplies no concrete Type, Rule, or Codec catalog and adds no implicit value transformations. Successful validator outputs are authoritative and may differ from submitted values.
+`@gorchestra/schema` provides reusable building blocks for authored validation languages. It supplies no concrete consumer Type, Rule, or Codec catalog. The public surface is [`src/index.ts`](src/index.ts); the [framework context](../../docs/schema/CONTEXT.md) owns terminology and relationships.
 
-The public surface is [`src/index.ts`](src/index.ts). See the [framework context](../../docs/schema/CONTEXT.md), [guarantee knowledge](../../docs/schema/CONTEXT.md#guarantee-knowledge), [consumer-facade tests](src/index.test.ts), and [nested-language tests](src/languages.test.ts).
+The sections below follow the building blocks: execution and proof/value primitives, validators, bound Uses, Schema composition, authoring definitions, and Language registration.
+
+## Execution foundation
+
+`ExecutionContext<Mode>` owns generic execution, independently of validation:
+
+- `execute(async, operation)` admits declared work before invoking its thunk.
+- `map(value, apply)` maps immediately in synchronous mode and awaits in asynchronous mode.
+- Synchronous mode rejects declared async operations before invocation and rejects undeclared input/output thenables. Async mode schedules execution through Promises. Exceptions and rejections propagate without retries.
+
+Validation and proof code reuse this engine; they do not supply independent mode implementations.
+
+## Standalone guarantee knowledge
+
+`Guarantee.compare(compile)` retains an authored proof compiler. `guarantee.compile(...args)` binds its construction arguments into a proof whose subject is chosen by the author. `ProofCompiler<Args, Subject>` and `ProofFn<Subject>` describe those signatures; `Acceptance<Value>` is the value-admission callback used by finite proofs.
+
+`Guarantee.finite(domain)` captures an exhaustive domain once per binding and returns a reusable acceptance proof. It visits values in order, preserving identities, duplicates, and sparse positions, and stops at the first rejection. Only literal `true` admits a value. An explicitly empty domain succeeds without invoking acceptance; it is not a substitute for unknown knowledge. See [guarantee knowledge](../../docs/schema/CONTEXT.md#guarantee-knowledge) for the meaning and limits of authored output compatibility.
+
+```ts
+import { ExecutionContext, Guarantee, type Acceptance } from '@gorchestra/schema'
+
+const minimum = Guarantee.compare((required: number) => (provided: number) => provided >= required)
+minimum.compile(10)(20) // true
+
+const literal = Guarantee.finite((value: number) => [value])
+const proof = literal.compile(42)
+proof((value) => value >= 10, new ExecutionContext(false)) // true
+
+const accepts: Acceptance<number> = (value, ctx) => ctx.execute(true, () => Promise.resolve(value >= 10))
+await proof(accepts, new ExecutionContext(true)) // true
+```
+
+Proofs use the [execution foundation](#execution-foundation). Guarantee does not inspect validators or compare Schemas itself; bound contract comparison belongs to [Use](#execution-and-composition).
+
+## Arguments and reconstruction
+
+`ArgumentValue<Value, Description>` retains a runtime value and a lazy describer. Reading `.value` does not describe it; each `.describe()` invokes the supplied callback with that retained value.
+
+`Argument<Value, Description, Optional>` adds a parameter descriptor and binding/restoration behavior:
+
+- `value(value)` invokes the author's `bind` callback, which returns an ArgumentValue.
+- `describe()` describes the parameter definition, not a bound value.
+- `restore(description, language)` reverses the reconstruction payload. Custom restoration receives the full Language.
+
+Authors supply one forward `bind` callback plus a separate `restore` callback, not separate top-level binding and description callbacks. Runtime values and payloads may have different types.
+
+Built-in factories are `string`, `number`, `boolean`, `literal`, `schema`, `list`, and `record`. Their optional flag defaults to `false`. Optionality permits positional omission, not automatic acceptance of supplied undefined, and container optionality does not follow a child's flag. Definition-level parameter ordering belongs to [Rule](#authoring).
+
+`Argument.literal()` retains string, number, boolean, or null values and validates lazily during description/restoration. Non-finite numbers and supplied undefined are rejected; negative zero remains accepted. It does not enforce equality to a particular constant or perform JSON conversion.
+
+List and Record bind each child once and produce fresh outer containers of child-bound outputs, preserving child identities. They retain child ArgumentValues for later descriptions without rebinding. Record mapping follows native own-enumerable string-entry behavior, with no special preservation guarantee for prototype-sensitive keys. Schema Arguments delegate child recipes to the supplied Language.
+
+## Validator and ValidationContext
+
+`Validator<Value, Args, Async, Subject = unknown>` retains a validation compiler and declared capability. `compile(...args)` returns a `ValidatorFn<Value, Async>`; it does not create an executable Use or Schema.
+
+Its optional third constructor argument is a Guarantee sharing the validation compiler's construction arguments. The read-only `guarantee` getter returns that definition. Construction and validation compilation do not compile proof knowledge; the proof subject is independent of the validated value and declared validation capability. [Use](#execution-and-composition) owns binding it into an executable handle.
+
+`ValidationContext<Mode>` extends the [execution foundation](#execution-foundation) with:
+
+- `valid(value)`: `{ valid: true, value }`, retaining the authoritative output.
+- `invalid(errors)`: `{ valid: false, error: ValidationError }`, merging messages by path without changing authored errors. An empty diagnostic list remains a failure.
+- `run(child, value)`: execution through the child's synchronous or asynchronous Runnable entrypoint, with declared async children rejected before invocation in synchronous mode.
+
+`ValidationError.errors` contains `{ path, messages }` entries. Thrown validator exceptions remain distinct from returned failures. Composite authors own traversal, child-output collection, and path prefixes.
+
+## Pipe error bridge
+
+Framework pipe assertions expose ValidationError rather than native pipe errors. The internal `utils.ts` bridge retains nested argument indexes, record keys, and message order before the outer assertion converts diagnostics; individual restoration layers reuse it.
+
+## Execution and composition
+
+`Use.from({ type, validator, arguments, ...metadata })` accepts bound ArgumentValues, snapshots them, and binds validation and optional proof knowledge once with their runtime values. `Use<Value, Async, Subject>` owns Runnable methods:
+
+- `validate(value)` returns a result for known-sync capability; `validateAsync(value)` supports either mode and returns a Promise.
+- `assert(value)` returns the authoritative output or throws the returned ValidationError; `assertAsync(value)` is its async counterpart.
+- `metadata(...)` creates an independent metadata copy without rebinding.
+- `describe()` assembles its name, supplied argument descriptions, and authored metadata. Empty argument arrays are omitted.
+
+`required.guarantees(provided)` invokes the provided bound proof with required-side admission and is available only for known-sync required capability. `guaranteeAsync` selects async mode. Both accept only literal proof success, return false for missing knowledge, and never execute provided validation. Provided proof subjects must accept the injected admission callback; arbitrary subjects remain valid for ordinary validation. Bound proofs are private and omitted from recipes.
+
+Schema extends Use and adds composition, not another set of Runnable methods. `Schema.from` accepts the Use definition plus optional `availableUses`. Generated fluent methods and `chain(name, use)` return immutable branches with that name removed from availability. Unavailable, repeated, mismatched, and member-colliding names are rejected.
+
+Schema runs its base first; base failure skips attached Uses. Otherwise Uses run in order with the latest successful output. Returned failures contribute errors without replacing that output or skipping later Uses. Schema aggregates capability from its base and applied Uses; available but unapplied factories do not contribute. Its description adds ordered `uses` to the base Use recipe, and a complete Schema can itself be attached as a Use. Parent metadata remains separate from attached Use metadata.
+
+Required guarantee comparison uses the complete Schema chain. As a provided contract, a Schema discards inherited base proof knowledge after any attached Uses because final outputs may differ; metadata copies preserve that refusal without changing earlier branches. General transformed-domain proof composition is not inferred.
 
 ## Authoring
 
-- `Validator<Value, Args, Async, Subject = unknown>` owns a validation compiler, declared capability and optional typed Guarantee definition. Its `compile(...args)` returns a `ValidatorFn<Value, Async>`, not an executable Use or Schema.
-- `Rule<Authoring>` declares Arguments and a compiler. `rule.use(name)` returns the complete authoring function that binds those arguments into a named `Use`.
-- `Type<Authoring>` extends Rule with a compatible Rule-definition registry derived from the returned Schema's factory signatures. `type.use(name)` returns an authoring function that creates a `Schema` with those Rule factories available for chaining.
-- `Language.from({ types, codecs }).compile()` exposes the registered Type factories. Both maps are explicit, including an empty `codecs: {}` map. Type registry keys name base Schemas; each Type's Rule registry keys name its available Uses.
+`Rule<Authoring>` extends Validator with declared Argument descriptors, definition metadata, named Use factories, and positional restoration pipes. Required descriptors cannot follow optional descriptors. `rule.use(name)` returns the complete authored function, binds only supplied arguments, and creates a named Use. Definition metadata and authored Use metadata are separate.
 
-Rule and Type definitions require `arguments` and `async`, including `arguments: []` and `async: false` for a synchronous, argument-free definition. Their authored `compile` callbacks return validation functions, not Schema wrappers. `UseFactory`, `SchemaFactory`, and `TypeAuthoring` support explicit authoring signatures; arbitrary generic signatures are preserved through direct factories and Language factories. The [compilation decision](../../docs/schema/adr/2026-12-23-0729-unified-validator-compilation.md) explains this tradeoff.
+`Type<Authoring>` extends Rule with a compatible Rule registry and Schema factories. `type.use(name)` creates a Schema whose available factories come from that registry. Type's restoration pipe validates registered Use recipes and duplicate names; it reuses Rule's positional argument restoration rather than defining it again.
+
+Rule and Type definitions require `arguments`, `async`, and a `compile` callback returning a validation function. They accept optional acceptance-compatible Guarantee knowledge with authoring-derived construction arguments. Type derives its Rule registry from its complete authoring signature. `UseFactory`, `SchemaFactory`, and `TypeAuthoring` preserve generic relationships; the [compilation decision](../../docs/schema/adr/2026-12-23-0729-unified-validator-compilation.md) explains this annotation tradeoff.
 
 ```ts
 import { Argument, Language, Rule, Type, type TypeAuthoring, type UseFactory } from '@gorchestra/schema'
@@ -19,12 +103,8 @@ import { Argument, Language, Rule, Type, type TypeAuthoring, type UseFactory } f
 const append = Rule.from<UseFactory<string, [suffix: string], false>>({
 	arguments: [Argument.string()],
 	async: false,
-	compile: (suffix) => (value, ctx) =>
-		typeof value === 'string'
-			? ctx.valid(value + suffix)
-			: ctx.invalid([{ path: [], messages: ['Expected text'] }]),
+	compile: (suffix) => (value, ctx) => ctx.valid(String(value) + suffix),
 })
-
 const text = Type.from<TypeAuthoring<string, [], false, { append: typeof append }>>({
 	arguments: [],
 	async: false,
@@ -32,38 +112,14 @@ const text = Type.from<TypeAuthoring<string, [], false, { append: typeof append 
 		typeof value === 'string' ? ctx.valid(value.trim()) : ctx.invalid([{ path: [], messages: ['Expected text'] }]),
 	rules: { append },
 })
-
 const language = Language.from({ types: { text }, codecs: {} })
 const schema = language.compile().text().append('!').metadata({ label: 'Greeting' })
-
 schema.assert(' hello ') // 'hello!'
-await language.restore(schema.describe()).assertAsync(' hello ') // 'hello!'
 ```
-
-For lower-level binding, `Use.from({ type, validator, arguments, ...metadata })` takes bound `ArgumentValue` instances. `Schema.from` accepts the same definition with an optional `availableUses` factory registry. These factories keep construction and validator compilation synchronous; value validation happens only through execution calls.
-
-## Execution and composition
-
-`Use<Value, Async, Subject = never>` implements `Runnable<Value, Async>` and owns validation, assertion and guarantee entrypoints. Schema extends Use: inherited execution dispatches through its complete-chain `compile()` and aggregate `async` capability.
-
-- `validate(value)` returns an immediate result only when capability is known to be `false`; TypeScript does not expose it for `true` or indeterminate `boolean` capability.
-- `validateAsync(value)` always returns a Promise and supports synchronous or asynchronous contracts.
-- `assert(value)` returns the authoritative output or throws the returned `ValidationError`; `assertAsync(value)` provides the same contract asynchronously.
-- Results are `{ valid: true, value }` or `{ valid: false, error: ValidationError }`. Path entries are available under `result.error.errors`, with each entry containing `path` and `messages`. Thrown validator exceptions and rejected promises remain distinct from returned validation failures.
-
-Schema validates its base first; base failure skips attached Uses. Otherwise each Use receives the latest successful output in authored order. A failed Use contributes errors without replacing that output or skipping later Uses. Errors merge by path in order; an empty error list still represents failure.
-
-Schema owns chaining, not Use. Schema factories return `SchemaChain<Value, Factories, Async, Subject = Acceptance<unknown>>`, combining the Schema with its remaining fluent methods. Generated methods and `schema.chain(name, use)` return immutable branches with the selected name removed from availability, both statically and at runtime. Direct attachment rejects unavailable, repeated, or mismatched names; factory names cannot collide with Schema members. A complete Schema can itself be attached as a Use.
-
-Definition metadata and authored metadata are separate. Apply `.metadata(...)` to a bound Use before attachment to annotate that Use; `schema.metadata(...)` annotates the parent Schema and preserves its chain. Copies do not consume availability on the original branch.
 
 ## Explicit asynchronous capability
 
-A Use takes capability from its validator's declaration. Schema combines its base capability with attached Uses: `true` wins, both `false` remain `false`, and otherwise capability is indeterminate. Available but unapplied async factories do not promote a Schema. Neither Arguments nor their supplied values automatically contribute capability, including child Schemas in lists or records.
-
-Declare asynchronous work explicitly and keep the authoring signature consistent with that declaration. A validator that may execute async children must account for that work; merely accepting a child Schema does not establish parent capability. Runtime guards refuse known async synchronous execution before invoking validators and reject undeclared thenables without retrying callbacks.
-
-`Type.composite<Authoring>(definition, capability)` supports author-declared bound capability without a custom Type subclass. It accepts the same definition as `Type.from`; the callback receives the supplied construction arguments and returns the complete bound Validator capability, accounting for both the validator's own work and any child execution. The definition's `async` remains its own declaration. The framework does not inspect Arguments or infer child capability. Fixed and composite Types share Schema assembly and Rule factories; metadata copies and Language reconstruction preserve the composite binding policy.
+`Type.from` uses primitive binding with its definition's capability. `Type.composite(definition, capability)` declares the bound Validator capability through an author-supplied callback. The callback receives construction arguments and accounts for the validator's own work and child execution; Arguments do not infer capability.
 
 ```ts
 import { Argument, Type, type Schema, type SchemaChain } from '@gorchestra/schema'
@@ -82,151 +138,12 @@ const delegate = Type.composite<Delegating>(
 )
 ```
 
-`delegate.use(name)` preserves the child's declared sync, async, or indeterminate capability in its returned Schema. The capability callback runs when arguments are bound, before validator compilation—not during Type construction, metadata copying, or description. Callback failures propagate without compiling or executing the bound validator.
+The policy survives Type metadata copies and registration. It runs at binding before validation compilation, not during Type construction or description. A failed policy does not compile the validator. Runnable mode handling belongs to [Use](#execution-and-composition), not Type.
 
-Authored validators receive a `ValidationContext`. Use `ctx.run(child, value)` to execute child contracts in the selected mode and `ctx.map(result, apply)` to preserve immediate synchronous execution or await asynchronous results. `ctx.valid(value)` creates success; `ctx.invalid(errors)` merges path errors into a ValidationError. Composite authors own child traversal and path prefixes; the context does not provide a separate result-collector API.
+## Language and codecs
 
-## Standalone guarantee knowledge
+`Language.from({ types, codecs })` snapshots both explicit registries. `compile()` exposes named Type factories without binding validators; `describe()` maps registered names to Type definitions. It forwards each Type's complete authoring signature rather than reconstructing it.
 
-`Guarantee` is the public authored proof primitive. `Guarantee.compare(compile)` retains the complete compiler signature; binding its arguments returns the author's proof behavior. `Guarantee.finite(domain)` binds provided construction arguments into an authored exhaustive output domain and returns a proof accepting required-side admission.
+`restore(description: SchemaDescription)` dispatches through registered Type restoration pipes and assembles the resulting base Schema and ordered Uses. Nested Schema Arguments use the same Language. Reconstruction may bind compilers, but does not run value validation or implicitly invoke codecs. Restored handles have indeterminate static capability; use their async methods.
 
-```ts
-import { ExecutionContext, Guarantee, type Acceptance } from '@gorchestra/schema'
-
-const minimum = Guarantee.compare((required: number) => (provided: number) => provided >= required)
-const compareMinimum = minimum.compile(10)
-compareMinimum(20) // true
-compareMinimum(5) // false
-
-const literal = Guarantee.finite((value: number) => [value])
-const proof = literal.compile(42)
-proof((value) => value >= 10, new ExecutionContext(false)) // true
-proof((value) => value >= 100, new ExecutionContext(false)) // false
-
-const accepts: Acceptance<number> = (value, ctx) => ctx.execute(true, () => Promise.resolve(value >= 10))
-await proof(accepts, new ExecutionContext(true)) // true
-```
-
-`Acceptance<Value>` receives the value and selected ExecutionContext. Plain synchronous callbacks remain compatible. `ProofFn<Subject>` describes a mode-aware bound proof; `ProofCompiler<Args, Subject>` describes its argument-binding compiler. These types are exported for authored contracts without requiring consumers to import internal modules.
-
-Finite proof compilation captures the domain once. Checks run sequentially, preserving identity, order, duplicates and sparse positions; they stop before reading later values on a result other than literal true. An explicitly empty domain succeeds without calling acceptance. Author-owned exhaustive knowledge is trusted, not inferred from validator code or types; unknown knowledge is not an empty domain. The [context](../../docs/schema/CONTEXT.md#guarantee-knowledge) explains output compatibility and these knowledge boundaries.
-
-ProofFn requires the selected ExecutionContext. `ExecutionContext.execute(async, thunk)` admits declared work before invocation: calling `proof(accepts, new ExecutionContext(false))` in the example rejects before the async thunk runs or creates its Promise. Async mode permits boolean or awaitable proof results; a bare finite proof need not always return a Promise. Exceptions and rejected Promises propagate without retries, and truthy non-boolean results are not success.
-
-The public Validator can own an optional Guarantee definition. Public Rule/Type definitions accept optional acceptance-compatible Guarantee knowledge and retain it through metadata and primitive/composite Type binding. Use/Schema bind that knowledge once and expose `guarantees` and `guaranteeAsync` for compatible provided handles. No automatic Schema matching, provided-chain proof composition, symbolic transformation analysis or Guarantee reconstruction is supplied by the primitive. Direct comparison subjects are author-defined knowledge, not framework-inferred output summaries.
-
-### Validator-owned definitions
-
-The optional third Validator constructor argument is a Guarantee with the same construction arguments as its validation compiler. The fourth generic parameter chooses the proof subject independently of the validated value. The read-only `guarantee` getter returns the original definition, not a bound proof; constructing the Validator or calling its validation `compile` does not compile or execute that definition.
-
-```ts
-import { ExecutionContext, Guarantee, Validator, type Acceptance } from '@gorchestra/schema'
-
-const literal = new Validator<number, [value: number], false, Acceptance<number>>(
-	(value) => (_input, ctx) => ctx.valid(value),
-	false,
-	Guarantee.finite((value) => [value]),
-)
-
-const proof = literal.guarantee?.compile(42)
-proof?.((value) => value >= 10, new ExecutionContext(false)) // true
-const validate = literal.compile(42)
-```
-
-Omitting the Guarantee preserves the original two-argument constructor and yields an undefined getter. Its identity and argument arity are retained, including omission versus explicitly supplied undefined. Validator.async still describes value validation: an async Validator may own synchronously usable output knowledge without executing its validator.
-
-Normal Use/Schema construction compiles optional knowledge once with the same exact supplied arguments as validation. Validator.guarantee returns the definition; bound Use/Schema proofs remain private, exposed only through guarantees and guaranteeAsync comparison methods. Metadata copies preserve it without recompilation, and descriptions omit it. Handles retain arbitrary proof subjects for validation; comparison accepts provided handles whose subject can receive Acceptance<unknown>.
-
-### Rule and Type definition knowledge
-
-RuleDefinition and TypeDefinition accept an optional Guarantee whose argument tuple comes from the complete authoring signature. Its subject is required-side Acceptance<unknown>, so definitions can supply reusable output knowledge without another independent proof-subject or Rule-registry generic. Metadata copies retain the same definition; descriptions and recipes omit executable knowledge. Type.composite forwards it to each newly constructed bound Validator while retaining author-declared validation capability.
-
-```ts
-import {
-	Argument,
-	ExecutionContext,
-	Guarantee,
-	Rule,
-	Type,
-	type SchemaFactory,
-	type UseFactory,
-} from '@gorchestra/schema'
-
-const replace = Rule.from<UseFactory<string, [value: string], false>>({
-	arguments: [Argument.string()],
-	async: false,
-	compile: (value) => (_input, ctx) => ctx.valid(value),
-	guarantee: Guarantee.finite((value) => [value]),
-})
-
-const literal = Type.from<SchemaFactory<string, [value: string], false>>({
-	arguments: [Argument.string()],
-	async: false,
-	compile: (value) => (_input, ctx) => ctx.valid(value),
-	guarantee: Guarantee.finite((value) => [value]),
-})
-
-const copy = literal.metadata({ label: 'Literal' })
-copy.guarantee === literal.guarantee // true
-copy.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false)) // true
-replace.use('replace')('hey').assert('ignored') // 'hey'
-```
-
-These finite domains are exhaustive because the validators always return their bound value. A minimum/maximum filter does not, by itself, have a singleton output domain. Normal .use authoring binds validation and optional proof knowledge; construction and reconstruction may compile knowledge but do not execute proofs or value validators. General transformed-domain and symbolic composition remain unsupported.
-
-### Comparing bound contracts
-
-`required.guarantees(provided)` returns an immediate boolean only for known-sync required capability. It checks required.async before invoking any proof or validator. `await required.guaranteeAsync(provided)` supports sync, async or indeterminate required capability. Both pass an explicit execution context, admit candidate outputs through the complete required validation pipeline and accept only literal true. Missing knowledge returns false; exceptions and rejections propagate without retries. Provided validators are not executed, even if they are async.
-
-```ts
-import { Argument, Guarantee, Type, type SchemaFactory } from '@gorchestra/schema'
-
-const text = Type.from<SchemaFactory<string, [], false>>({
-	arguments: [],
-	async: false,
-	compile: () => (value, ctx) =>
-		typeof value === 'string' && value.length >= 2 && value.length <= 5 ? ctx.valid(value) : ctx.invalid([]),
-})
-const literal = Type.from<SchemaFactory<string, [value: string], false>>({
-	arguments: [Argument.string()],
-	async: false,
-	compile: (expected) => (value, ctx) => (Object.is(value, expected) ? ctx.valid(expected) : ctx.invalid([])),
-	guarantee: Guarantee.finite((value) => [value]),
-})
-const required = text.use('text')()
-const hey = literal.use('literal')('hey')
-const dot = literal.use('literal')('.')
-required.guarantees(hey) // true
-required.guarantees(dot) // false
-await required.guaranteeAsync(hey) // true
-```
-
-`Use` carries Subject as its third generic and `Schema` as its fourth; bare class references default to a never-subject validation view accepting any proof-bearing instance. `UseFactory`/`SchemaFactory`/`SchemaChain` default to acceptance-compatible authoring and preserve the concrete subject. Factory inference normally supplies it; explicitly typed validation-only definitions can erase it through a never-subject view. A general string-subject proof remains usable directly with string information, but that provided handle is not accepted by guarantee comparison. Unknown-subject proofs and acceptance-compatible proofs can receive the injected callback. No strategy tags or alternate binding factory are used.
-
-A provided Schema with any applied Uses privately discards inherited base proof knowledge, including metadata copies, without mutating earlier branches. This deliberately returns false rather than assuming filters or transformations preserve the original output domain. Required chains still execute in full. Executable knowledge is supplied by registered definitions during reconstruction, not serialized in recipes; dedicated proof restoration and general composition are not implemented.
-
-## Arguments and reconstruction
-
-`Argument<Value, Description, Optional>` separates runtime values from reconstruction payloads. `ArgumentValue<Value, Description>` retains the bound value and describes it lazily. Custom Arguments keep open names and callbacks; restoration receives the full Language, not a framework-selected callback or capability subset.
-
-Built-in factories are `Argument.string`, `number`, `boolean`, `literal`, `schema`, `list`, and `record`. Their omitted optional flag defaults to `false`; explicit literal or boolean flags retain their types. `optional: true` permits omission of that positional argument but does not widen Value or Description to include undefined. Explicit undefined still goes through the declared restorer. Required arguments cannot follow optional arguments, and a child Argument's optionality does not make a list or record container optional.
-
-`Argument.literal()` accepts string, number, boolean, and null construction values with the same raw reconstruction payload. Its native Valleyed union rejects non-finite numbers. Unlike other built-in Arguments, `value(...)` validates eagerly before constructing the ArgumentValue; `describe()` then returns the accepted value unchanged, and `restore(...)` validates through the same pipe. Invalid binding or restoration throws ValidationError. This Argument does not enforce equality to a particular constant. It supports the same metadata and optional flags as other primitive Arguments, but supplied undefined remains invalid.
-
-Built-in List and Record Arguments bind each child through its `value(...)` method before returning the parent ArgumentValue. Parent values are fresh outer containers of child-bound outputs, not the original input containers; child object identities are preserved. Descriptions remain lazy and are generated from those same child ArgumentValues without rebinding or repeating transformations. Binding and description failures retain native array-index/record-key diagnostic prefixes. Record binding follows native own-enumerable string-entry behavior; binding, description, and restoration materialize captured entries safely, preserving own `__proto__` keys without changing the output prototype.
-
-Typed binding relies on the authored signature for arity and declared argument types; individual Argument binding behavior may validate or transform supplied values. Restoration validates serialized counts and supplied values through Argument and Rule/Type pipes. An absent `arguments` property defaults to `[]`; omitted positions remain absent, are not padded with undefined, and do not invoke restorers.
-
-`schema.describe()` returns a reconstruction recipe: its bound type name, supplied arguments, ordered `uses`, and explicit metadata. It omits empty arrays, implementation callbacks, definition dumps, and async flags. Binding and attachment do not eagerly describe arguments. The example above produces:
-
-```json
-{
-	"type": "text",
-	"uses": [{ "type": "append", "arguments": ["!"] }],
-	"label": "Greeting"
-}
-```
-
-`Language.restore(description: SchemaDescription)` validates registered names, argument counts and payloads, duplicate Uses, and metadata through compositional Valleyed pipes, then reconstructs the chain without executing value validators. Nested Schema Uses retain their own chains. Framework-owned pipe assertions throw Schema's ValidationError rather than exposing Valleyed PipeError. Internal composition returns native pipe failures so enclosing argument indexes, record keys, and array indexes are retained before the outer assertion converts them. Pipe-derived paths use string segments, including indexes; compiler and restoration failures remain exceptions rather than value-validation results. Restored capability comes from registered definitions and attached Uses, while the public restored handle remains typed with indeterminate capability; use its async execution methods.
-
-Codecs are independent and explicit: `language.encode(value, codecName)` returns `{ codec, value }`, and `language.decode(encoding)` returns the decoded value. Description, restoration, and validation never implicitly invoke codecs.
+`Codec` retains authored synchronous `encode` and `decode` callbacks; it supplies no serialization algorithm. Language owns explicit routing: `encode(value, codecName)` returns `{ codec, value }`, and `decode(encoding)` invokes the registered decoder and returns unknown. Unknown codec names are rejected before callback invocation. Concrete encoding semantics belong to the codec's author.

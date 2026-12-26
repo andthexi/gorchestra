@@ -24,6 +24,26 @@ Prefer real class definitions for behavior-owning modules, encapsulating functio
 
 Use JavaScript `#` fields and methods for private class state and behavior; do not use TypeScript `private` members or private parameter properties. TypeScript-private constructors remain the exception because JavaScript has no `#constructor`. Inference-oriented static factories such as `Node.from` may expose that constructor to TypeScript without adding a runtime token or construction gate.
 
+## Documentation ownership
+
+Each module owns documentation for the functionality it introduces: its contracts, usage, rationale, and local operational instructions. A module built on other modules documents only its additions and integration responsibilities, not its dependencies' functionality or guarantees again. Link to the dependency's owning documentation instead of copying or paraphrasing its contract.
+
+Keep shared rules in one canonical owning document. Child `AGENTS.md` files inherit parent instructions and add only subtree-specific contracts; do not restate global rules. `AGENTS.md` owns agent work instructions, while READMEs own implemented usage and module contracts; link between them rather than maintaining duplicate explanations.
+
+Include the dependency context necessary to understand local usage or composition, but leave dependency tutorials, implementation details, and general guarantees with their owner. Examples should demonstrate the functionality the documenting module introduces.
+
+## Functionality test ownership
+
+Every functionality building block owns tests within its module covering the behavior it implements and meaningful variations: different inputs, boundary cases, failures, and resulting outputs or effects.
+
+A block built on other blocks tests only the functionality it introduces: its own behavior, constraints, and composition. Do not repeat dependency behavior matrices or framework guarantees already tested by their owning modules. Dependencies may be exercised to prove the new behavior; that does not transfer ownership of their tests to the consuming block.
+
+- **Unit tests** cover a module's own functionality and its variations.
+- **Integration tests** cover behavior introduced by interactions across module boundaries, not each participating module's internal functionality again.
+- **End-to-end tests** cover user-facing workflows through real entry points and their observable outcomes, not repetitions of unit or integration case matrices.
+
+Keep each functionality's detailed variation coverage at the narrowest boundary that owns it. Higher-level tests prove what the higher level adds.
+
 ## Type and behavior checks
 
 Use ordinary project TypeScript checking to enforce authored type contracts, plus behavior-focused runtime tests for observable behavior. Do not create dedicated compilation-only test files or negative-compile harnesses (for example, `node.type.test.ts`). When removing compilation-only scaffolding, preserve every meaningful runtime test it contains by moving it to the owning module's runtime tests. Do not weaken production types or runtime validation to remove test scaffolding.

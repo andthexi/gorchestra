@@ -175,7 +175,6 @@ export class Type<Authoring extends UseAuthoring> extends Rule<Authoring> {
 if (import.meta.vitest) {
 	const { expect, expectTypeOf, it } = import.meta.vitest
 	const { Guarantee } = await import('./guarantees.js')
-	const { ExecutionContext } = await import('./execution.js')
 	const minimum = Rule.from<UseFactory<string, [minimum: number], false>>({
 		label: 'Minimum length',
 		arguments: [Argument.number({ label: 'Minimum' })],
@@ -213,10 +212,6 @@ if (import.meta.vitest) {
 			rules: { min: minimum.describe(), deferred: deferred.describe() },
 		})
 		expect(type.compile()('x', new ValidationContext(false))).toEqual({ valid: true, value: 'x' })
-		expect(type.rules.min.compile(3)('x', new ValidationContext(false))).toEqual({
-			valid: false,
-			error: expect.objectContaining({ errors: [{ path: [], messages: ['Too short'] }] }) as unknown,
-		})
 	})
 
 	it('preserves its Rules, arguments, compiler, and capability across metadata copies', () => {
@@ -366,65 +361,6 @@ if (import.meta.vitest) {
 		expect(await indeterminate.assertAsync('7')).toBe(7)
 	})
 
-	it('preserves composite binding through metadata, Rule chaining, and Language reconstruction', async () => {
-		const { Language } = await import('./languages.js')
-		type Authoring = <Async extends boolean>(
-			child: Schema<string, Record<never, never>, Async>,
-		) => SchemaChain<string, { min: UseFactory<string, [minimum: number, message?: string], false> }, Async>
-		let validations = 0
-		const deferred = Type.from<SchemaFactory<string, [], true>>({
-			arguments: [],
-			async: true,
-			compile: () => async (value, ctx) => {
-				validations += 1
-				return ctx.valid(
-					String(await Promise.resolve(value))
-						.trim()
-						.toUpperCase(),
-				)
-			},
-		})
-		const composite = Type.composite<Authoring>(
-			{
-				label: 'Original',
-				arguments: [Argument.schema<string, boolean>()],
-				async: false,
-				rules: { min: minimum },
-				compile: (child) => (value, ctx) => ctx.run(child, value),
-			},
-			(child) => child.async,
-		)
-		const copied = composite.metadata({ label: 'Copy' }).metadata({ description: 'Delegates' })
-		const language = Language.from({ types: { deferred, composite: copied }, codecs: {} })
-		const factories = language.compile()
-		const base = factories.composite(factories.deferred())
-		const schema = base.min(2).metadata({ label: 'Complete' })
-		const restored = language.restore(schema.describe())
-		expectTypeOf<typeof schema.async>().toEqualTypeOf<true>()
-		expectTypeOf<typeof schema.validate>().toEqualTypeOf<never>()
-		expectTypeOf<Parameters<typeof factories.composite>>().toEqualTypeOf<
-			[child: Schema<string, Record<never, never>, boolean>]
-		>()
-		expect(copied.rules.min).toBe(minimum)
-		expect(copied.rules).not.toBe(composite.rules)
-		expect(composite.describe().label).toBe('Original')
-		expect(copied.describe().label).toBe('Copy')
-		expect(copied.describe().description).toBe('Delegates')
-		expect(schema.async).toBe(true)
-		expect(restored.async).toBe(true)
-		expect(restored.describe()).toEqual(schema.describe())
-		expect(validations).toBe(0)
-		expect(() => Reflect.apply(schema.assert, schema, [' ab '])).toThrow(/asynchronous Use/)
-		expect(validations).toBe(0)
-		expect(await restored.assertAsync(' ab ')).toBe('AB')
-		expect(await schema.assertAsync(' ab ')).toBe('AB')
-		expect(await schema.validateAsync(' a ')).toMatchObject({
-			valid: false,
-			error: { errors: [{ path: [], messages: ['Too short'] }] },
-		})
-		expect(base.min(1).describe().uses).toEqual([{ type: 'min', arguments: [1] }])
-	})
-
 	it('does not promote composite capability for available but unapplied async Rules', async () => {
 		const deferred = Rule.from<UseFactory<string, [], true>>({
 			arguments: [],
@@ -450,7 +386,7 @@ if (import.meta.vitest) {
 		expect(await attached.assertAsync('text')).toBe('text')
 	})
 
-	it('propagates composite capability failures and rejects undeclared thenables without retrying', () => {
+	it('propagates composite capability failures before compiling its validator', () => {
 		const failure = new Error('Cannot declare capability')
 		let compilations = 0
 		const composite = Type.composite<SchemaFactory<string, [], false>>(
@@ -470,22 +406,6 @@ if (import.meta.vitest) {
 		expect(compilations).toBe(0)
 		expect(() => factory()).toThrow(failure)
 		expect(compilations).toBe(0)
-
-		let calls = 0
-		const dishonest = Type.composite<SchemaFactory<string, [], false>>(
-			{
-				arguments: [],
-				async: false,
-				compile: () =>
-					(() => {
-						calls += 1
-						return Promise.resolve({ valid: true, value: 'text' })
-					}) as unknown as ValidatorFn<string, false>,
-			},
-			() => false,
-		).use('dishonest')()
-		expect(() => dishonest.assert('text')).toThrow(/thenable/)
-		expect(calls).toBe(1)
 	})
 
 	it('preserves generic child-dependent Type authoring and definition knowledge through metadata', () => {
@@ -519,7 +439,6 @@ if (import.meta.vitest) {
 		expectTypeOf<typeof numeric>().toEqualTypeOf<Schema<number, Record<never, never>, false>>()
 		expectTypeOf<typeof textual>().toEqualTypeOf<Schema<string, Record<never, never>, false>>()
 		expect(copy.guarantee).toBe(original.guarantee)
-		expect(copy.guarantee?.compile(number)(() => true, new ExecutionContext(false))).toBe(false)
 		expect(numeric.validate('42')).toEqual({ valid: true, value: 42 })
 		expect(textual.validate(42)).toEqual({ valid: true, value: '42' })
 		expect('guarantee' in copy.describe()).toBe(false)
@@ -549,42 +468,29 @@ if (import.meta.vitest) {
 		expect(schema.assert('ignored')).toBe('hey')
 		expect('guarantee' in copy.describe()).toBe(false)
 		expect(schema.describe()).toEqual({ type: 'literal', arguments: ['hey'] })
-		expect(copy.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
-		expect(proofs).toBe(2)
 	})
 
-	it('carries composite definition knowledge through metadata and reconstruction without executing it', async () => {
-		const { Language } = await import('./languages.js')
-		const bindings: string[] = []
-		let proofs = 0
-		const composite = Type.composite<SchemaFactory<string, [value: string], false>>(
-			{
-				arguments: [Argument.string()],
-				async: false,
-				compile: (value) => (_input, ctx) => ctx.valid(value),
-				guarantee: Guarantee.finite((value) => {
-					proofs += 1
-					return [value]
-				}),
-			},
-			(value) => {
-				bindings.push(value)
-				return false
-			},
+	it('retains arbitrary-subject schemas in validation-only child arguments and composite delegation', () => {
+		const literalArgument = Argument.string()
+		const validator = new Validator<string, [value: string], false, string>(
+			(value) => (_input, ctx) => ctx.valid(value),
+			false,
+			Guarantee.compare((value) => (provided: string) => value === provided),
 		)
-		const copy = composite.metadata({ label: 'Copy' })
-		const language = Language.from({ types: { literal: copy }, codecs: {} })
-		const schema = language.compile().literal('hey')
-		const restored = language.restore(schema.describe())
-		expect(copy.guarantee).toBe(composite.guarantee)
-		expect(bindings).toEqual(['hey', 'hey'])
-		expect(proofs).toBe(2)
-		expect(schema.assert('ignored')).toBe('hey')
-		expect(await restored.assertAsync('ignored')).toBe('hey')
-		expect(copy.describe()).toEqual({ ...composite.describe(), label: 'Copy' })
-		expect(schema.describe()).toEqual({ type: 'literal', arguments: ['hey'] })
-		expect(restored.describe()).toEqual(schema.describe())
-		expect(copy.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
-		expect(proofs).toBe(3)
+		const child = Schema.from({ type: 'data', validator, arguments: [literalArgument.value('hey')] })
+		const argument = Argument.schema<string>().value(child)
+		expect(argument.value).toBe(child)
+		type Delegating = (
+			child: Schema<string, Record<never, never>, false>,
+		) => SchemaChain<string, Record<never, never>, false>
+		const composite = Type.composite<Delegating>(
+			{
+				arguments: [Argument.schema<string>()],
+				async: false,
+				compile: (child) => (value, ctx) => ctx.run(child, value),
+			},
+			(child) => child.async,
+		)
+		expect(composite.use('delegate')(child).assert('ignored')).toBe('hey')
 	})
 }

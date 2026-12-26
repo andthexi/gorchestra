@@ -1,4 +1,4 @@
-import type { SchemaValue, TypeAuthoring } from '@gorchestra/schema'
+import type { TypeAuthoring } from '@gorchestra/schema'
 import { Type } from '@gorchestra/schema'
 
 import type { LiteralValue } from './__arguments.js'
@@ -20,24 +20,18 @@ export const isType = Type.from<
 })
 
 if (import.meta.vitest) {
-	const { expect, expectTypeOf, it } = import.meta.vitest
+	const { expect, it } = import.meta.vitest
 	const create = isType.use('is')
 
-	it('preserves exact primitive literal types and synchronous rule-free validation', () => {
+	it('accepts matching primitive constants', () => {
 		const number = create(2)
 		const text = create('hello')
 		const truth = create(true)
 		const empty = create(null)
-		expectTypeOf<SchemaValue<typeof number>>().toEqualTypeOf<2>()
-		expectTypeOf<SchemaValue<typeof text>>().toEqualTypeOf<'hello'>()
-		expectTypeOf<SchemaValue<typeof truth>>().toEqualTypeOf<true>()
-		expectTypeOf<SchemaValue<typeof empty>>().toEqualTypeOf<null>()
-		expectTypeOf<typeof number.async>().toEqualTypeOf<false>()
-		expect(isType.rules).toEqual({})
 		expect(number.validate(2)).toEqual({ valid: true, value: 2 })
-		expect(text.assert('hello')).toBe('hello')
-		expect(truth.assert(true)).toBe(true)
-		expect(empty.assert(null)).toBeNull()
+		expect(text.validate('hello')).toEqual({ valid: true, value: 'hello' })
+		expect(truth.validate(true)).toEqual({ valid: true, value: true })
+		expect(empty.validate(null)).toEqual({ valid: true, value: null })
 	})
 
 	it('compares without coercion, retains matching input values, and uses custom messages', () => {
@@ -53,14 +47,7 @@ if (import.meta.vitest) {
 			valid: false,
 			error: { errors: [{ path: [], messages: [''] }] },
 		})
-		const zero = create(0).assert(-0)
-		expect(Object.is(zero, -0)).toBe(true)
-		expect(create(-0).assert(0)).toBe(0)
-	})
-
-	it('refuses invalid bound constants before returning a Schema', async () => {
-		const { ValidationError } = await import('@gorchestra/schema')
-		for (const value of [Infinity, -Infinity, NaN]) expect(() => create(value)).toThrow(ValidationError)
-		expect(() => create(undefined as unknown as LiteralValue)).toThrow(ValidationError)
+		expect(create(0).validate(-0)).toEqual({ valid: true, value: -0 })
+		expect(create(-0).validate(0)).toEqual({ valid: true, value: 0 })
 	})
 }

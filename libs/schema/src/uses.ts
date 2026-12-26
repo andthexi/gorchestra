@@ -178,8 +178,6 @@ if (import.meta.vitest) {
 		expect(use.assert(' text ')).toBe('text')
 		expect(await use.validateAsync(' text ')).toEqual({ valid: true, value: 'text' })
 		expect(await use.assertAsync(' text ')).toBe('text')
-		expect(new ValidationContext(false).run(use, ' text ')).toEqual({ valid: true, value: 'text' })
-		expect(await new ValidationContext(true).run(use, ' text ')).toEqual({ valid: true, value: 'text' })
 		expect(use.metadata({ label: 'Copy' }).assert(' text ')).toBe('text')
 	})
 
@@ -208,9 +206,8 @@ if (import.meta.vitest) {
 		expectTypeOf<typeof use.assert>().toEqualTypeOf<never>()
 		expect(() => Reflect.apply(use.validate, use, ['value'])).toThrow(/asynchronous Use/)
 		expect(() => Reflect.apply(use.assert, use, ['value'])).toThrow(/asynchronous Use/)
-		expect(() => new ValidationContext(false).run(use, 'value')).toThrow(/asynchronous child/)
 		expect(calls).toBe(0)
-		expect(await new ValidationContext(true).run(use, 'value')).toEqual({ valid: true, value: 'value' })
+		expect(await use.validateAsync('value')).toEqual({ valid: true, value: 'value' })
 		expect(calls).toBe(1)
 	})
 
