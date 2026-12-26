@@ -25,13 +25,16 @@ export default defineConfig([
 	},
 	{
 		files: typedFiles,
-		rules: typedRules,
-		settings: {
-			'import-x/resolver-next': [
-				createTypeScriptImportResolver({
-					project: ['tsconfig.json'],
-				}),
+		rules: {
+			...typedRules,
+			'import-x/consistent-type-specifier-style': ['error', 'prefer-inline'],
+			'@typescript-eslint/consistent-type-imports': [
+				'error',
+				{ prefer: 'type-imports', fixStyle: 'inline-type-imports' },
 			],
+		},
+		settings: {
+			'import-x/resolver-next': [createTypeScriptImportResolver({ project: ['tsconfig.json'] })],
 		},
 		languageOptions: {
 			parserOptions: {

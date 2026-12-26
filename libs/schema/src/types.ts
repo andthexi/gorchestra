@@ -12,7 +12,7 @@ import {
 	type SchemaFactory,
 } from './schemas.js'
 import { type UseAuthoring, type UseFactories, type UseFactory, type UseValue } from './uses.js'
-import type { Metadata } from './utils.js'
+import { type Metadata } from './utils.js'
 import { ValidationContext, Validator, type ValidatorFn } from './validators.js'
 
 type TypeRules<Authoring extends UseAuthoring> =

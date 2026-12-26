@@ -1,7 +1,7 @@
 import { v } from 'valleyed'
 
 import { ArgumentValue } from './argumentValues.js'
-import type { Language } from './languages.js'
+import { type Language } from './languages.js'
 import { Schema, type SchemaDescription } from './schemas.js'
 import { assertPipe, catchValidationError, type Metadata } from './utils.js'
 

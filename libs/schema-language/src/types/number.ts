@@ -1,4 +1,4 @@
-import type { TypeAuthoring } from '@gorchestra/schema'
+import { type TypeAuthoring } from '@gorchestra/schema'
 import { Type } from '@gorchestra/schema'
 
 import { errMessage } from '../shared/arguments'

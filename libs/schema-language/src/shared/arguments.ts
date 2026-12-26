@@ -1,11 +1,11 @@
-import type {
-	Runnable,
-	Schema,
-	SchemaDescription,
-	ValidationContext,
-	ValidationPath,
-	ValidationPathError,
-	ValidationResult,
+import {
+	type Runnable,
+	type Schema,
+	type SchemaDescription,
+	type ValidationContext,
+	type ValidationPath,
+	type ValidationPathError,
+	type ValidationResult,
 } from '@gorchestra/schema'
 import { Argument } from '@gorchestra/schema'
 
