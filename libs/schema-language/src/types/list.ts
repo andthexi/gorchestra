@@ -2,7 +2,7 @@ import type { Schema as SchemaInstance, TypeAuthoring } from '@gorchestra/schema
 import { Argument, Type } from '@gorchestra/schema'
 
 import type { ArrayDescriptors } from '../utils/arrays.js'
-import { arrayIndexValue, arrayWithOutputs } from '../utils/arrays.js'
+import { arrayIndexValue } from '../utils/arrays.js'
 import { collectChildren } from '../utils/composite.js'
 import { minimumLength } from './__rules/minimum-length.js'
 
@@ -28,11 +28,7 @@ export const listType = Type.composite<
 					value: arrayIndexValue(value, descriptors, index),
 					path: [index],
 				}))
-				return collectChildren(
-					execution,
-					children,
-					(outputs) => arrayWithOutputs(value, descriptors, new Map(outputs.entries())) as Value[],
-				)
+				return collectChildren(execution, children, (outputs) => outputs as Value[])
 			},
 	},
 	(element) => element.async,
@@ -40,7 +36,8 @@ export const listType = Type.composite<
 
 if (import.meta.vitest) {
 	const { expect, expectTypeOf, it } = import.meta.vitest
-	const { capabilityInputs, invalidResult, syncSchema } = await import('../schema.fixtures.test.js')
+	const { capabilityInputs, invalidResult, protectedArrayFixture, syncSchema } =
+		await import('../schema.fixtures.test.js')
 
 	const use = listType.use('list')
 
@@ -105,47 +102,19 @@ if (import.meta.vitest) {
 		})
 	})
 
-	it('preserves array descriptors and validates indexed getters once when composing list outputs', () => {
-		let reads = 0
-		const metadata = Symbol('metadata')
-		const submitted: unknown[] = []
-		Object.setPrototypeOf(submitted, { inheritedIndex: 'ignored' })
-		Object.defineProperty(submitted, '0', {
-			get: () => ((reads += 1) === 1 ? ' first ' : 'changed on repeat'),
-			enumerable: true,
-			configurable: true,
-		})
-		Object.defineProperty(submitted, '1', {
-			value: ' second ',
-			writable: true,
-			enumerable: true,
-			configurable: true,
-		})
-		Object.defineProperty(submitted, 'label', { value: 'custom', enumerable: false })
-		Object.defineProperty(submitted, metadata, { value: 'symbol', enumerable: false })
-		Object.freeze(submitted)
-		const text = syncSchema<string>('string', (value) =>
-			typeof value === 'string'
-				? { valid: true, value: value.trim() }
-				: invalidResult([{ path: [], messages: ['Must be text'] }]),
-		)
-		const result = use(text).validate(submitted)
+	it.each([Object.freeze, Object.seal, Object.preventExtensions])(
+		'strips extras and returns plain list outputs (%#)',
+		(protect) => {
+			const input = protectedArrayFixture(protect)
+			const text = syncSchema<string>('string', (value) =>
+				typeof value === 'string'
+					? { valid: true, value: value.trim() }
+					: invalidResult([{ path: [], messages: ['Must be text'] }]),
+			)
+			const result = use(text).validate(input.submitted)
 
-		expect(result).toEqual({ valid: true, value: ['first', 'second'] })
-		expect(reads).toBe(1)
-		if (!result.valid) throw new Error('Expected transformed list')
-		expect(result.value).not.toBe(submitted)
-		expect(Object.getPrototypeOf(result.value)).toBe(Object.getPrototypeOf(submitted))
-		expect(Object.getOwnPropertyDescriptor(result.value, '0')).toMatchObject({ value: 'first' })
-		expect(Object.getOwnPropertyDescriptor(result.value, 'label')).toMatchObject({
-			value: 'custom',
-			enumerable: false,
-		})
-		expect(Object.getOwnPropertyDescriptor(result.value, metadata)).toMatchObject({
-			value: 'symbol',
-			enumerable: false,
-		})
-		expect(Object.isFrozen(result.value)).toBe(true)
-		expect(Object.getOwnPropertyDescriptor(submitted, '0')?.get !== undefined).toBe(true)
-	})
+			expect(result).toEqual({ valid: true, value: ['first', 'second'] })
+			input.assertPlainOutput(result)
+		},
+	)
 }

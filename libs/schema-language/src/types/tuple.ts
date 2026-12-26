@@ -2,7 +2,7 @@ import type { Schema as SchemaInstance, SchemaValue, TypeAuthoring } from '@gorc
 import { Argument, Type } from '@gorchestra/schema'
 
 import type { ArrayDescriptors } from '../utils/arrays.js'
-import { arrayIndexValue, arrayWithOutputs } from '../utils/arrays.js'
+import { arrayIndexValue } from '../utils/arrays.js'
 import type { ChildSchema } from '../utils/composite.js'
 import { childArgument, collectChildren } from '../utils/composite.js'
 
@@ -50,12 +50,7 @@ export const tupleType = Type.composite<
 					value: arrayIndexValue(value, descriptors, index),
 					path: [index],
 				}))
-				return collectChildren(
-					execution,
-					children,
-					(outputs) =>
-						arrayWithOutputs(value, descriptors, new Map(outputs.entries())) as TupleValue<Elements>,
-				)
+				return collectChildren(execution, children, (outputs) => outputs as TupleValue<Elements>)
 			},
 	},
 	(elements: readonly ChildSchema[]) => elements.some((element) => element.async),
@@ -63,7 +58,8 @@ export const tupleType = Type.composite<
 
 if (import.meta.vitest) {
 	const { expect, expectTypeOf, it } = import.meta.vitest
-	const { capabilityInputs, invalidResult, syncSchema } = await import('../schema.fixtures.test.js')
+	const { capabilityInputs, invalidResult, protectedArrayFixture, syncSchema } =
+		await import('../schema.fixtures.test.js')
 
 	const use = tupleType.use('tuple')
 
@@ -117,7 +113,7 @@ if (import.meta.vitest) {
 	})
 
 	it('returns new arrays for empty tuples', () => {
-		const tuple = use([] as const)
+		const tuple = use([])
 		const input: unknown[] = []
 		const result = tuple.validate(input)
 
@@ -161,7 +157,7 @@ if (import.meta.vitest) {
 				? { valid: true, value }
 				: invalidResult([{ path: [], messages: ['Must be text'] }]),
 		)
-		const tuple = use([element] as const)
+		const tuple = use([element])
 		expect(tuple.validate([2])).toMatchObject({
 			valid: false,
 			error: { errors: [{ path: [0], messages: ['Must be text'] }] },
@@ -173,40 +169,19 @@ if (import.meta.vitest) {
 		expect(tuple.validate(['ok', 'extra'])).toMatchObject({ valid: false })
 	})
 
-	it('preserves array descriptors and validates indexed getters once when composing tuple outputs', () => {
-		let reads = 0
-		const submitted: unknown[] = []
-		Object.defineProperty(submitted, '0', {
-			get: () => ((reads += 1) === 1 ? ' first ' : 'changed on repeat'),
-			enumerable: true,
-			configurable: true,
-		})
-		Object.defineProperty(submitted, '1', {
-			value: ' second ',
-			writable: true,
-			enumerable: true,
-			configurable: true,
-		})
-		Object.defineProperty(submitted, 'extra', { value: 'retained', enumerable: false })
-		Object.freeze(submitted)
-		const text = syncSchema<string>('string', (value) =>
-			typeof value === 'string'
-				? { valid: true, value: value.trim() }
-				: invalidResult([{ path: [], messages: ['Must be text'] }]),
-		)
-		const result = use([text, text] as const).validate(submitted)
+	it.each([Object.freeze, Object.seal, Object.preventExtensions])(
+		'strips extras and returns plain tuple outputs (%#)',
+		(protect) => {
+			const input = protectedArrayFixture(protect)
+			const text = syncSchema<string>('string', (value) =>
+				typeof value === 'string'
+					? { valid: true, value: value.trim() }
+					: invalidResult([{ path: [], messages: ['Must be text'] }]),
+			)
+			const result = use([text, text]).validate(input.submitted)
 
-		expect(result).toEqual({ valid: true, value: ['first', 'second'] })
-		expect(reads).toBe(1)
-		if (!result.valid) throw new Error('Expected transformed tuple')
-		expect(result.value).not.toBe(submitted)
-		expect(Object.getPrototypeOf(result.value)).toBe(Object.getPrototypeOf(submitted))
-		expect(Object.getOwnPropertyDescriptor(result.value, '0')).toMatchObject({ value: 'first' })
-		expect(Object.getOwnPropertyDescriptor(result.value, 'extra')).toMatchObject({
-			value: 'retained',
-			enumerable: false,
-		})
-		expect(Object.isFrozen(result.value)).toBe(true)
-		expect(Object.getOwnPropertyDescriptor(submitted, '0')?.get !== undefined).toBe(true)
-	})
+			expect(result).toEqual({ valid: true, value: ['first', 'second'] })
+			input.assertPlainOutput(result)
+		},
+	)
 }

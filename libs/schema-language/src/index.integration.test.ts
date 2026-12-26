@@ -1,5 +1,5 @@
-import { Language, Type } from '@gorchestra/schema'
 import type { SchemaDescription, SchemaFactory, SchemaValue } from '@gorchestra/schema'
+import { Language, Type } from '@gorchestra/schema'
 import { expect, expectTypeOf, it } from 'vitest'
 
 import { language, s } from './index.js'
@@ -12,7 +12,7 @@ it('wires the concrete catalog with precise nested values, transformations, and 
 		name: s.string().min(2),
 		values: s.list(s.string()).min(1),
 		count: s.number(),
-		location: s.tuple([s.string(), s.number()] as const).min(2),
+		location: s.tuple([s.string(), s.number()]),
 	})
 	const input = { name: 'Ada', values: ['1'], count: 2, location: ['London', 37] }
 	const output = schema.assert(input)
@@ -94,7 +94,7 @@ it('preserves explicit bound capability through Type metadata and nested reconst
 	const factories = local.compile()
 	const schema = factories
 		.object({
-			items: factories.list(factories.tuple([factories.deferred()] as const)).min(1),
+			items: factories.list(factories.tuple([factories.deferred()])).min(1),
 		})
 		.metadata({ label: 'Complete' })
 	const restored = local.restore(schema.describe())

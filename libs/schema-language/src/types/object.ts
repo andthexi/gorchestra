@@ -39,7 +39,8 @@ export const objectType = Type.composite<
 				const descriptors = Object.getOwnPropertyDescriptors(record)
 				Object.setPrototypeOf(descriptors, null)
 				const schemas: Readonly<Record<string, ChildSchema>> = fields
-				const fieldsWithValues = Object.entries(schemas).map(([key, child]) => {
+				const entries = Object.entries(schemas)
+				const children = entries.map(([key, child]) => {
 					const descriptor = descriptors[key]
 					const childValue: unknown =
 						descriptor === undefined
@@ -49,32 +50,14 @@ export const objectType = Type.composite<
 								: descriptor.get === undefined
 									? undefined
 									: Reflect.get(record, key)
-					return { key, child, descriptor, childValue }
+					return { schema: child, value: childValue, path: [key] }
 				})
-				const children = fieldsWithValues.map(({ key, child, childValue }) => ({
-					schema: child,
-					value: childValue,
-					path: [key],
-				}))
-				return collectChildren(execution, children, (outputs) => {
-					for (const [index, { key, descriptor }] of fieldsWithValues.entries()) {
-						Object.defineProperty(descriptors, key, {
-							value: {
-								value: outputs[index],
-								writable:
-									descriptor === undefined || !('writable' in descriptor) || descriptor.writable,
-								enumerable: descriptor?.enumerable ?? true,
-								configurable: descriptor?.configurable ?? true,
-							},
-							writable: true,
-							enumerable: true,
-							configurable: true,
-						})
-					}
-					const output = Object.create(Reflect.getPrototypeOf(record)) as ObjectValue<Fields>
-					Object.defineProperties(output, descriptors)
-					return output
-				})
+				return collectChildren(
+					execution,
+					children,
+					(outputs) =>
+						Object.fromEntries(entries.map(([key], index) => [key, outputs[index]])) as ObjectValue<Fields>,
+				)
 			},
 	},
 	(fields: Readonly<Record<string, ChildSchema>>) => Object.values(fields).some((field) => field.async),
@@ -159,7 +142,7 @@ if (import.meta.vitest) {
 		}))
 		const object = use({ optional })
 		const empty = use({})
-		const input = {}
+		const input = { extra: true }
 		const result = object.validate(input)
 		const emptyResult = empty.validate(input)
 		const nullPrototypeInput = Object.create(null) as object
@@ -173,17 +156,19 @@ if (import.meta.vitest) {
 			expect(Object.hasOwn(result.value, 'optional')).toBe(true)
 			expect(Object.getPrototypeOf(result.value)).toBe(Object.getPrototypeOf(input))
 		}
-		if (nullPrototypeResult.valid) expect(Object.getPrototypeOf(nullPrototypeResult.value)).toBeNull()
+		expect(nullPrototypeResult).toEqual({ valid: true, value: {} })
+		if (nullPrototypeResult.valid) expect(Object.getPrototypeOf(nullPrototypeResult.value)).toBe(Object.prototype)
 	})
 
-	it('preserves extra descriptors and prototype while reading and materializing declared accessors once', () => {
+	it('strips extras and returns a plain object while reading declared accessors once', () => {
 		let reads = 0
+		let extraReads = 0
 		const metadata = Symbol('metadata')
 		const prototype = { inherited: true }
 		const input = Object.create(prototype) as { name: string; extra: string }
 		Object.defineProperty(input, 'name', {
 			get: () => ((reads += 1) === 1 ? 'value' : 'changed'),
-			enumerable: true,
+			enumerable: false,
 			configurable: true,
 		})
 		Object.defineProperty(input, 'extra', {
@@ -192,28 +177,38 @@ if (import.meta.vitest) {
 			enumerable: false,
 			configurable: false,
 		})
+		Object.defineProperty(input, 'visible', { value: 'extra', enumerable: true })
+		Object.defineProperty(input, 'extraGetter', {
+			get() {
+				extraReads += 1
+				return 'unused'
+			},
+			enumerable: true,
+		})
 		Object.defineProperty(input, metadata, { value: 'symbol', enumerable: false })
+		Object.freeze(input)
 		const name = syncSchema<string>('name', (value) => ({ valid: true, value: String(value) }))
 		const object = use({ name })
 		const result = object.validate(input)
 
-		expect(result).toMatchObject({ valid: true })
+		expect(result).toEqual({ valid: true, value: { name: 'value' } })
 		expect(reads).toBe(1)
+		expect(extraReads).toBe(0)
 		if (!result.valid) throw new Error('Expected a successful object')
 		expect(result.value).not.toBe(input)
-		expect(Object.getPrototypeOf(result.value)).toBe(prototype)
-		expect(Object.getOwnPropertyDescriptor(result.value, 'name')).toMatchObject({
+		expect(Object.getPrototypeOf(result.value)).toBe(Object.prototype)
+		expect(Reflect.ownKeys(result.value)).toEqual(['name'])
+		expect(Object.getOwnPropertyDescriptor(result.value, 'name')).toEqual({
 			value: 'value',
+			writable: true,
 			enumerable: true,
+			configurable: true,
 		})
-		expect(Object.getOwnPropertyDescriptor(result.value, 'extra')).toEqual({
-			value: 'hidden',
-			writable: false,
-			enumerable: false,
-			configurable: false,
-		})
-		expect(Reflect.get(result.value, metadata)).toBe('symbol')
+		expect(Reflect.has(result.value, 'inherited')).toBe(false)
+		expect(Object.isExtensible(result.value)).toBe(true)
 		expect(Object.getOwnPropertyDescriptor(input, 'name')).toHaveProperty('get')
+		expect(Object.hasOwn(input, 'extra')).toBe(true)
+		expect(Object.isFrozen(input)).toBe(true)
 	})
 
 	it('preserves transformed and defaulted own __proto__ fields without changing the output prototype', async () => {
@@ -227,7 +222,7 @@ if (import.meta.vitest) {
 		for (const [input, expected] of [
 			[supplied, 'value'],
 			[{}, 'default'],
-		] as const) {
+		]) {
 			const result = await schema.validateAsync(input)
 			expect(result.valid).toBe(true)
 			if (!result.valid) throw new Error('Expected a successful transformed object')

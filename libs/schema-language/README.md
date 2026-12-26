@@ -1,6 +1,6 @@
 # @gorchestra/schema-language
 
-`@gorchestra/schema-language` is the private ESM package for shared Gorchestra Types, Rules, and codecs. It builds on the generic [`@gorchestra/schema`](../schema/README.md) framework and exports a `language` singleton with inferred factories `s`. The concrete catalog contains `string`, `number`, `list`, `tuple`, and `object`, with a `min` Use available on strings, lists, and tuples. It provides no protocol, reference, child-request, acquisition, or envelope validation catalog.
+`@gorchestra/schema-language` is the private ESM package for shared Gorchestra Types, Rules, and codecs. It builds on the generic [`@gorchestra/schema`](../schema/README.md) framework and exports a `language` singleton with inferred factories `s`. The concrete catalog contains `string`, `number`, `list`, `tuple`, and `object`, with a `min` Use available on strings and lists. It provides no protocol, reference, child-request, acquisition, or envelope validation catalog.
 
 ## Authoring and validation
 
@@ -18,7 +18,7 @@ const restored = language.restore(schema.describe())
 await restored.assertAsync({ name: 'Ada', tags: ['math'], location: ['London', 37] })
 ```
 
-Primitive string validation accepts strings without implicit trimming; number validation accepts finite numbers. Composite validation preserves successful child transformations and returns new containers without mutating submitted values. Object preserves prototypes, extra own properties, and property descriptors. List and Tuple validate every position, including holes as undefined, and materialize successful child outputs as own elements. Tuple validates exact length.
+Primitive string validation accepts strings without implicit trimming; number validation accepts finite numbers. Composite validation preserves successful child transformations and returns fresh ordinary containers without mutating submitted values. Object returns only declared fields; List and Tuple return only validated indexed items. Extra properties and symbols are dropped, and source prototypes, property attributes, and frozen/sealed/non-extensible state are not copied. Declared accessors are read once per input snapshot. List and Tuple validate every position, including holes as undefined, and materialize successful child outputs as own elements. Tuple validates exact length. No extra-property preservation option is currently exposed.
 
 Validation results are `{ valid: true, value }` or `{ valid: false, error: ValidationError }`; inspect `error.errors` for structured `path` and `messages` entries. Composite failures retain complete nested paths and execute later children even after an earlier returned failure. A child failure remains invalid even when its diagnostic list is empty. Thrown exceptions and rejected promises remain exceptions, not returned validation failures.
 
