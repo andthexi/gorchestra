@@ -1,10 +1,12 @@
 import { v } from 'valleyed'
 
 import { ArgumentValue } from './argumentValues.js'
-import { type Acceptance } from './guarantees.js'
-import { type Language } from './languages.js'
-import { Schema, type SchemaDescription } from './schemas.js'
-import { assertPipe, catchValidationError, type Metadata } from './utils.js'
+import type { Acceptance } from './guarantees.js'
+import type { Language } from './languages.js'
+import { Schema } from './schemas.js'
+import type { SchemaDescription } from './schemas.js'
+import { assertPipe, catchValidationError } from './utils.js'
+import type { Metadata } from './utils.js'
 
 export type ArgumentDescription = Metadata & {
 	type: string

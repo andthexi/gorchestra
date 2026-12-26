@@ -1,11 +1,12 @@
 import { v } from 'valleyed'
 
-import { type Codec } from './codecs.js'
-import { type Acceptance } from './guarantees.js'
-import { type RuleInstance } from './rules.js'
-import { Schema, type SchemaDescription } from './schemas.js'
-import { type Type, type TypeDescription, type TypeInstance } from './types.js'
-import { type Use, type UseDescription, type UseFactories } from './uses.js'
+import type { Codec } from './codecs.js'
+import type { Acceptance } from './guarantees.js'
+import type { RuleInstance } from './rules.js'
+import { Schema } from './schemas.js'
+import type { SchemaDescription } from './schemas.js'
+import type { Type, TypeDescription, TypeInstance } from './types.js'
+import type { Use, UseDescription, UseFactories } from './uses.js'
 import { assertPipe } from './utils.js'
 
 type CompiledLanguage<Types extends Record<string, TypeInstance>> = {

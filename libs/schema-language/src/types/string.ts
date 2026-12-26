@@ -1,4 +1,4 @@
-import { type TypeAuthoring } from '@gorchestra/schema'
+import type { TypeAuthoring } from '@gorchestra/schema'
 import { Type } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'

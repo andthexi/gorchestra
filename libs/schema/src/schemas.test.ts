@@ -5,9 +5,12 @@ import { Argument } from './arguments.js'
 import { ArgumentValue } from './argumentValues.js'
 import { Rule } from './rules.js'
 import { Schema } from './schemas.js'
-import { Type, type TypeAuthoring } from './types.js'
-import { Use, type UseFactory } from './uses.js'
-import { Validator, type Runnable, type ValidatorFn } from './validators.js'
+import { Type } from './types.js'
+import type { TypeAuthoring } from './types.js'
+import { Use } from './uses.js'
+import type { UseFactory } from './uses.js'
+import { Validator } from './validators.js'
+import type { Runnable, ValidatorFn } from './validators.js'
 
 const text = new Validator<string, [], false>(
 	() => (value, ctx) =>

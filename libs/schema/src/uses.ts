@@ -1,14 +1,9 @@
-import { type ArgumentValue } from './argumentValues.js'
+import type { ArgumentValue } from './argumentValues.js'
 import { ExecutionContext } from './execution.js'
-import { type Acceptance, type ProofFn } from './guarantees.js'
-import { type Metadata } from './utils.js'
-import {
-	ValidationContext,
-	type Runnable,
-	type ValidationResult,
-	type Validator,
-	type ValidatorFn,
-} from './validators.js'
+import type { Acceptance, ProofFn } from './guarantees.js'
+import type { Metadata } from './utils.js'
+import { ValidationContext } from './validators.js'
+import type { Runnable, ValidationResult, Validator, ValidatorFn } from './validators.js'
 
 export type UseDescription = Metadata & { type: string; arguments?: unknown[] }
 

@@ -1,12 +1,14 @@
-import { v, type Pipe } from 'valleyed'
+import { v } from 'valleyed'
+import type { Pipe } from 'valleyed'
 
 import { Argument } from './arguments.js'
 import { ExecutionContext } from './execution.js'
 import { Guarantee } from './guarantees.js'
 import { Rule } from './rules.js'
-import { type SchemaChain, type SchemaFactory } from './schemas.js'
-import { Type, type TypeAuthoring } from './types.js'
-import { type ValidationResult, type ValidatorFn } from './validators.js'
+import type { SchemaChain, SchemaFactory } from './schemas.js'
+import { Type } from './types.js'
+import type { TypeAuthoring } from './types.js'
+import type { ValidationResult, ValidatorFn } from './validators.js'
 
 function pipeValidator<Value>(pipe: Pipe<Value, Value>): ValidatorFn<Value, false> {
 	return (value, ctx) => {

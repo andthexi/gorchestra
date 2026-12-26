@@ -2,16 +2,13 @@ import { expect, expectTypeOf, it } from 'vitest'
 
 import { Argument } from './arguments.js'
 import { ExecutionContext } from './execution.js'
-import { Guarantee, type Acceptance } from './guarantees.js'
+import { Guarantee } from './guarantees.js'
+import type { Acceptance } from './guarantees.js'
 import { Schema } from './schemas.js'
-import { Use, type UseDefinition } from './uses.js'
-import {
-	ValidationContext,
-	ValidationError,
-	Validator,
-	type ValidationPathError,
-	type ValidationResult,
-} from './validators.js'
+import { Use } from './uses.js'
+import type { UseDefinition } from './uses.js'
+import { ValidationContext, ValidationError, Validator } from './validators.js'
+import type { ValidationPathError, ValidationResult } from './validators.js'
 
 it('inherits the common execution engine while preserving validation context construction', async () => {
 	const sync = new ValidationContext(false)

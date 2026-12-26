@@ -5,10 +5,13 @@ import { Argument } from './arguments.js'
 import { Codec } from './codecs.js'
 import { Language } from './languages.js'
 import { Rule } from './rules.js'
-import { Schema, type SchemaFactory, type SchemaChain } from './schemas.js'
-import { Type, type TypeAuthoring } from './types.js'
-import { type Use, type UseFactory } from './uses.js'
-import { ValidationError, type ValidationPathError, type ValidationResult, type ValidatorFn } from './validators.js'
+import { Schema } from './schemas.js'
+import type { SchemaFactory, SchemaChain } from './schemas.js'
+import { Type } from './types.js'
+import type { TypeAuthoring } from './types.js'
+import type { Use, UseFactory } from './uses.js'
+import { ValidationError } from './validators.js'
+import type { ValidationPathError, ValidationResult, ValidatorFn } from './validators.js'
 
 const minimum = Rule.from<UseFactory<string, [minimum: number, message?: string], false>>({
 	label: 'Minimum length',

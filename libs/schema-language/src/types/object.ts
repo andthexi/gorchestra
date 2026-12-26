@@ -1,12 +1,8 @@
-import {
-	type Schema as SchemaInstance,
-	type SchemaValue,
-	type TypeAuthoring,
-	type ValidatorFn,
-} from '@gorchestra/schema'
+import type { Schema as SchemaInstance, SchemaValue, TypeAuthoring, ValidatorFn } from '@gorchestra/schema'
 import { Argument, Type } from '@gorchestra/schema'
 
-import { childArgument, collectChildren, type ChildSchema } from '../shared/arguments.js'
+import { childArgument, collectChildren } from '../shared/arguments.js'
+import type { ChildSchema } from '../shared/arguments.js'
 
 type ObjectValue<Fields extends Record<string, ChildSchema>> = {
 	-readonly [Key in keyof Fields]: SchemaValue<Fields[Key]>

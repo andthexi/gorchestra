@@ -1,21 +1,25 @@
-import { PipeError, v, type Pipe } from 'valleyed'
+import { PipeError, v } from 'valleyed'
+import type { Pipe } from 'valleyed'
 
-import { Argument, type ArgumentLanguage } from './arguments.js'
-import { type ArgumentValues } from './argumentValues.js'
-import { type Acceptance } from './guarantees.js'
-import { Rule, type RuleDefinition, type RuleDescription, type RuleInstance } from './rules.js'
-import {
-	Schema,
-	type SchemaAuthoring,
-	type SchemaChain,
-	type SchemaDescription,
-	type SchemaFactories,
-	type SchemaFactory,
-	type SchemaValue,
+import { Argument } from './arguments.js'
+import type { ArgumentLanguage } from './arguments.js'
+import type { ArgumentValues } from './argumentValues.js'
+import type { Acceptance } from './guarantees.js'
+import { Rule } from './rules.js'
+import type { RuleDefinition, RuleDescription, RuleInstance } from './rules.js'
+import { Schema } from './schemas.js'
+import type {
+	SchemaAuthoring,
+	SchemaChain,
+	SchemaDescription,
+	SchemaFactories,
+	SchemaFactory,
+	SchemaValue,
 } from './schemas.js'
-import { type UseAuthoring, type UseFactories, type UseFactory, type UseValue } from './uses.js'
-import { type Metadata } from './utils.js'
-import { ValidationContext, Validator, type ValidatorFn } from './validators.js'
+import type { UseAuthoring, UseFactories, UseFactory, UseValue } from './uses.js'
+import type { Metadata } from './utils.js'
+import { ValidationContext, Validator } from './validators.js'
+import type { ValidatorFn } from './validators.js'
 
 type TypeRules<Authoring extends UseAuthoring> =
 	SchemaFactories<ReturnType<Authoring>> extends infer Factories extends UseFactories<unknown>

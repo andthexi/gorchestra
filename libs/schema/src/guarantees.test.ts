@@ -1,7 +1,8 @@
 import { expect, expectTypeOf, it } from 'vitest'
 
 import { ExecutionContext } from './execution.js'
-import { Guarantee, type Acceptance, type ProofCompiler, type ProofFn } from './guarantees.js'
+import { Guarantee } from './guarantees.js'
+import type { Acceptance, ProofCompiler, ProofFn } from './guarantees.js'
 
 type NumberOutputs = Readonly<{ minimum: number; maximum: number }>
 

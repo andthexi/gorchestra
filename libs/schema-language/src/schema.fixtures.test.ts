@@ -1,4 +1,5 @@
-import { Schema, ValidationContext, Validator, type ValidationPathError, type ValidatorFn } from '@gorchestra/schema'
+import { Schema, ValidationContext, Validator } from '@gorchestra/schema'
+import type { ValidationPathError, ValidatorFn } from '@gorchestra/schema'
 
 export function syncSchema<Value>(type: string, validate: ValidatorFn<Value, false>) {
 	return Schema.from({ type, validator: new Validator<Value, [], false>(() => validate, false), arguments: [] })

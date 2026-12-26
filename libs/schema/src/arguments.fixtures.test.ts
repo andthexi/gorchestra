@@ -1,9 +1,10 @@
 import { v } from 'valleyed'
 
 import { Argument } from './arguments.js'
-import { type Acceptance } from './guarantees.js'
-import { type Schema, type SchemaDescription } from './schemas.js'
-import { assertPipe, type Metadata } from './utils.js'
+import type { Acceptance } from './guarantees.js'
+import type { Schema, SchemaDescription } from './schemas.js'
+import { assertPipe } from './utils.js'
+import type { Metadata } from './utils.js'
 
 export class MaybeString extends Argument<string | undefined, string | undefined, true> {
 	constructor(metadata: Metadata = {}) {

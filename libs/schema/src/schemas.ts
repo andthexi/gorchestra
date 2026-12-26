@@ -1,19 +1,8 @@
-import { type Acceptance } from './guarantees.js'
-import {
-	Use,
-	type UseAuthoring,
-	type UseDescription,
-	type UseDefinition,
-	type UseFactories,
-	type UseInstance,
-} from './uses.js'
-import { type Metadata } from './utils.js'
-import {
-	type ValidationContext,
-	type ValidationPathError,
-	type ValidationResult,
-	type ValidatorFn,
-} from './validators.js'
+import type { Acceptance } from './guarantees.js'
+import { Use } from './uses.js'
+import type { UseAuthoring, UseDescription, UseDefinition, UseFactories, UseInstance } from './uses.js'
+import type { Metadata } from './utils.js'
+import type { ValidationContext, ValidationPathError, ValidationResult, ValidatorFn } from './validators.js'
 
 export type SchemaDescription = UseDescription & { uses?: UseDescription[] }
 export type SchemaAuthoring = UseAuthoring<

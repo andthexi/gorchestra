@@ -1,5 +1,5 @@
 import { ExecutionContext } from './execution.js'
-import { type Guarantee, type ProofCompiler } from './guarantees.js'
+import type { Guarantee, ProofCompiler } from './guarantees.js'
 
 export type ValidationPath = (string | number)[]
 export type ValidationPathError = Readonly<{ path: ValidationPath; messages: string[] }>

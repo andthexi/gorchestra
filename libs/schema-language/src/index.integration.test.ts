@@ -1,4 +1,5 @@
-import { Language, Type, type SchemaDescription, type SchemaFactory, type SchemaValue } from '@gorchestra/schema'
+import { Language, Type } from '@gorchestra/schema'
+import type { SchemaDescription, SchemaFactory, SchemaValue } from '@gorchestra/schema'
 import { expect, expectTypeOf, it } from 'vitest'
 
 import { language, s } from './index.js'

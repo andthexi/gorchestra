@@ -1,4 +1,5 @@
-import { Argument, Rule, type RuleAuthoring } from '@gorchestra/schema'
+import { Argument, Rule } from '@gorchestra/schema'
+import type { RuleAuthoring } from '@gorchestra/schema'
 
 import { errMessage } from '../shared/arguments'
 import { lengthyType } from '../shared/arrays'

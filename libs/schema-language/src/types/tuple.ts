@@ -1,9 +1,10 @@
-import { type Schema as SchemaInstance, type SchemaValue, type TypeAuthoring } from '@gorchestra/schema'
+import type { Schema as SchemaInstance, SchemaValue, TypeAuthoring } from '@gorchestra/schema'
 import { Argument, Type } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
-import { childArgument, collectChildren, type ChildSchema } from '../shared/arguments.js'
-import { type ArrayDescriptors } from '../shared/arrays.js'
+import { childArgument, collectChildren } from '../shared/arguments.js'
+import type { ChildSchema } from '../shared/arguments.js'
+import type { ArrayDescriptors } from '../shared/arrays.js'
 import { arrayIndexValue, arrayWithOutputs } from '../shared/arrays.js'
 
 type TupleValue<Elements extends readonly ChildSchema[]> = {

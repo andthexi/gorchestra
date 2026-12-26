@@ -1,12 +1,17 @@
-import { v, type Pipe } from 'valleyed'
+import { v } from 'valleyed'
+import type { Pipe } from 'valleyed'
 
-import { Argument, type ArgumentDescription, type ArgumentLanguage } from './arguments.js'
-import { type ArgumentValue, type ArgumentValues } from './argumentValues.js'
-import { type Acceptance, type Guarantee, type ProofCompiler } from './guarantees.js'
-import { type Schema } from './schemas.js'
-import { Use, type UseAuthoring, type UseDescription, type UseFactory, type UseValue } from './uses.js'
-import { catchValidationError, type Metadata } from './utils.js'
-import { ValidationContext, Validator, type ValidatorFn } from './validators.js'
+import { Argument } from './arguments.js'
+import type { ArgumentDescription, ArgumentLanguage } from './arguments.js'
+import type { ArgumentValue, ArgumentValues } from './argumentValues.js'
+import type { Acceptance, Guarantee, ProofCompiler } from './guarantees.js'
+import type { Schema } from './schemas.js'
+import { Use } from './uses.js'
+import type { UseAuthoring, UseDescription, UseFactory, UseValue } from './uses.js'
+import { catchValidationError } from './utils.js'
+import type { Metadata } from './utils.js'
+import { ValidationContext, Validator } from './validators.js'
+import type { ValidatorFn } from './validators.js'
 
 type DescribedValue = Parameters<Argument<unknown>['restore']>[0]
 

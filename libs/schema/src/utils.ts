@@ -1,4 +1,4 @@
-import { type Pipe, type PipeFn } from 'valleyed'
+import type { Pipe, PipeFn } from 'valleyed'
 import { PipeError, v } from 'valleyed'
 
 import { ValidationError } from './validators.js'
