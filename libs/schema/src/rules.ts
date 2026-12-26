@@ -323,10 +323,12 @@ if (import.meta.vitest) {
 	})
 
 	it('retains a generic authoring signature through metadata copies', async () => {
+		const { Guarantee } = await import('./guarantees.js')
 		type Delegate = <Value>(child: Schema<Value, Record<never, never>, false>) => Use<Value, true>
 		const delegate = Rule.from<Delegate>({
 			arguments: [Argument.schema()],
 			async: true,
+			guarantee: Guarantee.compare(() => () => false),
 			compile:
 				<Value>(child: Schema<Value, Record<never, never>, false>): ValidatorFn<Value, true> =>
 				async (value, ctx) => {
@@ -353,10 +355,13 @@ if (import.meta.vitest) {
 			arguments: [],
 			availableUses: {},
 		})
-		const author = delegate.metadata({ label: 'Copied' }).use('delegate')
+		const copy = delegate.metadata({ label: 'Copied' })
+		const author = copy.use('delegate')
 		const numeric = author(number)
 		const textual = author(text)
 
+		expect(copy.guarantee).toBe(delegate.guarantee)
+		expect(copy.guarantee?.compile(number)(() => true, new ValidationContext(false))).toBe(false)
 		expectTypeOf<typeof numeric>().toEqualTypeOf<Use<number, true>>()
 		expectTypeOf<typeof textual>().toEqualTypeOf<Use<string, true>>()
 		expect(await numeric.compile()('37', new ValidationContext(true))).toEqual({ valid: true, value: 37 })

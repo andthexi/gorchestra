@@ -4,7 +4,6 @@
 
 - `libs/schema` is the private ESM `@gorchestra/schema` workspace package: a reusable authoring, validation, and reconstruction building block with no concrete Type, Rule, or Codec catalog. Keep its documentation independent of higher-level packages and consumer catalogs.
 - `src/index.ts` owns the public package surface; export consumer contracts, not implementation helpers or fixtures. Follow the [framework context](../../docs/schema/CONTEXT.md), [compilation decision](../../docs/schema/adr/2026-12-23-0729-unified-validator-compilation.md), and [project rules](../../docs/RULES.md).
-- `src/redesign-guarantee` is a separately owned prototype, not part of the public facade. Do not modify, stage, or integrate it without explicit operator authorization.
 
 ## Implementation boundaries
 
@@ -31,5 +30,5 @@
 
 ## Verification
 
-- Use `pnpm --filter @gorchestra/schema test` for the complete package suite. Root typecheck, lint, sequential workspace tests, formatting, and Fallow with an explicit base remain the full quality gates; report prototype or consumer failures without changing unrelated code or weakening checks.
+- Use `pnpm --filter @gorchestra/schema test` for the complete package suite. Root typecheck, lint, sequential workspace tests, formatting, and Fallow with an explicit base remain the full quality gates; report consumer failures without changing unrelated code or weakening checks.
 - After documentation-only changes, check local links and run root `pnpm format`.

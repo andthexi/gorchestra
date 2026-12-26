@@ -92,6 +92,22 @@ it('preserves optional argument tuples and omitted versus explicitly supplied un
 	expect(lengths).toEqual([1, 2, 2])
 })
 
+it('retains array-based proof subjects without converting them into acceptance callbacks', () => {
+	const guarantee: Guarantee<ProofCompiler<[minimum: number], readonly number[]>> = Guarantee.compare(
+		(minimum) => (provided) => {
+			for (const value of provided) {
+				if (!(value >= minimum)) return false
+			}
+			return true
+		},
+	)
+	const proof = guarantee.compile(10)
+	expectTypeOf<typeof proof>().toEqualTypeOf<ProofFn<readonly number[]>>()
+	expect(proof([42, 50], new ExecutionContext(false))).toBe(true)
+	expect(proof([2, 42], new ExecutionContext(false))).toBe(false)
+	expect(proof([], new ExecutionContext(false))).toBe(true)
+})
+
 it('supports zero-argument proofs without inventing a provided parameter', () => {
 	const universal = Guarantee.compare(() => () => true)
 	const proof = universal.compile()

@@ -8,6 +8,7 @@ import { Guarantee } from './guarantees.js'
 import type { Acceptance, ProofCompiler } from './guarantees.js'
 import { Language } from './languages.js'
 import { Rule } from './rules.js'
+import type { RuleDefinition } from './rules.js'
 import type { Schema, SchemaDescription, SchemaFactory } from './schemas.js'
 import { Type } from './types.js'
 import type { UseDescription, UseFactory } from './uses.js'
@@ -202,46 +203,132 @@ it('inherits nested argument restoration through Type metadata copies without co
 })
 
 it('owns acceptance-compatible Rule knowledge with inferred arguments and preserves its identity in metadata', () => {
+	type Authoring = UseFactory<string, [value: string, suffix?: string], false>
 	const bindings: [value: string, suffix?: string][] = []
-	const rule = Rule.from<UseFactory<string, [value: string, suffix?: string], false>>({
+	let validationCompilations = 0
+	const definition: RuleDefinition<Authoring> = {
 		label: 'Original',
 		arguments: [Argument.string(), new MaybeString()],
 		async: false,
-		compile: (value, suffix) => (_input, ctx) => ctx.valid(value + (suffix ?? '')),
+		compile: (value, suffix) => {
+			validationCompilations += 1
+			return (_input, ctx) => ctx.valid(value + (suffix ?? ''))
+		},
 		guarantee: Guarantee.finite((...args) => {
 			bindings.push(args)
 			return [args[0] + (args[1] ?? '')]
 		}),
-	})
+	}
+	const guarantee = definition.guarantee
+	const rule = Rule.from<Authoring>(definition)
 	const copy = rule.metadata({ label: 'Copy' }).metadata({ description: 'Bound constant' })
+	definition.guarantee = Guarantee.compare(() => () => false)
 	const ctx = new ExecutionContext(false)
+	expectTypeOf<typeof copy>().toEqualTypeOf<Rule<Authoring>>()
 	expectTypeOf<typeof rule.guarantee>().toEqualTypeOf<
 		Guarantee<ProofCompiler<[value: string, suffix?: string], Acceptance<unknown>>> | undefined
 	>()
-	expect(copy.guarantee).toBe(rule.guarantee)
+	expect(copy).not.toBe(rule)
+	expect(rule.guarantee).toBe(guarantee)
+	expect(copy.guarantee).toBe(guarantee)
 	expect(bindings).toEqual([])
+	expect(validationCompilations).toBe(0)
 	expect(copy.describe()).toEqual({ ...rule.describe(), label: 'Copy', description: 'Bound constant' })
+	expect(rule.describe().label).toBe('Original')
+	expect('guarantee' in rule.describe()).toBe(false)
 	expect('guarantee' in copy.describe()).toBe(false)
-	const use = copy.use('constant')('hey')
-	expect(use.assert('ignored')).toBe('hey')
-	expect('guarantee' in use).toBe(false)
-	expect(bindings).toEqual([['hey']])
 	expect(copy.guarantee?.compile('hey')((value) => value === 'hey', ctx)).toBe(true)
 	expect(copy.guarantee?.compile('hey', undefined)((value) => value === 'hey', ctx)).toBe(true)
 	expect(copy.guarantee?.compile('hey', '!')((value) => value === 'hey', ctx)).toBe(false)
-	expect(bindings).toEqual([['hey'], ['hey'], ['hey', undefined], ['hey', '!']])
+	expect(bindings).toEqual([['hey'], ['hey', undefined], ['hey', '!']])
+	expect(validationCompilations).toBe(0)
+	const use = copy.use('constant')('hey')
+	expect(use.assert('ignored')).toBe('hey')
+	expect(use.guarantees(use)).toBe(true)
+	expect('guarantee' in use).toBe(false)
+	expect(bindings).toEqual([['hey'], ['hey', undefined], ['hey', '!'], ['hey']])
+	expect(validationCompilations).toBe(1)
 	expect(copy.compile('hey')('ignored', new ValidationContext(false))).toEqual({ valid: true, value: 'hey' })
+	expect(validationCompilations).toBe(2)
 })
 
 it('preserves absent Rule knowledge without inventing a proof or changing validation', () => {
+	let validationCompilations = 0
 	const rule = Rule.from<UseFactory<string, [], false>>({
 		arguments: [],
 		async: false,
-		compile: () => (value, ctx) => ctx.valid(String(value)),
+		compile: () => {
+			validationCompilations += 1
+			return (value, ctx) => ctx.valid(String(value))
+		},
 	})
 	const copy = rule.metadata({ label: 'Copy' })
 	expect(rule.guarantee).toBeUndefined()
 	expect(copy.guarantee).toBeUndefined()
+	expect(rule.guarantee?.compile()).toBeUndefined()
+	expect(copy.guarantee?.compile()).toBeUndefined()
+	expect(validationCompilations).toBe(0)
 	expect(copy.use('text')().assert(42)).toBe('42')
+	expect(validationCompilations).toBe(1)
 	expect(copy.describe()).toEqual({ label: 'Copy' })
+})
+
+it('propagates Rule proof compiler exceptions through metadata without compiling validation or retrying', () => {
+	const failure = new Error('Cannot compile Rule guarantee')
+	let proofs = 0,
+		validations = 0
+	const rule = Rule.from<UseFactory<number, [literal: number], false>>({
+		arguments: [Argument.number()],
+		async: false,
+		guarantee: Guarantee.compare(() => {
+			proofs += 1
+			throw failure
+		}),
+		compile: (literal) => {
+			validations += 1
+			return (_value, ctx) => ctx.valid(literal)
+		},
+	})
+	const copy = rule.metadata({ label: 'Copy' })
+	expect(proofs).toBe(0)
+	expect(validations).toBe(0)
+	let thrown: unknown
+	try {
+		copy.guarantee?.compile(42)
+	} catch (error) {
+		thrown = error
+	}
+	expect(thrown).toBe(failure)
+	expect(proofs).toBe(1)
+	expect(validations).toBe(0)
+})
+
+it('propagates bound Rule proof exceptions through metadata without retrying', () => {
+	const failure = new Error('Cannot resolve Rule guarantee')
+	let proofs = 0,
+		validations = 0
+	const rule = Rule.from<UseFactory<number, [literal: number], false>>({
+		arguments: [Argument.number()],
+		async: false,
+		guarantee: Guarantee.compare(() => () => {
+			proofs += 1
+			throw failure
+		}),
+		compile: (literal) => {
+			validations += 1
+			return (_value, ctx) => ctx.valid(literal)
+		},
+	})
+	const proof = rule.metadata({ label: 'Copy' }).guarantee?.compile(42)
+	if (!proof) throw new Error('Expected a bound Rule proof')
+	expect(proofs).toBe(0)
+	let thrown: unknown
+	try {
+		proof(() => true, new ExecutionContext(false))
+	} catch (error) {
+		thrown = error
+	}
+	expect(thrown).toBe(failure)
+	expect(proofs).toBe(1)
+	expect(validations).toBe(0)
 })

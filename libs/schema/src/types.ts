@@ -269,6 +269,8 @@ if (import.meta.vitest) {
 		expect(copy).toBeInstanceOf(Type)
 		expect(copy.rules).toEqual({})
 		expect(copy.describe()).toEqual({ label: 'Empty' })
+		expect(copy.guarantee).toBeUndefined()
+		expect(copy.guarantee?.compile()).toBeUndefined()
 	})
 
 	it('creates a Type with an omitted Rule registry through its factory', () => {
@@ -484,6 +486,43 @@ if (import.meta.vitest) {
 		).use('dishonest')()
 		expect(() => dishonest.assert('text')).toThrow(/thenable/)
 		expect(calls).toBe(1)
+	})
+
+	it('preserves generic child-dependent Type authoring and definition knowledge through metadata', () => {
+		type Delegate = <Value>(
+			child: Schema<Value, Record<never, never>, false>,
+		) => Schema<Value, Record<never, never>, false>
+		const original = Type.from<Delegate>({
+			arguments: [Argument.schema()],
+			async: false,
+			guarantee: Guarantee.compare(() => () => false),
+			compile:
+				<Value>(child: Schema<Value, Record<never, never>, false>): ValidatorFn<Value, false> =>
+				(value, ctx) =>
+					ctx.run(child, value),
+		})
+		const copy = original.metadata({ label: 'Copied' })
+		const number = Type.from<SchemaFactory<number, [], false>>({
+			arguments: [],
+			async: false,
+			compile: () => (value, ctx) => ctx.valid(Number(value)),
+		}).use('number')()
+		const text = Type.from<SchemaFactory<string, [], false>>({
+			arguments: [],
+			async: false,
+			compile: () => (value, ctx) => ctx.valid(String(value)),
+		}).use('text')()
+		const author = copy.use('delegate')
+		const numeric = author(number)
+		const textual = author(text)
+
+		expectTypeOf<typeof numeric>().toEqualTypeOf<Schema<number, Record<never, never>, false>>()
+		expectTypeOf<typeof textual>().toEqualTypeOf<Schema<string, Record<never, never>, false>>()
+		expect(copy.guarantee).toBe(original.guarantee)
+		expect(copy.guarantee?.compile(number)(() => true, new ExecutionContext(false))).toBe(false)
+		expect(numeric.validate('42')).toEqual({ valid: true, value: 42 })
+		expect(textual.validate(42)).toEqual({ valid: true, value: '42' })
+		expect('guarantee' in copy.describe()).toBe(false)
 	})
 
 	it('preserves generic Type authoring and Guarantee identity while binding knowledge once', () => {
