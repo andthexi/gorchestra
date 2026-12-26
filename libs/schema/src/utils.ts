@@ -12,7 +12,11 @@ export const assertPipe = <I, O>(pipe: Pipe<I, O>, value: unknown): O => {
 			return result.value
 		case false: {
 			const messages = new Map<string, string[]>()
-			for (const error of result.error.messages) messages.getOrInsert(error.path ?? '', []).push(error.message)
+			for (const error of result.error.messages) {
+				const path = error.path ?? ''
+				if (!messages.has(path)) messages.set(path, [])
+				messages.get(path)!.push(error.message)
+			}
 			throw new ValidationError(
 				Array.from(messages, ([path, messages]) => ({
 					path: path ? path.split('.') : [],
