@@ -1,4 +1,4 @@
-import type { AnyNode } from '../node/index.js'
+import type { Node } from '../node/index.js'
 
 export type PackageMetadata = { id: string; description: string; defaultVersion: string }
 export type PackageVersionMetadata = { version: string; description: string }
@@ -19,5 +19,5 @@ export abstract class Source {
 		packageId: string,
 		version: string,
 		nodeName: string,
-	): Promise<SourceResult<AnyNode, 'package' | 'version' | 'node'>>
+	): Promise<SourceResult<Node, 'package' | 'version' | 'node'>>
 }

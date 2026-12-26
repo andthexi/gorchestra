@@ -1,6 +1,7 @@
-import { PipeError, v, type PipeInput } from 'valleyed'
+import { PipeError, v } from 'valleyed'
+import type { PipeInput } from 'valleyed'
 
-import type { JSONValue } from './index.js'
+import type { ChildRequest } from './index.js'
 
 export const nonblankStringPipe = v
 	.string()
@@ -47,10 +48,19 @@ export const pinnedNodeReferencePipe = strictObjectPipe({
 })
 
 const childRequestPipe = strictObjectPipe({
-	node: nodeReferencePipe,
-	input: v.optional(v.any<JSONValue>()),
+	node: v.or([nodeReferencePipe, pinnedNodeReferencePipe]),
+	input: v.optional(v.any<unknown>()),
 })
 
 export const childRequestsPipe = v
-	.record(nonblankStringPipe, childRequestPipe)
+	.custom<Record<string, ChildRequest>>((children) => {
+		if (typeof children !== 'object' || children === null || Array.isArray(children)) return false
+		const prototype = Reflect.getPrototypeOf(children)
+		if (prototype !== Object.prototype && prototype !== null) return false
+		return Reflect.ownKeys(children).every((key) => {
+			const descriptor = Object.getOwnPropertyDescriptor(children, key)
+			return typeof key === 'string' && descriptor?.enumerable === true && 'value' in descriptor
+		})
+	}, 'Children must have enumerable string-keyed data properties')
+	.pipe(v.record(nonblankStringPipe, childRequestPipe))
 	.pipe(v.custom((children) => Object.keys(children).length > 0, 'At least one child is required'))

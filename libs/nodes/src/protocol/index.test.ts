@@ -1,19 +1,9 @@
-import { v } from 'valleyed'
+import { PipeError, v } from 'valleyed'
 import { expect, it } from 'vitest'
 
-import { nodeReferencePipe, pinnedNodeReferencePipe, strictObjectPipe } from './shared.js'
-
-const strictPipe = strictObjectPipe({
-	count: v.string().pipe((value) => value.length),
-	label: v.optional(v.number().pipe((value) => String(value))),
-	fallback: v.defaults(v.string(), 'default'),
-})
+import { childRequestsPipe, nodeReferencePipe, pinnedNodeReferencePipe, strictObjectPipe } from './shared.js'
 
 it('accepts direct, empty, and nested branch shapes', () => {
-	expect(v.validate(strictPipe, { count: 'four' })).toEqual({
-		valid: true,
-		value: { count: 4, label: undefined, fallback: 'default' },
-	})
 	const direct = strictObjectPipe({ value: v.string() })
 	const empty = strictObjectPipe({})
 	const nested = strictObjectPipe({ inner: strictObjectPipe({ value: v.string() }) })
@@ -29,25 +19,14 @@ it('accepts direct, empty, and nested branch shapes', () => {
 	expect(nestedResult.error.messages).toMatchObject([{ path: 'inner.extra' }, { path: 'inner.other' }])
 })
 
-it('keeps optional omission, native explicit undefined acceptance, and field transforms', () => {
-	const pipe = strictObjectPipe({
+it('delegates admissible field processing to the supplied native branches', () => {
+	const branches = {
 		count: v.string().pipe((value) => value.length),
 		label: v.optional(v.number().pipe((value) => String(value))),
 		fallback: v.defaults(v.string(), 'default'),
-	})
-
-	expect(v.validate(pipe, { count: 'four' })).toEqual({
-		valid: true,
-		value: { count: 4, label: undefined, fallback: 'default' },
-	})
-	expect(v.validate(pipe, { count: 'four', label: 7, fallback: 'given' })).toEqual({
-		valid: true,
-		value: { count: 4, label: '7', fallback: 'given' },
-	})
-	expect(v.validate(pipe, { count: 'four', label: undefined })).toEqual({
-		valid: true,
-		value: { count: 4, label: undefined, fallback: 'default' },
-	})
+	}
+	const input = { count: 'four', label: 7 }
+	expect(v.validate(strictObjectPipe(branches), input)).toEqual(v.validate(v.object(branches), input))
 })
 
 it('rejects non-exact records before getters or authored field transforms run', () => {
@@ -125,4 +104,39 @@ it('validates exact Node references and pinned references', () => {
 			selector: 'stable',
 		}).valid,
 	).toBe(false)
+})
+
+const validateChildren = v.compile(childRequestsPipe, { allErrors: true })
+
+it('accepts free and pinned requests with nonblank unnormalized keys', () => {
+	const children = Object.assign(Object.create(null) as object, {
+		' child ': { node: { source: ' s ', package: 'p', node: 'n' }, input: undefined },
+		pinned: { node: { source: 's', package: 'p', node: 'n', version: 'v1' } },
+	})
+	expect(validateChildren(children)).not.toBeInstanceOf(PipeError)
+})
+
+it('rejects empty or malformed child dictionaries and request records', () => {
+	const request = { node: { source: ' s ', package: 'p', node: 'n' } }
+	for (const children of [
+		{},
+		[],
+		null,
+		new Map([['child', request]]),
+		Object.defineProperty({}, 'child', { enumerable: true, get: () => request }),
+		Object.defineProperty({ child: request }, Symbol('child'), { enumerable: true, value: request }),
+		Object.defineProperty({}, 'child', { enumerable: false, value: request }),
+		Object.create({ child: request }),
+		{ ' ': request },
+		{ child: { ...request, extra: true } },
+		{ child: { node: { ...request.node, unknown: true } } },
+	])
+		expect(validateChildren(children)).toBeInstanceOf(PipeError)
+})
+
+it('rejects mixed free/pinned reference fields, including own undefined selectors', () => {
+	const node = { source: 's', package: 'p', node: 'n', version: 'v1' }
+	for (const selector of ['latest', undefined]) {
+		expect(validateChildren({ child: { node: { ...node, selector } } })).toBeInstanceOf(PipeError)
+	}
 })

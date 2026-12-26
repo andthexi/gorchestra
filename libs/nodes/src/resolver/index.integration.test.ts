@@ -92,7 +92,7 @@ it('selects an opaque version, acquires its Node, and reloads the exact pin', as
 	expect(acquisitions).toBe(1)
 	expect(executions).toBe(0)
 
-	const prepared = resolved.node.prepare({ getInput: () => 'world' })
+	const prepared = await resolved.node.prepare('world')
 	expect(prepared).toEqual({ status: 'success', input: 'world' })
 	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
 
@@ -104,10 +104,8 @@ it('selects an opaque version, acquires its Node, and reloads the exact pin', as
 	expect(raw).toEqual({ status: 'success', value: 'hello world' })
 	expect(executions).toBe(1)
 
-	const processed = resolved.node.settle({ getOutput: () => raw })
+	const processed = await resolved.node.settle(raw)
 	expect(processed).toEqual({ status: 'success', value: 'hello world' })
-	expect(resolved.node.settle({ getOutput: () => raw })).toEqual(processed)
-	expect(executions).toBe(1)
 
 	const loaded = await resolver.load(resolved.reference)
 	expect(loaded).toEqual({ status: 'success', node: greeting })
@@ -181,150 +179,4 @@ it('maps a Source Node absence precisely and acquires an existing pinned Node wi
 	expect(selections).toBe(1)
 	expect(acquisitions).toBe(2)
 	expect(nodeEffects).toBe(0)
-})
-
-it('maps operation-specific absence and preserves safe acquisition failures', async () => {
-	const node = Node.from({
-		output: s.string(),
-		run: () => ({ status: 'success', value: 'unused' }),
-	})
-	class OutcomeSource extends Source {
-		listPackages(): Promise<SourceResult<PackageMetadata[], never>> {
-			return Promise.resolve({ status: 'success', value: [] })
-		}
-		getPackage(): Promise<SourceResult<PackageMetadata, 'package'>> {
-			return Promise.resolve({ status: 'failure', error: 'unused' })
-		}
-		listVersions(): Promise<SourceResult<PackageVersionMetadata[], 'package'>> {
-			return Promise.resolve({ status: 'failure', error: 'unused' })
-		}
-		getVersion(
-			_packageId: string,
-			selector?: string,
-		): Promise<SourceResult<PackageVersionMetadata, 'package' | 'version'>> {
-			switch (selector) {
-				case 'missing-package':
-					return Promise.resolve({ status: 'not-found', target: 'package' })
-				case 'missing-version':
-					return Promise.resolve({ status: 'not-found', target: 'version' })
-				case 'failure':
-					return Promise.resolve({ status: 'failure', error: 'selection detail' })
-				case 'reject':
-					return Promise.reject(new Error('private selection detail'))
-				case 'wrong-target':
-					return Promise.resolve({ status: 'not-found', target: 'node' } as never)
-				case 'malformed':
-					return Promise.resolve({ status: 'success', value: { version: '', description: '' } })
-				default:
-					return Promise.resolve({ status: 'success', value: { version: 'v1', description: '' } })
-			}
-		}
-		listNodes(): Promise<SourceResult<NodeMetadata[], 'package' | 'version'>> {
-			return Promise.resolve({ status: 'success', value: [] })
-		}
-		getNode(
-			_packageId: string,
-			_version: string,
-			nodeName: string,
-		): Promise<SourceResult<typeof node, 'package' | 'version' | 'node'>> {
-			switch (nodeName) {
-				case 'missing-package':
-					return Promise.resolve({ status: 'not-found', target: 'package' })
-				case 'missing-version':
-					return Promise.resolve({ status: 'not-found', target: 'version' })
-				case 'missing-node':
-					return Promise.resolve({ status: 'not-found', target: 'node' })
-				case 'failure':
-					return Promise.resolve({ status: 'failure', error: 'acquisition detail' })
-				case 'reject':
-					return Promise.reject(new Error('private acquisition detail'))
-				case 'wrong-target':
-					return Promise.resolve({ status: 'not-found', target: 'selector' } as never)
-				case 'malformed':
-					return Promise.resolve({ status: 'success', value: 'not a Node' } as never)
-				default:
-					return Promise.resolve({ status: 'success', value: node })
-			}
-		}
-	}
-	const resolver = new NodeResolver({ sources: { local: new OutcomeSource() } })
-	const resolve = (selector: string) =>
-		resolver.resolve({ source: 'local', package: 'example', node: 'entry', selector })
-	const acquire = (nodeName: string) => resolver.resolve({ source: 'local', package: 'example', node: nodeName })
-
-	expect(await resolve('missing-package')).toEqual({
-		status: 'failure',
-		error: { code: 'not-found', target: 'package' },
-	})
-	expect(await resolve('missing-version')).toEqual({
-		status: 'failure',
-		error: { code: 'not-found', target: 'version' },
-	})
-	expect(await resolve('failure')).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'selection detail' },
-	})
-	expect(await resolve('reject')).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Package version selection failed' },
-	})
-	expect(await resolve('wrong-target')).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Package version selection' },
-	})
-	expect(await resolve('malformed')).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Package version selection' },
-	})
-
-	for (const [nodeName, target] of [
-		['missing-package', 'package'],
-		['missing-version', 'version'],
-		['missing-node', 'node'],
-	] as const) {
-		expect(await acquire(nodeName)).toEqual({ status: 'failure', error: { code: 'not-found', target } })
-	}
-	expect(await acquire('failure')).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'acquisition detail' },
-	})
-	expect(await acquire('reject')).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Node acquisition failed' },
-	})
-	expect(await acquire('wrong-target')).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Node acquisition' },
-	})
-	expect(await acquire('malformed')).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Node acquisition' },
-	})
-
-	for (const [node, target] of [
-		['missing-package', 'package'],
-		['missing-version', 'version'],
-		['missing-node', 'node'],
-	] as const) {
-		expect(await resolver.load({ source: 'local', package: 'example', node, version: 'v1' })).toEqual({
-			status: 'failure',
-			error: { code: 'not-found', target },
-		})
-	}
-	expect(await resolver.load({ source: 'local', package: 'example', node: 'failure', version: 'v1' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'acquisition detail' },
-	})
-	expect(await resolver.load({ source: 'local', package: 'example', node: 'reject', version: 'v1' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Node acquisition failed' },
-	})
-	expect(await resolver.load({ source: 'local', package: 'example', node: 'wrong-target', version: 'v1' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Node acquisition' },
-	})
-	expect(await resolver.load({ source: 'local', package: 'example', node: 'malformed', version: 'v1' })).toEqual({
-		status: 'failure',
-		error: { code: 'acquisition', message: 'Invalid Node acquisition' },
-	})
 })

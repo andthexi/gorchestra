@@ -325,7 +325,8 @@ it('retries every unsuccessful or invalid exact acquisition and caches only the 
 		const select = vi.fn(() =>
 			Promise.resolve({ status: 'success', value: { version: 'v1', description: '' } } as const),
 		)
-		const resolver = new NodeResolver({ sources: { catalog: sourceWith(select, acquire) } })
+		const source = sourceWith(select, acquire)
+		const resolver = new NodeResolver({ sources: { catalog: source } })
 
 		const first = await resolver.resolve({ source: 'catalog', package: 'pkg', node: 'entry' })
 		expect(first).toEqual({ status: 'failure', error: scenario.error })
@@ -338,6 +339,13 @@ it('retries every unsuccessful or invalid exact acquisition and caches only the 
 			node,
 		})
 		expect(acquire).toHaveBeenCalledTimes(2)
+		expect(select).toHaveBeenCalledTimes(2)
+		attempts = 0
+		const pinned = new NodeResolver({ sources: { catalog: source } })
+		expect(await pinned.load({ source: 'catalog', package: 'pkg', node: 'entry', version: 'v1' })).toEqual({
+			status: 'failure',
+			error: scenario.error,
+		})
 		expect(select).toHaveBeenCalledTimes(2)
 	}
 })

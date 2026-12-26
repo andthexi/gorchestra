@@ -1,7 +1,7 @@
 import { v } from 'valleyed'
 import type { PipeError } from 'valleyed'
 
-import type { AnyNode } from '../node/index.js'
+import type { Node } from '../node/index.js'
 import type { NodeReference, PinnedNodeReference } from '../protocol/index.js'
 import { nonblankStringPipe } from '../protocol/shared.js'
 import type { Source } from '../source/index.js'
@@ -12,13 +12,13 @@ export type ResolutionError =
 	| { code: 'not-found'; target: 'source' | 'package' | 'version' | 'node' }
 	| { code: 'acquisition'; message: string }
 
-export type LoadResult = { status: 'success'; node: AnyNode } | { status: 'failure'; error: ResolutionError }
+export type LoadResult = { status: 'success'; node: Node } | { status: 'failure'; error: ResolutionError }
 export type ResolveResult =
-	{ status: 'success'; node: AnyNode; reference: PinnedNodeReference } | { status: 'failure'; error: ResolutionError }
+	{ status: 'success'; node: Node; reference: PinnedNodeReference } | { status: 'failure'; error: ResolutionError }
 
 export class NodeResolver {
 	readonly #sources: Readonly<Record<string, Source>>
-	readonly #nodes: Map<string, AnyNode> = new Map()
+	readonly #nodes: Map<string, Node> = new Map()
 	readonly #inFlightNodes: Map<string, Promise<LoadResult>> = new Map()
 	constructor(config: { sources: Record<string, Source> }) {
 		this.#sources = config.sources

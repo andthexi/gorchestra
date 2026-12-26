@@ -1,687 +1,56 @@
-import { Schema, type Infer } from '@gorchestra/schema'
 import { s } from '@gorchestra/schema-language'
-import { expect, expectTypeOf, it } from 'vitest'
+import type { Schema, SchemaValue } from '@gorchestra/schema-language'
+import { expect, expectTypeOf, it, vi } from 'vitest'
 
 import { Node } from './index.js'
 import type {
-	AnyNode,
+	ChildOutcome,
 	ExecutionContext,
 	FailureDetails,
+	HostExecutionContext,
 	NodeOutcome,
-	NodeValidationFailure,
-	SettledNodeOutcome,
 	RawNodeOutcome,
-	ValidationError,
+	SettledNodeOutcome,
 } from './index.js'
+import type { NodeDefinition } from './types.js'
 
-let observedErrors: ValidationError[] | undefined
-const observeErrors = (schema: Schema<string>) => {
-	const validate = schema.validate
-	schema.validate = function (this: void, value) {
-		const result = validate.call(schema, value)
-		if (!result.valid) observedErrors = result.errors
-		return result
-	}
-	return schema
-}
-const accepts = <Value>() => Schema.from<Value>('accepted', (value) => ({ valid: true, value: value as Value }))
-const diagnosticSchema = () => {
-	const errors: ValidationError[] = [
-		{ path: [], messages: ['root first', 'duplicate'] },
-		{ path: [], messages: ['duplicate', 'root last'] },
-		{ path: ['items', 0, 'value'], messages: ['nested', 'nested'] },
-		{ path: ['items', 0, 'literal.key'], messages: ['dotted key'] },
-	]
-	const schema = Schema.from<string>('diagnostic', () => ({ valid: false, errors }))
-	return schema
-}
-const expectedValidationErrors: ValidationError[] = [
-	{ path: [], messages: ['root first', 'duplicate', 'duplicate', 'root last'] },
-	{ path: ['items', 0, 'value'], messages: ['nested', 'nested'] },
-	{ path: ['items', 0, 'literal.key'], messages: ['dotted key'] },
-]
-
-it('passes values from identity validators and does not replay authored behavior', async () => {
-	let businessEffects = 0
+const pending = () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } })
+it('passes prepared values through asynchronous phases without replaying authored behavior', async () => {
+	let effects = 0
 	const node = Node.from({
 		input: s.string(),
 		output: s.string(),
 		run: (context) => {
-			businessEffects += 1
+			effects += 1
 			return { status: 'success', value: context.getInput() }
 		},
 	})
-	const callerInput = 'input text'
-	const prepared = node.prepare({ getInput: () => callerInput })
-	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
-	expect(prepared.input).toBe(callerInput)
-	expect(businessEffects).toBe(0)
-
+	expect(await node.prepare(42)).toMatchObject({
+		status: 'failure',
+		error: { code: 'validation', boundary: 'input' },
+	})
+	expect(effects).toBe(0)
+	const prepared = await node.prepare('input text')
+	if (prepared.status !== 'success') throw new Error('Expected prepared input')
+	expect(prepared.input).toBe('input text')
+	expect(effects).toBe(0)
 	const raw = await node.execute({
 		getInput: () => prepared.input,
 		getTurn: () => ({ type: 'start' }),
-		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
+		getChildOutcome: pending,
 	})
-	expect(raw).toEqual({ status: 'success', value: callerInput })
-	expect(businessEffects).toBe(1)
-	const processed = node.settle({ getOutput: () => raw })
-	expect(processed).toEqual({ status: 'success', value: callerInput })
-	if (processed.status !== 'success' || raw.status !== 'success') throw new Error('Expected successful outcome')
-	expect(processed.value).toBe(raw.value)
-	expect(node.settle({ getOutput: () => raw })).toEqual(processed)
-	expect(businessEffects).toBe(1)
-})
-
-it('feeds transformed prepared and settled values through the four Node value contracts', async () => {
-	const input = Schema.from<string>('input', (value) => ({ valid: true, value: String(value).trim() }))
-	const output = Schema.from<string>('output', (value) => ({
-		valid: true,
-		value: String(value).trim().toUpperCase(),
-	}))
-	const error = Schema.from<{ code: string }>('error', (value) => ({
-		valid: true,
-		value: { code: (value as { code: string }).code.toUpperCase() },
-	}))
-	const continuation = Schema.from<{ cursor: string }>('continuation', (value) => ({
-		valid: true,
-		value: { cursor: (value as { cursor: string }).cursor.trim() },
-	}))
-	let effects = 0
-	const node = Node.from({
-		input,
-		output,
-		error,
-		continuation,
-		run: (context) => {
-			effects += 1
-			return { status: 'success', value: `${context.getInput()} result ` }
-		},
+	expect(raw).toEqual({ status: 'success', value: 'input text' })
+	expect(effects).toBe(1)
+	expect(await node.settle(raw)).toEqual(raw)
+	expect(await node.settle(raw)).toEqual(raw)
+	expect(await node.settle({ status: 'success', value: 42 })).toMatchObject({
+		status: 'failure',
+		error: { code: 'validation', boundary: 'output' },
 	})
-	const prepared = node.prepare({ getInput: () => ' input ' })
-	expect(prepared).toEqual({ status: 'success', input: 'input' })
-	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected transformed input')
-	const raw = await node.execute({
-		getInput: () => prepared.input,
-		getTurn: () => ({ type: 'start' }),
-		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
-	})
-	expect(raw).toEqual({ status: 'success', value: 'input result ' })
-	expect(node.settle({ getOutput: () => raw })).toEqual({ status: 'success', value: 'INPUT RESULT' })
-	expect(node.settle({ getOutput: () => ({ status: 'error', error: { code: 'bad' } }) })).toEqual({
-		status: 'error',
-		error: { code: 'BAD' },
-	})
-	expect(
-		node.settle({
-			getOutput: () => ({ status: 'pause', continuation: { cursor: ' next ' }, pause: { type: 'wait' } }),
-		}),
-	).toEqual({ status: 'pause', continuation: { cursor: 'next' }, pause: { type: 'wait' } })
 	expect(effects).toBe(1)
 })
 
-it('preserves nested object values while returning new containers', () => {
-	const callerInput = { name: 'Ada', profile: { score: 7 } }
-	const node = Node.from({
-		input: s.object({ name: s.string(), profile: s.object({ score: s.number() }) }),
-		output: s.object({ name: s.string(), profile: s.object({ score: s.number() }) }),
-		run: (context) => ({ status: 'success', value: context.getInput() }),
-	})
-	const prepared = node.prepare({ getInput: () => callerInput })
-	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
-	expect(prepared.input).toEqual(callerInput)
-	expect(prepared.input).not.toBe(callerInput)
-	expect(prepared.input.profile).not.toBe(callerInput.profile)
-	const raw = { status: 'success', value: callerInput } as const
-	const processed = node.settle({ getOutput: () => raw })
-	if (processed.status !== 'success') throw new Error('Expected processed success')
-	expect(processed.value).toEqual(callerInput)
-	expect(processed.value).not.toBe(callerInput)
-	expect(processed.value.profile).not.toBe(callerInput.profile)
-})
-
-it('rejects invalid declared input before authored behavior and invalid output during settlement', async () => {
-	let businessEffects = 0
-	const node = Node.from({
-		input: s.string(),
-		output: s.string(),
-		run: (context) => {
-			businessEffects += 1
-			return { status: 'success', value: context.getInput() }
-		},
-	})
-	expect(node.prepare({ getInput: () => 42 })).toEqual({
-		status: 'failure',
-		error: { code: 'validation', boundary: 'input', errors: [{ path: [], messages: ['Must be a string'] }] },
-	})
-	expect(businessEffects).toBe(0)
-	const accepted = node.prepare({ getInput: () => 'valid' })
-	if (accepted.status !== 'success' || !('input' in accepted)) throw new Error('Expected prepared input')
-	const raw = await node.execute({
-		getInput: () => accepted.input,
-		getTurn: () => ({ type: 'start' }),
-		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
-	})
-	expect(businessEffects).toBe(1)
-	expect(node.settle({ getOutput: () => ({ status: 'success', value: 42 }) })).toEqual({
-		status: 'failure',
-		error: { code: 'validation', boundary: 'output', errors: [{ path: [], messages: ['Must be a string'] }] },
-	})
-	expect(node.settle({ getOutput: () => raw })).toEqual({ status: 'success', value: 'valid' })
-	expect(businessEffects).toBe(1)
-})
-
-it('forwards grouped validation paths, message order, and the original errors array at every value boundary', () => {
-	let businessEffects = 0
-	const input = observeErrors(diagnosticSchema())
-	const inputNode = Node.from({
-		input,
-		output: s.string(),
-		run: () => {
-			businessEffects += 1
-			return { status: 'success', value: 'unused' }
-		},
-	})
-	const prepared = inputNode.prepare({ getInput: () => 'private rejected input' })
-	const inputErrors = observedErrors
-	expect(prepared.status).toBe('failure')
-	if (prepared.status !== 'failure' || prepared.error.code !== 'validation')
-		throw new Error('Expected input validation failure')
-	expect(prepared.error.boundary).toBe('input')
-	expect(prepared.error.errors).toEqual(expectedValidationErrors)
-	expect(prepared.error.errors).toBe(inputErrors)
-	expect(JSON.stringify(prepared)).not.toContain('private rejected input')
-	expect(businessEffects).toBe(0)
-
-	const output = observeErrors(diagnosticSchema())
-	const outputNode = Node.from({
-		output,
-		run: () => ({ status: 'success', value: 'unused' }),
-	})
-	const outputFailure = outputNode.settle({
-		getOutput: () => ({ status: 'success', value: 'private rejected output' }),
-	})
-	const outputErrors = observedErrors
-	if (outputFailure.status !== 'failure' || outputFailure.error.code !== 'validation')
-		throw new Error('Expected output validation failure')
-	expect(outputFailure.error.boundary).toBe('output')
-	expect(outputFailure.error.errors).toEqual(expectedValidationErrors)
-	expect(outputFailure.error.errors).toBe(outputErrors)
-	expect(JSON.stringify(outputFailure)).not.toContain('private rejected output')
-
-	const error = observeErrors(diagnosticSchema())
-	const errorNode = Node.from({
-		output: s.string(),
-		error,
-		run: () => ({ status: 'success', value: 'unused' }),
-	})
-	const errorFailure = errorNode.settle({
-		getOutput: () => ({ status: 'error', error: 'private rejected error' }),
-	})
-	const errorErrors = observedErrors
-	if (errorFailure.status !== 'failure' || errorFailure.error.code !== 'validation')
-		throw new Error('Expected domain-error validation failure')
-	expect(errorFailure.error.boundary).toBe('error')
-	expect(errorFailure.error.errors).toEqual(expectedValidationErrors)
-	expect(errorFailure.error.errors).toBe(errorErrors)
-	expect(JSON.stringify(errorFailure)).not.toContain('private rejected error')
-
-	const continuation = observeErrors(diagnosticSchema())
-	const continuationNode = Node.from({
-		output: s.string(),
-		continuation,
-		run: () => ({ status: 'success', value: 'unused' }),
-	})
-	const continuationFailure = continuationNode.settle({
-		getOutput: () => ({
-			status: 'pause',
-			continuation: 'private rejected continuation',
-			pause: {
-				type: 'call',
-				get children() {
-					throw new Error('Children must not be inspected')
-				},
-			},
-		}),
-	})
-	const continuationErrors = observedErrors
-	if (continuationFailure.status !== 'failure' || continuationFailure.error.code !== 'validation')
-		throw new Error('Expected continuation validation failure')
-	expect(continuationFailure.error.boundary).toBe('continuation')
-	expect(continuationFailure.error.errors).toEqual(expectedValidationErrors)
-	expect(continuationFailure.error.errors).toBe(continuationErrors)
-	expect(JSON.stringify(continuationFailure)).not.toContain('private rejected continuation')
-})
-
-it('preserves extra input properties while returning new object containers', () => {
-	const callerInput = { name: 'Ada', extra: 'preserved' }
-	const node = Node.from({
-		input: s.object({ name: s.string() }),
-		output: s.object({ name: s.string() }),
-		run: (context) => ({ status: 'success', value: context.getInput() }),
-	})
-	const prepared = node.prepare({ getInput: () => callerInput })
-	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected prepared input')
-	expect(prepared.input).toEqual(callerInput)
-	expect(prepared.input).not.toBe(callerInput)
-	const processed = node.settle({ getOutput: () => ({ status: 'success', value: callerInput }) })
-	if (processed.status !== 'success') throw new Error('Expected processed success')
-	expect(processed.value).toEqual(callerInput)
-	expect(processed.value).not.toBe(callerInput)
-	expect((processed.value as typeof callerInput).extra).toBe('preserved')
-})
-
-it('passes authored Failure outcomes through settlement unchanged', async () => {
-	const authoredFailure = {
-		status: 'failure',
-		error: { code: 'execution', phase: 'settle' },
-	} as const
-	const node = Node.from({ output: s.string(), run: () => authoredFailure })
-	const raw = await node.execute({
-		getInput: () => undefined,
-		getTurn: () => ({ type: 'start' }),
-		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
-	})
-	expect(raw).toBe(authoredFailure)
-	expect(node.settle({ getOutput: () => raw })).toBe(authoredFailure)
-})
-
-it('preserves valid validation Failure outcomes and rejects malformed or unknown Failure details', () => {
-	const node = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'unused' }) })
-	const authoredFailure = {
-		status: 'failure',
-		error: {
-			code: 'validation',
-			boundary: 'output',
-			errors: [{ path: ['items', 0, 'literal.key'], messages: ['first', 'duplicate', 'duplicate'] }],
-		},
-	} as const
-	expect(node.settle({ getOutput: () => authoredFailure })).toBe(authoredFailure)
-
-	const invalidFailures: unknown[] = [
-		{ status: 'failure', error: { code: 'validation', boundary: 'output' } },
-		{ status: 'failure', error: { code: 'validation', boundary: 'output', errors: [], extra: true } },
-		{
-			status: 'failure',
-			error: {
-				code: 'validation',
-				boundary: 'output',
-				errors: [{ path: [false], messages: ['invalid path'] }],
-			},
-		},
-		{ status: 'failure', error: { code: 'execution', message: 'failed', extra: true } },
-		{ status: 'failure', error: { code: 'future', message: 'failed' } },
-		{ status: 'failure' },
-		{ status: 'failure', error: {}, extra: true },
-		{ status: 'future', error: 'unknown status' },
-		false,
-	]
-	for (const invalid of invalidFailures)
-		expect(node.settle({ getOutput: () => invalid })).toEqual({
-			status: 'failure',
-			error: { code: 'execution', phase: 'settle' },
-		})
-})
-
-it('retains wait and call pause envelope validation independently of continuation schemas', () => {
-	const node = Node.from({
-		output: accepts<undefined>(),
-		continuation: Schema.from<null>('continuation', (value) =>
-			value === null
-				? { valid: true, value }
-				: { valid: false, errors: [{ path: [], messages: ['Expected null'] }] },
-		),
-		run: () => ({ status: 'success', value: undefined }),
-	})
-	const request = { node: { source: 'catalog', package: 'pkg', node: 'entry' } }
-	expect(
-		node.settle({
-			getOutput: () => ({
-				status: 'pause',
-				continuation: null,
-				pause: { type: 'call', children: { child: request } },
-			}),
-		}),
-	).toEqual({ status: 'pause', continuation: null, pause: { type: 'call', children: { child: request } } })
-	for (const invalid of [
-		{ status: 'pause', continuation: null },
-		{ status: 'pause', continuation: null, pause: null },
-		{ status: 'pause', continuation: null, pause: { type: 'wait', extra: true } },
-		{ status: 'pause', continuation: null, pause: { type: 'wait', duration: 0 } },
-		{ status: 'pause', continuation: null, pause: { type: 'wait', duration: Infinity } },
-		{ status: 'pause', continuation: null, pause: { type: 'wait', duration: 1, children: {} } },
-		{ status: 'pause', continuation: null, pause: { type: 'call' } },
-		{ status: 'pause', continuation: null, pause: { type: 'call', children: {}, duration: 1 } },
-		{ status: 'pause', continuation: null, pause: { type: 'call', children: {}, wait: true } },
-		{ status: 'pause', continuation: null, pause: { type: 'later', duration: 1 } },
-		{ status: 'pause', continuation: null, pause: { type: 'wait' }, extra: true },
-		{ status: 'pause', continuation: null, pause: { type: 'call', children: {} }, children: {} },
-	]) {
-		expect(node.settle({ getOutput: () => invalid }), JSON.stringify(invalid)).toEqual({
-			status: 'failure',
-			error: { code: 'execution', phase: 'settle' },
-		})
-	}
-})
-
-it('rejects invalid child keys and request shapes while accepting explicit undefined input', () => {
-	const node = Node.from({
-		output: accepts<undefined>(),
-		continuation: Schema.from<null>('continuation', (value) =>
-			value === null
-				? { valid: true, value }
-				: { valid: false, errors: [{ path: [], messages: ['Expected null'] }] },
-		),
-		run: () => ({ status: 'success', value: undefined }),
-	})
-	const request = { node: { source: ' catalog ', package: 'pkg', node: 'entry' }, input: { value: 1 } }
-	expect(
-		node.settle({
-			getOutput: () => ({
-				status: 'pause',
-				continuation: null,
-				pause: { type: 'call', children: { ' child ': request } },
-			}),
-		}),
-	).toEqual({
-		status: 'pause',
-		continuation: null,
-		pause: { type: 'call', children: { ' child ': request } },
-	})
-	expect(
-		node.settle({
-			getOutput: () => ({
-				status: 'pause',
-				continuation: null,
-				pause: { type: 'call', children: {} },
-			}),
-		}),
-	).toEqual({
-		status: 'failure',
-		error: { code: 'execution', phase: 'settle' },
-	})
-
-	expect(
-		node.settle({
-			getOutput: () => ({
-				status: 'pause',
-				continuation: null,
-				pause: { type: 'call', children: { child: { node: request.node, input: undefined } } },
-			}),
-		}),
-	).toEqual({
-		status: 'pause',
-		continuation: null,
-		pause: { type: 'call', children: { child: { node: request.node, input: undefined } } },
-	})
-
-	const invalidChildren: unknown[] = [
-		{},
-		[],
-		null,
-		new Map([['child', request]]),
-		{ ' ': request },
-		{ child: { node: { source: 'catalog', package: 'pkg', node: 'entry' }, extra: true } },
-		{
-			child: {
-				node: { source: 'catalog', package: 'pkg', node: 'entry', selector: 'latest', unknown: true },
-			},
-		},
-	]
-	expect(
-		node.settle({
-			getOutput: () => ({
-				status: 'pause',
-				continuation: null,
-				pause: {
-					type: 'call',
-					children: Object.defineProperty({}, 'child', { enumerable: true, get: () => request }),
-				},
-			}),
-		}),
-	).toEqual({
-		status: 'pause',
-		continuation: null,
-		pause: { type: 'call', children: { child: request } },
-	})
-	expect(
-		node.settle({
-			getOutput: () => ({
-				status: 'pause',
-				continuation: null,
-				pause: {
-					type: 'call',
-					children: Object.defineProperty({ child: request }, Symbol('child'), {
-						enumerable: true,
-						value: request,
-					}),
-				},
-			}),
-		}),
-	).toEqual({
-		status: 'pause',
-		continuation: null,
-		pause: { type: 'call', children: { child: request } },
-	})
-	for (const invalidChildRequests of invalidChildren) {
-		expect(
-			node.settle({
-				getOutput: () => ({
-					status: 'pause',
-					continuation: null,
-					pause: { type: 'call', children: invalidChildRequests },
-				}),
-			}),
-		).toEqual({
-			status: 'failure',
-			error: { code: 'execution', phase: 'settle' },
-		})
-	}
-	expect(
-		node.settle({
-			getOutput: () => ({
-				status: 'pause',
-				continuation: null,
-				pause: {
-					type: 'call',
-					children: {
-						valid: request,
-						invalid: { node: { source: 'catalog', package: 'pkg', node: 'entry' }, extra: true },
-					},
-				},
-			}),
-		}),
-	).toEqual({
-		status: 'failure',
-		error: { code: 'execution', phase: 'settle' },
-	})
-})
-
-it('validates error and continuation payloads with identity validators', () => {
-	const node = Node.from({
-		output: s.string(),
-		error: s.object({ code: s.string() }),
-		continuation: s.object({ cursor: s.number() }),
-		run: () => ({ status: 'success', value: 'done' }),
-	})
-	const domainError = { code: 'invalid' }
-	expect(node.settle({ getOutput: () => ({ status: 'error', error: domainError }) })).toEqual({
-		status: 'error',
-		error: domainError,
-	})
-	expect(node.settle({ getOutput: () => ({ status: 'error', error: { code: 2 } }) })).toEqual({
-		status: 'failure',
-		error: {
-			code: 'validation',
-			boundary: 'error',
-			errors: [{ path: ['code'], messages: ['Must be a string'] }],
-		},
-	})
-	const continuation = { cursor: 3 }
-	const pause = { status: 'pause', continuation, pause: { type: 'wait' } }
-	expect(node.settle({ getOutput: () => pause })).toEqual({
-		status: 'pause',
-		continuation,
-		pause: { type: 'wait' },
-	})
-	expect(node.settle({ getOutput: () => ({ ...pause, continuation: { cursor: 'later' } }) })).toEqual({
-		status: 'failure',
-		error: {
-			code: 'validation',
-			boundary: 'continuation',
-			errors: [{ path: ['cursor'], messages: ['Must be a finite number'] }],
-		},
-	})
-	const withoutDeclarations = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'done' }) })
-	expect(withoutDeclarations.settle({ getOutput: () => ({ status: 'error', error: 'invalid' }) })).toMatchObject({
-		status: 'failure',
-		error: { code: 'execution' },
-	})
-	expect(
-		withoutDeclarations.settle({
-			getOutput: () => ({ status: 'pause', continuation: {}, pause: { type: 'wait' } }),
-		}),
-	).toMatchObject({ status: 'failure', error: { code: 'execution' } })
-})
-
-it('preserves absent capability and authored input defaults as distinct behaviors', () => {
-	let inputReads = 0
-	const absentInput = Node.from({ output: s.string(), run: () => ({ status: 'success', value: 'done' }) })
-	expect(
-		absentInput.prepare({
-			getInput: () => {
-				inputReads += 1
-				return 'ignored'
-			},
-		}),
-	).toEqual({ status: 'success' })
-	expect(inputReads).toBe(0)
-
-	let defaultRuns = 0
-	const defaultInputSchema = Schema.from<string | undefined>('input', (value) =>
-		typeof value === 'string' || value === undefined
-			? { valid: true, value }
-			: { valid: false, errors: [{ path: [], messages: ['Expected text'] }] },
-	)
-	const declaredInput = Node.from({
-		input: defaultInputSchema,
-		output: s.string(),
-		run: (context) => {
-			defaultRuns += 1
-			return { status: 'success', value: context.getInput() ?? 'authored fallback' }
-		},
-	})
-	const prepared = declaredInput.prepare({ getInput: () => undefined })
-	expect(prepared).toEqual({ status: 'success', input: undefined })
-	if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Expected declared input')
-	expect(prepared.input).toBeUndefined()
-	const raw = declaredInput.execute({
-		getInput: () => prepared.input,
-		getTurn: () => ({ type: 'start' }),
-		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
-	})
-	return raw.then((outcome) => {
-		expect(outcome).toEqual({ status: 'success', value: 'authored fallback' })
-		expect(declaredInput.settle({ getOutput: () => outcome })).toEqual({
-			status: 'success',
-			value: 'authored fallback',
-		})
-		expect(defaultRuns).toBe(1)
-	})
-})
-
-it('validates missing and explicit undefined values independently for outcome payloads', () => {
-	const undefinedSchema = Schema.from<string | undefined>('optional', (value) =>
-		value === undefined || typeof value === 'string'
-			? { valid: true, value }
-			: { valid: false, errors: [{ path: [], messages: ['Expected optional text'] }] },
-	)
-	const undefinedOutput = accepts<undefined>()
-	const outputNode = Node.from({ output: undefinedOutput, run: () => ({ status: 'success', value: undefined }) })
-	expect(outputNode.settle({ getOutput: () => ({ status: 'success', value: undefined }) })).toEqual({
-		status: 'success',
-		value: undefined,
-	})
-	expect(outputNode.settle({ getOutput: () => ({ status: 'success' }) })).toEqual({
-		status: 'failure',
-		error: { code: 'execution', phase: 'settle' },
-	})
-	const explicitlyDeclared = Node.from({
-		input: undefinedSchema,
-		output: s.string(),
-		error: undefinedSchema,
-		continuation: undefinedSchema,
-		run: (context) => {
-			context.getInput()
-			const turn = context.getTurn()
-			if (turn.type === 'resume') expect(turn.continuation).toBeUndefined()
-			return { status: 'success', value: 'done' }
-		},
-	})
-	expect(explicitlyDeclared.prepare({ getInput: () => undefined })).toEqual({
-		status: 'success',
-		input: undefined,
-	})
-	const authoredError = { status: 'error', error: undefined }
-	expect(explicitlyDeclared.settle({ getOutput: () => authoredError })).toEqual({
-		status: 'error',
-		error: undefined,
-	})
-	expect(explicitlyDeclared.settle({ getOutput: () => ({ status: 'error' }) })).toMatchObject({
-		status: 'failure',
-		error: { code: 'execution' },
-	})
-	const authoredPause = {
-		status: 'pause',
-		continuation: undefined,
-		pause: { type: 'wait' },
-	}
-	expect(explicitlyDeclared.settle({ getOutput: () => authoredPause })).toEqual({
-		status: 'pause',
-		continuation: undefined,
-		pause: { type: 'wait' },
-	})
-	expect(
-		explicitlyDeclared.settle({
-			getOutput: () => ({ status: 'pause', pause: { type: 'wait' } }),
-		}),
-	).toMatchObject({ status: 'failure', error: { code: 'execution' } })
-})
-
-it('contains authored Schema exceptions at their existing phase boundary', () => {
-	const throwing = Schema.from<string>('throwing', () => {
-		throw new Error('private schema detail')
-	})
-	const node = Node.from({
-		input: throwing,
-		output: throwing,
-		error: throwing,
-		continuation: throwing,
-		run: () => ({ status: 'success', value: 'unused' }),
-	})
-	expect(node.prepare({ getInput: () => 'input' })).toEqual({
-		status: 'failure',
-		error: { code: 'execution', phase: 'prepare' },
-	})
-	expect(node.settle({ getOutput: () => ({ status: 'success', value: 'output' }) })).toEqual({
-		status: 'failure',
-		error: { code: 'execution', phase: 'settle' },
-	})
-	expect(node.settle({ getOutput: () => ({ status: 'error', error: 'error' }) })).toEqual({
-		status: 'failure',
-		error: { code: 'execution', phase: 'settle' },
-	})
-	expect(
-		node.settle({
-			getOutput: () => ({
-				status: 'pause',
-				continuation: 'continuation',
-				pause: { type: 'wait' },
-			}),
-		}),
-	).toEqual({ status: 'failure', error: { code: 'execution', phase: 'settle' } })
-})
-
-it('preserves explicit value inference through Node.from and its public facade', () => {
+it('infers supplied Schemas and exposes their exact instances through getter-only properties', () => {
 	const input = s.object({ name: s.string(), score: s.number() })
 	const output = s.object({ greeting: s.string(), score: s.number() })
 	const error = s.object({ code: s.string() })
@@ -692,270 +61,612 @@ it('preserves explicit value inference through Node.from and its public facade',
 		error,
 		continuation,
 		run: (context) => {
-			const name: string = context.getInput().name
-			const score: number = context.getInput().score
+			expectTypeOf<typeof context>().toEqualTypeOf<
+				ExecutionContext<{ name: string; score: number }, typeof continuation>
+			>()
+			expectTypeOf(context.getInput()).toEqualTypeOf<{ name: string; score: number }>()
 			const turn = context.getTurn()
-			if (turn.type === 'resume') {
-				const cursor: number = turn.continuation.cursor
-				expectTypeOf(cursor).toEqualTypeOf<number>()
-			}
-			const success: RawNodeOutcome<typeof output, typeof error, typeof continuation> = {
-				status: 'success',
-				value: { greeting: name, score },
-			}
-			const domainError: RawNodeOutcome<typeof output, typeof error, typeof continuation> = {
-				status: 'error',
-				error: { code: 'invalid' },
-			}
-			const pause: RawNodeOutcome<typeof output, typeof error, typeof continuation> = {
-				status: 'pause',
-				continuation: { cursor: score },
-				pause: { type: 'wait' },
-			}
-			const processed: SettledNodeOutcome<typeof output, typeof error, typeof continuation> = {
-				status: 'success',
-				value: { greeting: 'typed', score: 1 },
-			}
-			expectTypeOf(success.value).toEqualTypeOf<Infer<typeof output>>()
-			expectTypeOf(domainError.error).toEqualTypeOf<Infer<typeof error>>()
-			expectTypeOf(pause.continuation).toEqualTypeOf<Infer<typeof continuation>>()
-			expectTypeOf(processed.value).toEqualTypeOf<Infer<typeof output>>()
-			return success
+			if (turn.type === 'resume') expectTypeOf(turn.continuation).toEqualTypeOf<{ cursor: number }>()
+			return { status: 'success', value: { greeting: context.getInput().name, score: context.getInput().score } }
 		},
 	})
-	expectTypeOf(node.execute)
-		.parameter(0)
-		.toMatchTypeOf<ExecutionContext<{ name: string; score: number }, typeof continuation>>()
-	expectTypeOf<ReturnType<typeof node.settle>>().toMatchTypeOf<
-		SettledNodeOutcome<typeof output, typeof error, typeof continuation>
+	expect(node.input).toBe(input)
+	expect(node.output).toBe(output)
+	expect(node.error).toBe(error)
+	expect(node.continuation).toBe(continuation)
+	for (const property of ['input', 'output', 'error', 'continuation'])
+		expect(Reflect.set(node, property, undefined)).toBe(false)
+	expectTypeOf<Awaited<ReturnType<typeof node.prepare>>>().toEqualTypeOf<
+		{ status: 'success'; input: SchemaValue<typeof input> } | { status: 'failure'; error: FailureDetails }
 	>()
-	expectTypeOf<Infer<typeof input>>().toMatchTypeOf<{ name: string; score: number }>()
-	expectTypeOf<Infer<typeof output>>().toMatchTypeOf<{ greeting: string; score: number }>()
-	expectTypeOf<NodeOutcome<typeof output, typeof error, typeof continuation>>().toMatchTypeOf<
-		RawNodeOutcome<typeof output, typeof error, typeof continuation>
+	expectTypeOf<ReturnType<typeof node.execute>>().toEqualTypeOf<
+		Promise<RawNodeOutcome<typeof output, typeof error, typeof continuation>>
 	>()
-	expectTypeOf<SettledNodeOutcome<typeof output, typeof error, typeof continuation>>().toEqualTypeOf<
+	expectTypeOf<ReturnType<typeof node.settle>>().toEqualTypeOf<
+		Promise<SettledNodeOutcome<typeof output, typeof error, typeof continuation>>
+	>()
+	expectTypeOf<NodeOutcome<typeof output, typeof error, typeof continuation>>().toExtend<
 		RawNodeOutcome<typeof output, typeof error, typeof continuation>
 	>()
 })
 
-it('assigns heterogeneous precise Node.from results directly to AnyNode', () => {
-	const precise = Node.from({
+it('keeps the same Promise phase API for indeterminate Schema handles', async () => {
+	const input: Schema<string> = s.string()
+	const output: Schema<string> = s.string()
+	const node = Node.from({ input, output, run: (context) => ({ status: 'success', value: context.getInput() }) })
+	expectTypeOf<typeof node.input.async>().toEqualTypeOf<boolean>()
+	const prepared = await node.prepare('value')
+	if (prepared.status !== 'success') throw new Error('Expected prepared input')
+	const raw = await node.execute({
+		getInput: () => prepared.input,
+		getTurn: () => ({ type: 'start' }),
+		getChildOutcome: pending,
+	})
+	expect(await node.settle(raw)).toEqual({ status: 'success', value: 'value' })
+})
+
+it('snapshots definition fields and callbacks without freezing or replacing supplied Schemas', async () => {
+	const original = s.string().metadata({ label: 'Original' })
+	const replacement = s.string().metadata({ label: 'Replacement' })
+	const definition = {
+		output: original,
+		run: (): { status: 'success'; value: string } => ({ status: 'success', value: 'before' }),
+	}
+	const node = Node.from(definition)
+	definition.output = replacement
+	definition.run = () => ({ status: 'success', value: 'after' })
+	expect(node.output).toBe(original)
+	expect(
+		await node.execute({ getInput: () => undefined, getTurn: () => ({ type: 'start' }), getChildOutcome: pending }),
+	).toEqual({ status: 'success', value: 'before' })
+})
+
+it('assigns precise Nodes to bare Node while keeping concrete calls and detached phases precise', async () => {
+	const output = s.tuple([s.string(), s.number()])
+	const specific = Node.from({
 		input: s.object({ name: s.string() }),
-		output: s.tuple([s.string(), s.number()]),
+		output,
 		error: s.object({ code: s.string() }),
 		continuation: s.object({ cursor: s.number() }),
-		run: () => ({ status: 'success', value: ['hello', 1] as [string, number] }),
-	})
-	const heterogeneous: AnyNode = precise
-	expect(heterogeneous).toBe(precise)
-})
-
-it('enforces JSON-compatible Schema values and outcome capability gates in ordinary project types', () => {
-	const optionalInput = accepts<{ name?: string; nested: readonly [string, number] }>()
-	const output = s.tuple([s.string().min(1), s.number()])
-	const error = s.object({ code: s.string() })
-	const continuation = accepts<{ token?: string | undefined }>()
-	const node = Node.from({
-		input: optionalInput,
-		output,
-		error,
-		continuation,
-		run: (context) => {
-			const name: string | undefined = context.getInput().name
-			const pair: readonly [string, number] = context.getInput().nested
-			const success: RawNodeOutcome<typeof output, typeof error, typeof continuation> = {
-				status: 'success',
-				value: [name ?? pair[0], pair[1]],
-			}
-			const domainError: RawNodeOutcome<typeof output, typeof error, typeof continuation> = {
-				status: 'error',
-				error: { code: 'invalid' },
-			}
-			const pause: RawNodeOutcome<typeof output, typeof error, typeof continuation> = {
-				status: 'pause',
-				continuation: { token: name },
-				pause: { type: 'wait' },
-			}
-			expectTypeOf(success.value).toEqualTypeOf<Infer<typeof output>>()
-			expectTypeOf(domainError.error).toEqualTypeOf<Infer<typeof error>>()
-			expectTypeOf(pause.continuation).toEqualTypeOf<Infer<typeof continuation>>()
-			return success
-		},
-	})
-	expect(node).toBeInstanceOf(Node)
-	expectTypeOf<ReturnType<typeof node.settle>>().toEqualTypeOf<
-		SettledNodeOutcome<typeof output, typeof error, typeof continuation>
-	>()
-
-	type NoOptionalOutcomes = RawNodeOutcome<typeof output, undefined, undefined>
-	expectTypeOf<NodeValidationFailure>().toMatchTypeOf<FailureDetails>()
-	const successOnly: NoOptionalOutcomes = { status: 'success', value: ['ok', 1] }
-	expectTypeOf(successOnly.value).toEqualTypeOf<Infer<typeof output>>()
-	// @ts-expect-error An undeclared domain-error schema does not grant error capability.
-	const undeclaredError: NoOptionalOutcomes = { status: 'error', error: 'invalid' }
-	const undeclaredPause: NoOptionalOutcomes = {
-		// @ts-expect-error An undeclared continuation schema does not grant pause capability.
-		status: 'pause',
-		continuation: 'resume',
-		pause: { type: 'wait' },
-	}
-	void undeclaredError
-	void undeclaredPause
-
-	const invalidRawOutput = Node.from({
-		// @ts-expect-error Node schemas require Schema values rather than raw values.
-		output: 'text',
-		run: () => ({ status: 'success', value: 'text' }),
-	})
-	const invalidJsonOutput = Node.from({
-		// @ts-expect-error A JSON-incompatible Schema value cannot define a Node contract.
-		output: accepts<() => string>(),
-		run: () => ({ status: 'success', value: () => 'text' }),
-	})
-	const invalidJsonInput = Node.from({
-		// @ts-expect-error A JSON-incompatible input Schema value cannot define a Node contract.
-		input: accepts<{ callback: () => string }>(),
-		output,
-		run: () => ({ status: 'success', value: ['text', 1] as [string, number] }),
-	})
-	void invalidRawOutput
-	void invalidJsonOutput
-	void invalidJsonInput
-})
-
-it('validates continuation once before inspecting child requests', () => {
-	let continuationCalls = 0
-	const continuation = Schema.from<string>('continuation', (value) => {
-		continuationCalls += 1
-		return value === 'valid'
-			? { valid: true, value }
-			: { valid: false, errors: [{ path: [], messages: ['Invalid continuation'] }] }
-	})
-	const node = Node.from({
-		output: s.string(),
-		continuation,
-		run: () => ({ status: 'success', value: 'unused' }),
-	})
-	const result = node.settle({
-		getOutput: () => ({
-			status: 'pause',
-			continuation: 'invalid',
-			pause: {
-				type: 'call',
-				get children() {
-					throw new Error('Child requests must not be inspected')
-				},
-			},
+		run: (context) => ({
+			status: 'success',
+			value: [context.getInput().name, 1] satisfies SchemaValue<typeof output>,
 		}),
 	})
-	expect(result).toEqual({
+	const node: Node = specific
+	expect(node).toBe(specific)
+	const prepare = specific.prepare
+	const execute = specific.execute
+	const settle = specific.settle
+	const prepared = await prepare({ name: 'Ada' })
+	if (prepared.status !== 'success') throw new Error('Expected prepared input')
+	const raw = await execute({
+		getInput: () => prepared.input,
+		getTurn: () => ({ type: 'start' }),
+		getChildOutcome: pending,
+	})
+	expect(await settle(raw)).toEqual({ status: 'success', value: ['Ada', 1] })
+	const wrongContext = { getInput: () => 42, getTurn: () => ({ type: 'start' as const }), getChildOutcome: pending }
+	// @ts-expect-error Concrete execution retains its declared input type.
+	void execute(wrongContext)
+})
+
+it('adapts subclass child reads and keeps raw domain errors unknown until settlement', async () => {
+	const output = s.string()
+	const calls = vi.spyOn(output, 'validateAsync')
+	const error = s.object({ code: s.string() })
+	class Derived extends Node<undefined, typeof output, typeof error, undefined> {
+		constructor() {
+			super({
+				output,
+				error,
+				run: async (context) => {
+					expectTypeOf<typeof context>().toEqualTypeOf<ExecutionContext<undefined, undefined>>()
+					expect(await context.getChildOutcome({ output, error }, 'child')).toEqual({
+						ok: true,
+						value: { status: 'success', value: 'child data' },
+					})
+					return { status: 'error', error: { code: 42 } }
+				},
+			})
+		}
+	}
+	const derived = new Derived()
+	const erased: Node = derived
+	expect(erased).toBe(derived)
+	const lookup = vi.fn(() =>
+		Promise.resolve({ ok: true as const, value: { status: 'success' as const, value: 'child data' } }),
+	)
+	const raw = await derived.execute({
+		getInput: () => undefined,
+		getTurn: () => ({ type: 'start' }),
+		getChildOutcome: lookup,
+	})
+	expect(lookup).toHaveBeenCalledExactlyOnceWith('child')
+	expect(calls).toHaveBeenCalledExactlyOnceWith('child data')
+	if (raw.status !== 'error') throw new Error('Expected raw error')
+	expectTypeOf(raw.error).toEqualTypeOf<unknown>()
+	expect(await derived.settle(raw)).toMatchObject({
+		status: 'failure',
+		error: { code: 'validation', boundary: 'error' },
+	})
+	const invalidAuthor = Node.from({
+		output,
+		error,
+		// @ts-expect-error Public authors cannot widen declared error values to arbitrary raw data.
+		run: () => ({ status: 'error', error: { code: 42 } }),
+	})
+	void invalidAuthor
+	// @ts-expect-error Node construction is protected; public authors use from().
+	expect(new Node({ run: () => ({ status: 'success' }) })).toBeInstanceOf(Node)
+})
+
+it('does not infer Schema declarations from incompatible authored return values', async () => {
+	expectTypeOf<NodeDefinition<Schema<bigint>, undefined, undefined, undefined>['output']>().toEqualTypeOf<
+		Schema<bigint>
+	>()
+	expectTypeOf<NodeDefinition<Schema<Date>, undefined, undefined, undefined>['output']>().toEqualTypeOf<
+		Schema<Date>
+	>()
+	const output = s.string()
+	const invalidOutput = Node.from({
+		output,
+		// @ts-expect-error The supplied string Schema is not widened by a numeric return.
+		run: () => ({ status: 'success', value: 42 }),
+	})
+	expect(await invalidOutput.settle({ status: 'success', value: 42 })).toMatchObject({
+		status: 'failure',
+		error: { code: 'validation', boundary: 'output' },
+	})
+	const omitted = Node.from({
+		// @ts-expect-error A value-returning callback cannot create an omitted output Schema.
+		run: () => ({ status: 'success', value: 'unexpected' }),
+	})
+	expect(await omitted.settle({ status: 'success', value: 'unexpected' })).toMatchObject({
+		status: 'failure',
+		error: { code: 'validation', boundary: 'output' },
+	})
+	const invalidSchema = Node.from({
+		// @ts-expect-error Declarations must be Schema instances, not payload values.
+		output: 'text',
+		run: () => ({ status: 'success' }),
+	})
+	expect(await invalidSchema.settle({ status: 'success', value: 'text' })).toEqual({
+		status: 'failure',
+		error: { code: 'execution', phase: 'settle' },
+	})
+})
+
+it('keeps omitted declarations undefined and preserves zero versus one undefined preparation argument', async () => {
+	const node = Node.from({ run: () => ({ status: 'success' }) })
+	expectTypeOf<Extract<NodeOutcome<undefined, undefined, undefined>, { status: 'success' }>>().toEqualTypeOf<{
+		status: 'success'
+		value?: undefined
+	}>()
+	expectTypeOf<Extract<NodeOutcome<Schema<undefined>, undefined, undefined>, { status: 'success' }>>().toEqualTypeOf<{
+		status: 'success'
+		value: undefined
+	}>()
+	expectTypeOf<Extract<NodeOutcome<Schema<never>, undefined, undefined>, { status: 'success' }>>().toEqualTypeOf<{
+		status: 'success'
+		value: never
+	}>()
+	expectTypeOf<Parameters<Node<Schema<undefined>, undefined, undefined, undefined>['prepare']>>().toEqualTypeOf<
+		[input: unknown]
+	>()
+	expect(node.input).toBeUndefined()
+	expect(node.output).toBeUndefined()
+	expect(node.error).toBeUndefined()
+	expect(node.continuation).toBeUndefined()
+	const missing = await node.prepare()
+	const supplied = await node.prepare(undefined)
+	expect(missing).toEqual({ status: 'success' })
+	expect(Object.hasOwn(missing, 'input')).toBe(false)
+	expect(supplied).toEqual({ status: 'success', input: undefined })
+	expect(Object.hasOwn(supplied, 'input')).toBe(true)
+	for (const value of [null, 0, false, '', {}, []]) {
+		const rejected: unknown = await Reflect.apply(node.prepare, undefined, [value])
+		expect(rejected).toMatchObject({ status: 'failure', error: { code: 'validation', boundary: 'input' } })
+	}
+	const extra: unknown = await Reflect.apply(node.prepare, undefined, [undefined, undefined])
+	expect(extra).toMatchObject({ status: 'failure', error: { code: 'validation', boundary: 'input' } })
+})
+
+it('requires a supplied input argument before validating its value', async () => {
+	const input = s.string()
+	const calls = vi.spyOn(input, 'validateAsync')
+	const node = Node.from({ input, run: () => ({ status: 'success' }) })
+	// @ts-expect-error A declared input Schema requires an input argument.
+	expect(await node.prepare()).toMatchObject({
+		status: 'failure',
+		error: { code: 'validation', errors: [{ messages: ['Missing input payload'] }] },
+	})
+	expect(calls).not.toHaveBeenCalled()
+	expect(await node.prepare(undefined)).toMatchObject({ status: 'failure', error: { code: 'validation' } })
+	expect(calls).toHaveBeenCalledOnce()
+	expect(await node.prepare('Ada')).toEqual({ status: 'success', input: 'Ada' })
+})
+
+it.each(['output', 'error', 'continuation'] as const)(
+	'preserves omitted and own-undefined %s payloads without Schema validation',
+	async (boundary) => {
+		const node = Node.from({ run: () => ({ status: 'success' }) })
+		const missing =
+			boundary === 'output'
+				? { status: 'success' }
+				: boundary === 'error'
+					? { status: 'error' }
+					: { status: 'pause', pause: { type: 'wait' } }
+		const field = boundary === 'output' ? 'value' : boundary
+		const supplied = { ...missing, [field]: undefined }
+		expect(await node.settle(missing)).toBe(missing)
+		expect(await node.settle(supplied)).toBe(supplied)
+		expect(Object.hasOwn(await node.settle(missing), field)).toBe(false)
+		expect(Object.hasOwn(await node.settle(supplied), field)).toBe(true)
+		for (const value of [null, false, 0, '', {}])
+			expect(await node.settle({ ...missing, [field]: value })).toMatchObject({
+				status: 'failure',
+				error: { code: 'validation', boundary },
+			})
+	},
+)
+
+it.each(['input', 'output', 'error', 'continuation'] as const)(
+	'uses only validateAsync for the supplied %s Schema',
+	async (boundary) => {
+		const schema = s.string()
+		vi.spyOn(schema, 'validate').mockImplementation(() => {
+			throw new Error('Synchronous validation must not be called')
+		})
+		const calls = vi.spyOn(schema, 'validateAsync')
+		let result: unknown
+		switch (boundary) {
+			case 'input':
+				result = await Node.from({ input: schema, run: () => ({ status: 'success' }) }).prepare('value')
+				break
+			case 'output':
+				result = await Node.from({ output: schema, run: () => ({ status: 'success', value: 'value' }) }).settle(
+					{ status: 'success', value: 'value' },
+				)
+				break
+			case 'error':
+				result = await Node.from({ error: schema, run: () => ({ status: 'success' }) }).settle({
+					status: 'error',
+					error: 'value',
+				})
+				break
+			case 'continuation':
+				result = await Node.from({ continuation: schema, run: () => ({ status: 'success' }) }).settle({
+					status: 'pause',
+					continuation: 'value',
+					pause: { type: 'wait' },
+				})
+				break
+			default:
+				throw new Error('Unexpected value boundary')
+		}
+		expect(calls).toHaveBeenCalledExactlyOnceWith('value')
+		expect(result).not.toMatchObject({ status: 'failure' })
+	},
+)
+
+it.each(['output', 'error', 'continuation'] as const)(
+	'requires the declared %s field before ordinary value validation',
+	async (boundary) => {
+		const schema = s.string()
+		const calls = vi.spyOn(schema, 'validateAsync')
+		let result: unknown
+		switch (boundary) {
+			case 'output':
+				result = await Node.from({
+					output: schema,
+					run: () => ({ status: 'success', value: 'unused' }),
+				}).settle({ status: 'success' })
+				break
+			case 'error':
+				result = await Node.from({ error: schema, run: () => ({ status: 'success' }) }).settle({
+					status: 'error',
+				})
+				break
+			case 'continuation':
+				result = await Node.from({ continuation: schema, run: () => ({ status: 'success' }) }).settle({
+					status: 'pause',
+					pause: { type: 'wait' },
+				})
+				break
+			default:
+				throw new Error('Unexpected value boundary')
+		}
+		expect(result).toMatchObject({ status: 'failure', error: { code: 'validation', boundary } })
+		expect(calls).not.toHaveBeenCalled()
+	},
+)
+
+it('forwards the exact native validation output at each Node value boundary', async () => {
+	const schema = s.object({ name: s.string(), nested: s.object({ score: s.number() }) })
+	const calls = vi.spyOn(schema, 'validateAsync')
+	const node = Node.from({
+		input: schema,
+		output: schema,
+		error: schema,
+		continuation: schema,
+		run: (context) => ({ status: 'success', value: context.getInput() }),
+	})
+	const value = { name: 'Ada', nested: { score: 7 } }
+	const nativeValue = async (index: number) => {
+		const call = calls.mock.results[index]
+		if (call?.type !== 'return') throw new Error('Expected a validation return')
+		const native = await call.value
+		if (!native.valid) throw new Error('Expected native validation success')
+		return native.value
+	}
+	const prepared = await node.prepare(value)
+	if (prepared.status !== 'success') throw new Error('Expected prepared input')
+	expect(prepared.input).toBe(await nativeValue(0))
+	const success = await node.settle({ status: 'success', value })
+	if (success.status !== 'success') throw new Error('Expected success')
+	expect(success.value).toBe(await nativeValue(1))
+	const failed = await node.settle({ status: 'error', error: value })
+	if (failed.status !== 'error') throw new Error('Expected domain error')
+	expect(failed.error).toBe(await nativeValue(2))
+	const paused = await node.settle({ status: 'pause', continuation: value, pause: { type: 'wait' } })
+	if (paused.status !== 'pause') throw new Error('Expected pause')
+	expect(paused.continuation).toBe(await nativeValue(3))
+	expect(calls).toHaveBeenCalledTimes(4)
+})
+
+it('retains the exact native error array and adds the appropriate Node boundary', async () => {
+	const schema = s.object({ items: s.list(s.object({ value: s.string().min(3) })), 'literal.key': s.string().min(3) })
+	const calls = vi.spyOn(schema, 'validateAsync')
+	const node = Node.from({
+		input: schema,
+		output: schema,
+		error: schema,
+		continuation: schema,
+		run: (context) => ({ status: 'success', value: context.getInput() }),
+	})
+	const value = { items: [{ value: 'a' }], 'literal.key': 'b' }
+	const operations = [
+		['input', () => node.prepare(value)],
+		['output', () => node.settle({ status: 'success', value })],
+		['error', () => node.settle({ status: 'error', error: value })],
+		['continuation', () => node.settle({ status: 'pause', continuation: value, pause: { type: 'wait' } })],
+	] as const
+	for (const [boundary, operation] of operations) {
+		const result = await operation()
+		if (result.status !== 'failure' || result.error.code !== 'validation')
+			throw new Error('Expected Node validation failure')
+		const call = calls.mock.results.at(-1)
+		if (call?.type !== 'return') throw new Error('Expected a validation return')
+		const native = await call.value
+		if (native.valid) throw new Error('Expected native validation failure')
+		expect(result.error.boundary).toBe(boundary)
+		expect(result.error.errors).toBe(native.error.errors)
+	}
+})
+
+it('contains genuine Schema getter exceptions at prepare and settle boundaries', async () => {
+	const schema = s.object({ value: s.string() })
+	const node = Node.from({
+		input: schema,
+		output: schema,
+		error: schema,
+		continuation: schema,
+		run: () => ({ status: 'failure', error: { code: 'execution', phase: 'execute' } }),
+	})
+	const failure: unknown = Symbol('private validator failure')
+	const value = {
+		get value() {
+			throw failure
+		},
+	}
+	expect(await node.prepare(value)).toEqual({ status: 'failure', error: { code: 'execution', phase: 'prepare' } })
+	for (const outcome of [
+		{ status: 'success', value },
+		{ status: 'error', error: value },
+		{ status: 'pause', continuation: value, pause: { type: 'wait' } },
+	])
+		expect(await node.settle(outcome)).toEqual({ status: 'failure', error: { code: 'execution', phase: 'settle' } })
+})
+
+it('validates continuation once before inspecting child requests', async () => {
+	const continuation = s.string().min(3, 'Invalid continuation')
+	const calls = vi.spyOn(continuation, 'validateAsync')
+	const node = Node.from({ continuation, run: () => ({ status: 'success' }) })
+	const result = await node.settle({
+		status: 'pause',
+		continuation: 'x',
+		pause: {
+			type: 'call',
+			get children() {
+				throw new Error('Children must not be inspected')
+			},
+		},
+	})
+	expect(result).toMatchObject({
 		status: 'failure',
 		error: {
 			code: 'validation',
 			boundary: 'continuation',
-			errors: [{ path: [], messages: ['Invalid continuation'] }],
 		},
 	})
-	expect(continuationCalls).toBe(1)
+	expect(calls).toHaveBeenCalledOnce()
 })
 
-it('contains Node phase exceptions and maps malformed authored outcomes safely', async () => {
+it('passes pending and actual child failures through the Node-owned adapter without value validation', async () => {
+	const output = s.string()
+	const calls = vi.spyOn(output, 'validateAsync')
+	const contract = { output, error: undefined }
+	const actual = { status: 'failure', error: { code: 'execution', phase: 'settle' } } as const
+	const waiting = { status: 'pending' } as const
 	const node = Node.from({
-		input: s.string(),
-		output: accepts<string | undefined>(),
-		run: () => ({ status: 'success', value: undefined }) as const,
-	})
-	expect(
-		node.prepare({
-			getInput: () => {
-				throw new Error('private preparation detail')
-			},
-		}),
-	).toEqual({
-		status: 'failure',
-		error: { code: 'execution', phase: 'prepare' },
-	})
-	expect(
-		node.settle({
-			getOutput: () => {
-				throw new Error('private processing detail')
-			},
-		}),
-	).toEqual({
-		status: 'failure',
-		error: { code: 'execution', phase: 'settle' },
-	})
-
-	const throwingNode = Node.from({
-		output: s.string(),
-		run: () => {
-			throw new Error('private run detail')
+		run: async (context) => {
+			const result = await context.getChildOutcome(contract, 'child')
+			expect(result).toEqual({ ok: true, value: actual })
+			if (result.ok) expect(result.value).toBe(actual)
+			const pendingResult = await context.getChildOutcome(contract, 'pending')
+			expect(pendingResult).toEqual({ ok: true, value: waiting })
+			if (pendingResult.ok) expect(pendingResult.value).toBe(waiting)
+			return { status: 'success' }
 		},
 	})
-	const context = {
-		getInput: () => undefined,
-		getTurn: () => ({ type: 'start' as const }),
-		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
-	}
-	expect(await throwingNode.execute(context)).toEqual({
-		status: 'failure',
-		error: { code: 'execution', phase: 'execute' },
-	})
-	const malformed = Node.from({
-		output: accepts<string | undefined>(),
-		run: (() => null) as unknown as () => { status: 'success'; value: undefined },
-	})
-	expect(await malformed.execute(context)).toEqual({
-		status: 'failure',
-		error: { code: 'execution', phase: 'execute' },
-	})
-	const unknownStatus = Node.from({
-		output: accepts<string | undefined>(),
-		run: (() => ({ status: 'future' })) as unknown as () => { status: 'success'; value: undefined },
-	})
-	expect(await unknownStatus.execute(context)).toEqual({
-		status: 'failure',
-		error: { code: 'execution', phase: 'execute' },
-	})
+	const lookup = vi.fn((key: string) =>
+		Promise.resolve({ ok: true as const, value: key === 'child' ? actual : waiting }),
+	)
+	expect(
+		await node.execute({ getInput: () => undefined, getTurn: () => ({ type: 'start' }), getChildOutcome: lookup }),
+	).toEqual({ status: 'success' })
+	expect(calls).not.toHaveBeenCalled()
+	expect(lookup).toHaveBeenCalledTimes(2)
+	expect(lookup).toHaveBeenNthCalledWith(1, 'child')
+	expect(lookup).toHaveBeenNthCalledWith(2, 'pending')
 })
 
-it('ignores no-input preparation values and resumes from processed continuation without preparing again', async () => {
-	let prepares = 0
-	const continuation = s.string()
+it('retains host operation errors as operation results rather than manufacturing child failures', async () => {
+	const hostError = { ok: false, error: { type: 'claim-lost' } } as const
 	const node = Node.from({
-		output: s.string(),
-		continuation,
-		run: (context: ExecutionContext<undefined, typeof continuation>) => {
-			const turn = context.getTurn()
-			if (turn.type === 'start') return { status: 'pause', continuation: 'resume', pause: { type: 'wait' } }
-			return { status: 'success', value: turn.continuation }
+		run: async (context) => {
+			expect(await context.getChildOutcome({ output: undefined, error: undefined }, 'child')).toBe(hostError)
+			return { status: 'success' }
 		},
 	})
 	expect(
-		node.prepare({
-			getInput: () => {
-				prepares += 1
-				return 'ignored'
-			},
+		await node.execute({
+			getInput: () => undefined,
+			getTurn: () => ({ type: 'start' }),
+			getChildOutcome: () => Promise.resolve(hostError),
 		}),
 	).toEqual({ status: 'success' })
-	const start = {
-		getInput: () => undefined,
-		getTurn: () => ({ type: 'start' as const }),
-		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
-	}
-	const rawWait = await node.execute(start)
-	const processedWait = node.settle({ getOutput: () => rawWait })
-	if (processedWait.status !== 'pause' || processedWait.pause.type !== 'wait')
-		throw new Error('Expected processed wait pause')
-	expect(processedWait).toEqual({ status: 'pause', continuation: 'resume', pause: { type: 'wait' } })
-	const resumed = await node.execute({
-		getInput: () => undefined,
-		getTurn: () => ({ type: 'resume' as const, continuation: processedWait.continuation }),
-		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
+})
+
+it('performs fresh serial/concurrent receiving reads and preserves the canonical payload', async () => {
+	const output = s.object({ name: s.string(), nested: s.object({ score: s.number() }) })
+	const calls = vi.spyOn(output, 'validateAsync')
+	const canonical = { status: 'success', value: { name: 'Ada', nested: { score: 7 } } } as const
+	const contract = { output, error: undefined }
+	const lookup = vi.fn(() => Promise.resolve({ ok: true as const, value: canonical }))
+	const node = Node.from({
+		run: async (context) => {
+			const first = await context.getChildOutcome(contract, 'child')
+			const [second, third] = await Promise.all([
+				context.getChildOutcome(contract, 'child'),
+				context.getChildOutcome(contract, 'child'),
+			])
+			for (const [index, result] of [first, second, third].entries()) {
+				if (!result.ok || result.value.status !== 'success') throw new Error('Expected receiving success')
+				expectTypeOf(result.value.value).toEqualTypeOf<SchemaValue<typeof output>>()
+				const call = calls.mock.results[index]
+				if (call?.type !== 'return') throw new Error('Expected a validation return')
+				const native = await call.value
+				if (!native.valid) throw new Error('Expected native validation success')
+				expect(result.value.value).toBe(native.value)
+			}
+			expect(first).not.toBe(second)
+			expect(second).not.toBe(third)
+			return { status: 'success' }
+		},
 	})
-	expect(resumed).toEqual({ status: 'success', value: 'resume' })
-	expect(node.settle({ getOutput: () => resumed })).toEqual({ status: 'success', value: 'resume' })
-	expect(prepares).toBe(0)
+	expect(
+		await node.execute({ getInput: () => undefined, getTurn: () => ({ type: 'start' }), getChildOutcome: lookup }),
+	).toEqual({ status: 'success' })
+	expect(lookup).toHaveBeenCalledTimes(3)
+	expect(calls).toHaveBeenCalledTimes(3)
+	expect(canonical).toEqual({ status: 'success', value: { name: 'Ada', nested: { score: 7 } } })
+})
+
+it('distinguishes receiving validation errors, absent fields and omitted contract payloads', async () => {
+	const contract = { output: s.string(), error: s.number() }
+	const outcomes: ChildOutcome[] = [
+		{ status: 'success' },
+		{ status: 'success', value: 42 },
+		{ status: 'error' },
+		{ status: 'error', error: 'bad' },
+	]
+	const node = Node.from({
+		run: async (context) => {
+			for (let index = 0; index < outcomes.length; index += 1)
+				expect(await context.getChildOutcome(contract, String(index))).toMatchObject({
+					ok: false,
+					error: { type: 'validation', boundary: index < 2 ? 'output' : 'error' },
+				})
+			const empty = { output: undefined, error: undefined }
+			expect(await context.getChildOutcome(empty, 'empty')).toMatchObject({
+				ok: true,
+				value: { status: 'success' },
+			})
+			expect(await context.getChildOutcome(empty, '0')).toMatchObject({ ok: true, value: { status: 'success' } })
+			expect(await context.getChildOutcome(empty, '1')).toMatchObject({
+				ok: false,
+				error: { type: 'validation', boundary: 'output' },
+			})
+			return { status: 'success' }
+		},
+	})
+	const raw = await node.execute({
+		getInput: () => undefined,
+		getTurn: () => ({ type: 'start' }),
+		getChildOutcome: (key) =>
+			Promise.resolve({
+				ok: true,
+				value: key === 'empty' ? { status: 'success', value: undefined } : outcomes[Number(key)]!,
+			}),
+	})
+	expect(raw).toEqual({ status: 'success' })
+})
+
+it('propagates exact receiving exceptions to authored run without retries', async () => {
+	const output = s.object({ value: s.string() })
+	const failure: unknown = Symbol('receiver exception')
+	let reads = 0
+	const canonical = {
+		status: 'success',
+		value: {
+			get value() {
+				reads += 1
+				throw failure
+			},
+		},
+	} as const
+	const node = Node.from({
+		run: async (context) => {
+			let thrown: unknown
+			try {
+				await context.getChildOutcome({ output, error: undefined }, 'child')
+			} catch (error) {
+				thrown = error
+			}
+			expect(thrown).toBe(failure)
+			return { status: 'success' }
+		},
+	})
+	expect(
+		await node.execute({
+			getInput: () => undefined,
+			getTurn: () => ({ type: 'start' }),
+			getChildOutcome: () => Promise.resolve({ ok: true, value: canonical }),
+		}),
+	).toEqual({ status: 'success' })
+	expect(reads).toBe(1)
+})
+
+it('rejects malformed authored outcomes and contains uncaught run exceptions', async () => {
+	const context: HostExecutionContext<undefined, undefined> = {
+		getInput: () => undefined,
+		getTurn: () => ({ type: 'start' }),
+		getChildOutcome: pending,
+	}
+	for (const run of [
+		() => null,
+		() => ({ status: 'future' }),
+		() => {
+			throw new Error('private run detail')
+		},
+	]) {
+		const definition = { run: () => ({ status: 'success' as const }) }
+		Reflect.set(definition, 'run', run)
+		expect(await Node.from(definition).execute(context)).toEqual({
+			status: 'failure',
+			error: { code: 'execution', phase: 'execute' },
+		})
+	}
 })

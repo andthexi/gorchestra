@@ -1,7 +1,6 @@
 import { v } from 'valleyed'
 
 import { Node } from '../node/index.js'
-import type { AnyNode } from '../node/index.js'
 import { nonblankStringPipe, strictObjectPipe } from '../protocol/shared.js'
 
 const packageMetadataPipe = strictObjectPipe({
@@ -11,7 +10,7 @@ const packageMetadataPipe = strictObjectPipe({
 })
 const packageVersionMetadataPipe = strictObjectPipe({ version: nonblankStringPipe, description: v.string() })
 const nodeMetadataPipe = strictObjectPipe({ name: nonblankStringPipe, description: v.string() })
-const nodePipe = v.instanceOf<AnyNode>(Node as unknown as abstract new (...args: unknown[]) => AnyNode)
+const nodePipe = v.instanceOf<Node>(Node as unknown as abstract new (...args: unknown[]) => Node)
 const nodeSuccessPipe = strictObjectPipe({ status: v.eq('success'), value: nodePipe })
 const sourceFailurePipe = strictObjectPipe({ status: v.eq('failure'), error: v.string() })
 const notFoundPackagePipe = strictObjectPipe({ status: v.eq('not-found'), target: v.in(['package']) })
