@@ -1,4 +1,3 @@
-import type { Pipe } from 'valleyed'
 import { v } from 'valleyed'
 
 import { ArgumentValue } from './argumentValues.js'
@@ -25,12 +24,12 @@ type ArgumentDefinition<Value, Description, Optional extends boolean> = {
 	optional: Optional
 	metadata: Metadata
 	kind: { type: 'primitive' } | { type: 'composite'; argument: { describe(): ArgumentDescription } }
-	describe: (value: Value) => Description
+	bind: (value: Value) => ArgumentValue<Value, Description>
 	restore: (value: Description, language: ArgumentLanguage) => Value
 }
 
 type InbuiltArgumentFields<Value, Description, Optional extends boolean> = Metadata &
-	Omit<ArgumentDefinition<Value, Description, Optional>, 'type' | 'kind' | 'metadata' | 'describe' | 'restore'>
+	Omit<ArgumentDefinition<Value, Description, Optional>, 'type' | 'kind' | 'metadata' | 'bind' | 'restore'>
 
 type InbuiltArgumentDefinition<Value, Description, Optional extends boolean> =
 	| InbuiltArgumentFields<Value, Description, Optional>
@@ -66,7 +65,7 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) => assertPipe(v.string(), value),
+			bind: (value) => new ArgumentValue(value, (bound) => assertPipe(v.string(), bound)),
 			restore: (value) => assertPipe(v.string(), value),
 		})
 	}
@@ -85,7 +84,7 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) => assertPipe(v.number(), value),
+			bind: (value) => new ArgumentValue(value, (bound) => assertPipe(v.number(), bound)),
 			restore: (value) => assertPipe(v.number(), value),
 		})
 	}
@@ -105,7 +104,7 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) => assertPipe(v.boolean(), value),
+			bind: (value) => new ArgumentValue(value, (bound) => assertPipe(v.boolean(), bound)),
 			restore: (value) => assertPipe(v.boolean(), value),
 		})
 	}
@@ -121,7 +120,23 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			| InbuiltArgumentDefinition<LiteralValue, LiteralValue, boolean>
 			| InbuiltArgumentDefinition<LiteralValue, LiteralValue, false> = {},
 	): Argument<LiteralValue, LiteralValue, boolean> {
-		return new LiteralArgument(definition)
+		const { optional = false, ...metadata } = definition
+
+		const pipe = v.or([
+			v.string(),
+			v.number().pipe(v.custom<number>((value) => Number.isFinite(value), 'must be finite')),
+			v.boolean(),
+			v.null(),
+		])
+
+		return new Argument<LiteralValue, LiteralValue, boolean>({
+			type: 'literal',
+			optional,
+			metadata,
+			kind: { type: 'primitive' },
+			bind: (value) => new ArgumentValue(value, (bound) => assertPipe(pipe, bound)),
+			restore: (value) => assertPipe(pipe, value),
+		})
 	}
 
 	static schema<Value = unknown, Async extends boolean = false>(
@@ -144,11 +159,13 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) =>
-				assertPipe(
-					v.instanceOf(Schema as unknown as new () => Schema<unknown, Record<never, never>, boolean>),
-					value,
-				).describe(),
+			bind: (value) =>
+				new ArgumentValue(value, (bound) =>
+					assertPipe(
+						v.instanceOf(Schema as unknown as new () => Schema<unknown, Record<never, never>, boolean>),
+						bound,
+					).describe(),
+				),
 			restore: (value, language) =>
 				language.restore(value) as Schema<Value, Record<never, never>, Async, Acceptance<unknown>>,
 		})
@@ -174,22 +191,14 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'composite', argument },
-			describe: (value) =>
-				assertPipe(
-					v.record(
-						v.string(),
-						catchValidationError((value: Value) => argument.value(value).describe()),
-					),
-					value,
-				),
-			restore: (value, restoreSchema) =>
-				assertPipe(
-					v.record(
-						v.string(),
-						catchValidationError((value: Description) => argument.restore(value, restoreSchema)),
-					),
-					value,
-				),
+			bind: (value) => {
+				const children = mapArgumentRecord(value, (child) => argument.value(child))
+				return new ArgumentValue<Record<string, Value>, Record<string, Description>>(
+					Object.fromEntries(Object.entries(children).map(([key, child]) => [key, child.value])),
+					() => mapArgumentRecord(children, (child) => child.describe()),
+				)
+			},
+			restore: (value, language) => mapArgumentRecord(value, (child) => argument.restore(child, language)),
 		})
 	}
 
@@ -213,13 +222,14 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'composite', argument },
-			describe: (value) =>
-				assertPipe(v.array(catchValidationError((value: Value) => argument.value(value).describe())), value),
-			restore: (value, restoreSchema) =>
-				assertPipe(
-					v.array(catchValidationError((value: Description) => argument.restore(value, restoreSchema))),
-					value,
-				),
+			bind: (value) => {
+				const children = mapArgumentArray(value, (child: Value) => argument.value(child))
+				return new ArgumentValue<readonly Value[], readonly Description[]>(
+					children.map((c) => c.value),
+					() => mapArgumentArray(children, (child) => child.describe()),
+				)
+			},
+			restore: (value, language) => mapArgumentArray(value, (child) => argument.restore(child, language)),
 		})
 	}
 
@@ -228,7 +238,7 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 	}
 
 	value(value: Value): ArgumentValue<Value, Description> {
-		return new ArgumentValue(value, (value) => this.#definition.describe(value))
+		return this.#definition.bind(value)
 	}
 
 	restore(describedValue: Description, language: ArgumentLanguage): Value {
@@ -248,36 +258,11 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 	}
 }
 
-class LiteralArgument extends Argument<LiteralValue, LiteralValue, boolean> {
-	readonly #pipe: Pipe<LiteralValue, LiteralValue>
+const mapArgumentRecord = <Value, Output>(value: Record<string, Value>, mapValue: (value: Value) => Output) =>
+	assertPipe(v.record(v.string(), catchValidationError(mapValue)), value)
 
-	constructor(
-		definition:
-			| InbuiltArgumentDefinition<LiteralValue, LiteralValue, boolean>
-			| InbuiltArgumentDefinition<LiteralValue, LiteralValue, false>,
-	) {
-		const { optional = false, ...metadata } = definition
-		const pipe = v.or([
-			v.string(),
-			v.number().pipe(v.custom<number>((value) => Number.isFinite(value), 'must be finite')),
-			v.boolean(),
-			v.null(),
-		])
-		super({
-			type: 'literal',
-			optional,
-			metadata,
-			kind: { type: 'primitive' },
-			describe: (value) => value,
-			restore: (value) => assertPipe(pipe, value),
-		})
-		this.#pipe = pipe
-	}
-
-	override value(value: LiteralValue): ArgumentValue<LiteralValue, LiteralValue> {
-		return super.value(assertPipe(this.#pipe, value))
-	}
-}
+const mapArgumentArray = <Value, Output>(value: readonly Value[], mapValue: (value: Value) => Output) =>
+	assertPipe(v.array(catchValidationError(mapValue)), value)
 
 if (import.meta.vitest) {
 	const { expect, expectTypeOf, it } = import.meta.vitest
@@ -355,14 +340,16 @@ if (import.meta.vitest) {
 		}
 	})
 
-	it('rejects invalid literals before binding and during restoration, even when optional', async () => {
+	it('keeps literal binding lazy but validates descriptions and restoration', async () => {
 		const { Language } = await import('./languages.js')
 		const { ValidationError } = await import('./validators.js')
 		const language = Language.from({ types: {}, codecs: {} })
 		for (const argument of [Argument.literal(), Argument.literal({ optional: true })]) {
 			for (const value of [undefined, NaN, Infinity, -Infinity, [], {}, new Date(0), 1n]) {
 				const forged = value as unknown as LiteralValue
-				expect(() => argument.value(forged)).toThrow(ValidationError)
+				const bound = argument.value(forged)
+				expect(bound.value).toBe(value)
+				expect(() => bound.describe()).toThrow(ValidationError)
 				expect(() => argument.restore(forged, language)).toThrow(ValidationError)
 			}
 		}

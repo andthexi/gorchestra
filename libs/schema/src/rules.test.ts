@@ -3,6 +3,7 @@ import { expect, expectTypeOf, it } from 'vitest'
 
 import { MaybeSchema, MaybeString } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
+import { ArgumentValue } from './argumentValues.js'
 import { ExecutionContext } from './execution.js'
 import { Guarantee } from './guarantees.js'
 import type { Acceptance, ProofCompiler } from './guarantees.js'
@@ -108,7 +109,7 @@ it('does not infer omission from an Argument name or undefined value type', () =
 				optional: false,
 				metadata: {},
 				kind: { type: 'primitive' },
-				describe: (value) => value,
+				bind: (value) => new ArgumentValue(value, (bound) => bound),
 				restore: (value) => {
 					restorations += 1
 					return value
@@ -140,7 +141,7 @@ it('permits omission without requiring acceptance of supplied undefined', async 
 				optional: true,
 				metadata: {},
 				kind: { type: 'primitive' },
-				describe: (value) => assertPipe(v.string(), value),
+				bind: (value) => new ArgumentValue(value, (bound) => assertPipe(v.string(), bound)),
 				restore: (value) => {
 					restorations += 1
 					return assertPipe(v.string(), value)
