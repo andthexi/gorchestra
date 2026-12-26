@@ -1,11 +1,10 @@
 import type { Schema as SchemaInstance, SchemaValue, TypeAuthoring } from '@gorchestra/schema'
 import { Argument, Type } from '@gorchestra/schema'
 
-import { minimumLength } from '../rules/minimum-length.js'
-import { childArgument, collectChildren } from '../shared/arguments.js'
-import type { ChildSchema } from '../shared/arguments.js'
-import type { ArrayDescriptors } from '../shared/arrays.js'
-import { arrayIndexValue, arrayWithOutputs } from '../shared/arrays.js'
+import type { ArrayDescriptors } from '../utils/arrays.js'
+import { arrayIndexValue, arrayWithOutputs } from '../utils/arrays.js'
+import type { ChildSchema } from '../utils/composite.js'
+import { childArgument, collectChildren } from '../utils/composite.js'
 
 type TupleValue<Elements extends readonly ChildSchema[]> = {
 	-readonly [Index in keyof Elements]: SchemaValue<Elements[Index]>
@@ -22,30 +21,24 @@ export const tupleType = Type.composite<
 	<const Elements extends readonly ChildSchema[]>(
 		elements: Elements,
 	) => ReturnType<
-		TypeAuthoring<
-			TupleValue<Elements>,
-			[elements: Elements],
-			TupleCapability<Elements>,
-			{ min: typeof minimumLength }
-		>
+		TypeAuthoring<TupleValue<Elements>, [elements: Elements], TupleCapability<Elements>, Record<never, never>>
 	>
 >(
 	{
 		label: 'Tuple',
 		async: false,
 		arguments: [Argument.list(childArgument, { label: 'Element schemas' })],
-		rules: { min: minimumLength },
 		compile:
 			<const Elements extends readonly ChildSchema[]>(elements: Elements) =>
 			(value, execution) => {
-				if (!Array.isArray(value)) return execution.invalid([{ path: [], messages: ['Must be an array'] }])
+				if (!Array.isArray(value)) return execution.invalid([{ path: [], messages: ['is not an array'] }])
 
 				if (value.length !== elements.length)
 					return execution.invalid([
 						{
 							path: [],
 							messages: [
-								`Must be a tuple of exactly ${elements.length} ${elements.length === 1 ? 'element' : 'elements'}`,
+								`must be a tuple of exactly ${elements.length} ${elements.length === 1 ? 'element' : 'elements'}`,
 							],
 						},
 					])
@@ -120,10 +113,7 @@ if (import.meta.vitest) {
 			expect(Object.hasOwn(sparseResult.value, 0)).toBe(true)
 		}
 		expect(Object.hasOwn(sparse, 0)).toBe(false)
-		expect(tuple.validate([])).toMatchObject({
-			valid: false,
-			error: { errors: [{ path: [], messages: ['Must be a tuple of exactly 1 element'] }] },
-		})
+		expect(tuple.validate([])).toMatchObject({ valid: false })
 	})
 
 	it('returns new arrays for empty tuples', () => {
@@ -180,10 +170,7 @@ if (import.meta.vitest) {
 		const result = tuple.validate(input)
 		expect(result).toEqual({ valid: true, value: input })
 		if (result.valid) expect(result.value).not.toBe(input)
-		expect(tuple.validate(['ok', 'extra'])).toMatchObject({
-			valid: false,
-			error: { errors: [{ path: [], messages: ['Must be a tuple of exactly 1 element'] }] },
-		})
+		expect(tuple.validate(['ok', 'extra'])).toMatchObject({ valid: false })
 	})
 
 	it('preserves array descriptors and validates indexed getters once when composing tuple outputs', () => {

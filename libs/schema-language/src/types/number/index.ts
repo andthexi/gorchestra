@@ -1,7 +1,7 @@
 import type { TypeAuthoring } from '@gorchestra/schema'
 import { Type } from '@gorchestra/schema'
 
-import { errMessage } from '../shared/arguments'
+import { errMessage } from '../__arguments'
 
 type Rules = Record<never, never>
 

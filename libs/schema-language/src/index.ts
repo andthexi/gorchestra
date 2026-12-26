@@ -2,11 +2,11 @@ import { Language } from '@gorchestra/schema'
 
 import { devalueCodec } from './codecs/devalue.js'
 import { jsonCodec } from './codecs/json.js'
-import { listType } from './types/list.js'
-import { numberType } from './types/number.js'
-import { objectType } from './types/object.js'
-import { stringType } from './types/string.js'
-import { tupleType } from './types/tuple.js'
+import { listType } from './types/list'
+import { numberType } from './types/number'
+import { objectType } from './types/object'
+import { stringType } from './types/string'
+import { tupleType } from './types/tuple'
 
 export * from '@gorchestra/schema'
 

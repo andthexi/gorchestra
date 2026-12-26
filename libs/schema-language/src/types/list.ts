@@ -1,10 +1,10 @@
 import type { Schema as SchemaInstance, TypeAuthoring } from '@gorchestra/schema'
 import { Argument, Type } from '@gorchestra/schema'
 
-import { minimumLength } from '../rules/minimum-length.js'
-import { collectChildren } from '../shared/arguments.js'
-import type { ArrayDescriptors } from '../shared/arrays.js'
-import { arrayIndexValue, arrayWithOutputs } from '../shared/arrays.js'
+import type { ArrayDescriptors } from '../utils/arrays.js'
+import { arrayIndexValue, arrayWithOutputs } from '../utils/arrays.js'
+import { collectChildren } from '../utils/composite.js'
+import { minimumLength } from './__rules/minimum-length.js'
 
 export const listType = Type.composite<
 	<Value, Async extends boolean>(
@@ -19,7 +19,7 @@ export const listType = Type.composite<
 		compile:
 			<Value, Async extends boolean>(element: SchemaInstance<Value, Record<never, never>, Async>) =>
 			(value, execution) => {
-				if (!Array.isArray(value)) return execution.invalid([{ path: [], messages: ['Must be an array'] }])
+				if (!Array.isArray(value)) return execution.invalid([{ path: [], messages: ['is not an array'] }])
 
 				const descriptors = Object.getOwnPropertyDescriptors(value) as unknown as ArrayDescriptors
 				const length = descriptors.length.value as number

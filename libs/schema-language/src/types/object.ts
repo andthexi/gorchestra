@@ -1,8 +1,8 @@
 import type { Schema as SchemaInstance, SchemaValue, TypeAuthoring, ValidatorFn } from '@gorchestra/schema'
 import { Argument, Type } from '@gorchestra/schema'
 
-import { childArgument, collectChildren } from '../shared/arguments.js'
-import type { ChildSchema } from '../shared/arguments.js'
+import type { ChildSchema } from '../utils/composite.js'
+import { childArgument, collectChildren } from '../utils/composite.js'
 
 type ObjectValue<Fields extends Record<string, ChildSchema>> = {
 	-readonly [Key in keyof Fields]: SchemaValue<Fields[Key]>
@@ -33,7 +33,7 @@ export const objectType = Type.composite<
 			): ValidatorFn<ObjectValue<Fields>, false> =>
 			(value, execution) => {
 				if (value === null || typeof value !== 'object' || Array.isArray(value))
-					return execution.invalid([{ path: [], messages: ['Must be an object'] }])
+					return execution.invalid([{ path: [], messages: ['is not an object'] }])
 
 				const record = value as Record<string, unknown>
 				const descriptors = Object.getOwnPropertyDescriptors(record)

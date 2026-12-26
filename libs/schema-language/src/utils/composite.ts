@@ -9,8 +9,6 @@ import type {
 } from '@gorchestra/schema'
 import { Argument } from '@gorchestra/schema'
 
-export const errMessage = Argument.string({ optional: true, label: 'Error' })
-
 export type ChildSchema =
 	| Schema<unknown, Record<never, never>, false>
 	| Schema<unknown, Record<never, never>, true>

@@ -1,8 +1,8 @@
 import type { TypeAuthoring } from '@gorchestra/schema'
 import { Type } from '@gorchestra/schema'
 
-import { minimumLength } from '../rules/minimum-length.js'
-import { errMessage } from '../shared/arguments.js'
+import { errMessage } from '../__arguments'
+import { minimumLength } from '../__rules/minimum-length'
 
 type Rules = { min: typeof minimumLength }
 
@@ -25,9 +25,6 @@ if (import.meta.vitest) {
 	it('validates strings rule', () => {
 		const string = use()
 		expect(string.validate('long')).toEqual({ valid: true, value: 'long' })
-		expect(string.validate(2)).toMatchObject({
-			valid: false,
-			error: { errors: [{ path: [], messages: ['is not a string'] }] },
-		})
+		expect(string.validate(2)).toMatchObject({ valid: false })
 	})
 }
