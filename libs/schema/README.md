@@ -63,6 +63,27 @@ A Use takes capability from its validator's declaration. Schema combines its bas
 
 Declare asynchronous work explicitly and keep the authoring signature consistent with that declaration. A validator that may execute async children must account for that work; merely accepting a child Schema does not establish parent capability. Runtime guards refuse known async synchronous execution before invoking validators and reject undeclared thenables without retrying callbacks.
 
+`Type.composite<Authoring>(definition, capability)` supports author-declared bound capability without a custom Type subclass. It accepts the same definition as `Type.from`; the callback receives the supplied construction arguments and returns the complete bound Validator capability, accounting for both the validator's own work and any child execution. The definition's `async` remains its own declaration. The framework does not inspect Arguments or infer child capability. Fixed and composite Types share Schema assembly and Rule factories; metadata copies and Language reconstruction preserve the composite binding policy.
+
+```ts
+import { Argument, Type, type Schema, type SchemaChain } from '@gorchestra/schema'
+
+type Delegating = <Async extends boolean>(
+	child: Schema<string, Record<never, never>, Async>,
+) => SchemaChain<string, Record<never, never>, Async>
+
+const delegate = Type.composite<Delegating>(
+	{
+		arguments: [Argument.schema<string, boolean>()],
+		async: false,
+		compile: (child) => (value, ctx) => ctx.run(child, value),
+	},
+	(child) => child.async,
+)
+```
+
+`delegate.use(name)` preserves the child's declared sync, async, or indeterminate capability in its returned Schema. The capability callback runs when arguments are bound, before validator compilation—not during Type construction, metadata copying, or description. Callback failures propagate without compiling or executing the bound validator.
+
 Authored validators receive a `ValidationContext`. Use `ctx.run(child, value)` to execute child contracts in the selected mode and `ctx.map(result, apply)` to preserve immediate synchronous execution or await asynchronous results. `ctx.valid(value)` creates success; `ctx.invalid(errors)` merges path errors into a ValidationError. Composite authors own child traversal and path prefixes; the context does not provide a separate result-collector API.
 
 ## Arguments and reconstruction

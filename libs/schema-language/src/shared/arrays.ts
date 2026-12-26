@@ -1,6 +1,8 @@
-type ArrayDescriptors = PropertyDescriptorMap & { length: PropertyDescriptor }
+export type ArrayDescriptors = PropertyDescriptorMap & { length: PropertyDescriptor }
 
-export type { ArrayDescriptors }
+export function lengthyType(value: string | Array<unknown>) {
+	return typeof value === 'string' ? 'character' : 'item'
+}
 
 export function arrayIndexValue(source: unknown[], descriptors: ArrayDescriptors, index: number): unknown {
 	const descriptor = descriptors[String(index)]

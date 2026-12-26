@@ -16,7 +16,7 @@ Schema is a reusable building block for authoring validation languages, executin
 
 **Rule**: A reusable constraint definition with declared Arguments. Authoring binds it into a named Use rather than a Schema.
 
-**Type**: A reusable value definition with declared Arguments and a registry of compatible Rule definitions. Authoring creates a Schema with the Type's bound validator as its base and the registered Rules available for composition.
+**Type**: A reusable value definition with declared Arguments and a registry of compatible Rule definitions. Authoring creates a Schema with the Type's bound validator as its base and the registered Rules available for composition. Primitive binding uses the definition's declared capability; composite binding uses an explicit author-provided policy to declare each bound validator's capability.
 
 **Use**: One executable bound validator with its arguments, identity, declared capability, and authored metadata. It owns validation and assertion behavior and describes itself as a reconstruction recipe.
 
@@ -26,7 +26,7 @@ Schema is a reusable building block for authoring validation languages, executin
 
 - **Consumers → Schema framework**: Consumers author their own Types, Rules, and codecs and select the value boundaries at which validation or serialization runs. The framework owns generic authoring, execution, and reconstruction; it does not depend on consumer catalogs or application protocols.
 - **Language → Codec**: A Language routes explicit codec selections to authored serializers. Encoding and decoding are separate from value validation and Schema reconstruction.
-- **Language → Type → Schema**: Language registration supplies Type identity and exposes its complete authoring signature. Each Type's Rule registry supplies the identities and factories available on an authored Schema.
+- **Language → Type → Schema**: Language registration supplies Type identity and exposes its complete authoring signature. Each Type's Rule registry supplies the identities and factories available on an authored Schema. Composite binding policies remain attached to Type definitions through metadata copies and reconstruction; the framework does not infer capability from Argument contents.
 - **Rule → Use**: Authoring binds declared Arguments and a validator without executing value validation. Definition metadata and authored Use metadata are separate; attaching a Use does not overwrite the parent Schema's metadata.
 - **Schema → Use**: The base validator runs first. Base failure skips attached Uses; otherwise every attached Use receives the latest successful value in authored order. A failed Use contributes errors without replacing that value or skipping later Uses. Returned errors are merged by path; thrown exceptions remain distinct from returned failures.
 - **Schema → execution**: Capability comes from the base validator's declaration and attached Uses, not from Argument contents or available but unapplied factories. Only known synchronous contracts admit synchronous execution. Runtime guards reject declared async work and undeclared thenables without retrying validators; child execution follows the selected validation context.

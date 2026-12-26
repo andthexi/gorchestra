@@ -6,13 +6,14 @@ import { Rule, type RuleDefinition, type RuleDescription, type RuleInstance } fr
 import {
 	Schema,
 	type SchemaAuthoring,
+	type SchemaChain,
 	type SchemaDescription,
 	type SchemaFactories,
 	type SchemaFactory,
 } from './schemas.js'
 import { type UseAuthoring, type UseFactories, type UseFactory, type UseValue } from './uses.js'
 import type { Metadata } from './utils.js'
-import { ValidationContext } from './validators.js'
+import { ValidationContext, Validator, type ValidatorFn } from './validators.js'
 
 type TypeRules<Authoring extends UseAuthoring> =
 	SchemaFactories<ReturnType<Authoring>> extends infer Factories extends UseFactories<unknown>
@@ -36,22 +37,38 @@ export type TypeInstance = Pick<Type<SchemaAuthoring>, 'use' | 'describe' | 'res
 export type TypeDefinition<Authoring extends UseAuthoring> = RuleDefinition<Authoring> &
 	(keyof TypeRules<Authoring> extends never ? { rules?: Record<string, never> } : { rules: TypeRules<Authoring> })
 
+type TypeBinding<Authoring extends UseAuthoring> =
+	| { type: 'primitive' }
+	| { type: 'composite'; capability: (...args: Parameters<Authoring>) => ReturnType<Authoring>['async'] }
+
 export class Type<Authoring extends UseAuthoring> extends Rule<Authoring> {
 	readonly #rules: Readonly<TypeRules<Authoring>>
+	readonly #binding: Readonly<TypeBinding<Authoring>>
 
-	protected constructor({
-		rules,
-		...definition
-	}: RuleDefinition<Authoring> & { rules: Readonly<TypeRules<Authoring>> }) {
+	protected constructor(
+		{ rules, ...definition }: RuleDefinition<Authoring> & { rules: Readonly<TypeRules<Authoring>> },
+		binding: TypeBinding<Authoring>,
+	) {
 		super(definition)
 		this.#rules = { ...rules }
+		this.#binding = { ...binding }
 	}
 
 	static override from<Authoring extends UseAuthoring>(definition: TypeDefinition<Authoring>): Type<Authoring> {
-		return new Type<Authoring>({
-			...definition,
-			rules: (definition.rules ?? {}) as TypeRules<Authoring>,
-		})
+		return new Type<Authoring>(
+			{ ...definition, rules: (definition.rules ?? {}) as TypeRules<Authoring> },
+			{ type: 'primitive' },
+		)
+	}
+
+	static composite<Authoring extends UseAuthoring>(
+		definition: TypeDefinition<Authoring>,
+		capability: (...args: Parameters<Authoring>) => ReturnType<Authoring>['async'],
+	): Type<Authoring> {
+		return new Type<Authoring>(
+			{ ...definition, rules: (definition.rules ?? {}) as TypeRules<Authoring> },
+			{ type: 'composite', capability },
+		)
 	}
 
 	get rules(): Readonly<TypeRules<Authoring>> {
@@ -61,13 +78,30 @@ export class Type<Authoring extends UseAuthoring> extends Rule<Authoring> {
 	override use(name: string): Authoring {
 		const registry: Readonly<Record<string, RuleInstance>> = this.#rules
 		const availableUses = Object.fromEntries(Object.entries(registry).map(([name, rule]) => [name, rule.use(name)]))
-		return ((...args: Parameters<Authoring>) =>
-			Schema.from({
+		return ((...args: Parameters<Authoring>) => {
+			const bound: {
+				validator: Validator<
+					UseValue<ReturnType<Authoring>>,
+					Parameters<Authoring>,
+					ReturnType<Authoring>['async']
+				>
+			} = { validator: this }
+			switch (this.#binding.type) {
+				case 'primitive':
+					break
+				case 'composite':
+					bound.validator = new Validator(this.compile.bind(this), this.#binding.capability(...args))
+					break
+				default:
+					throw new Error('Unknown Type binding')
+			}
+			return Schema.from({
 				type: name,
-				validator: this,
+				validator: bound.validator,
 				arguments: this.bindArguments(...args) as unknown as ArgumentValues<Parameters<Authoring>>,
 				availableUses: availableUses as unknown as UseFactories<UseValue<ReturnType<Authoring>>>,
-			})) as unknown as Authoring
+			})
+		}) as unknown as Authoring
 	}
 
 	override restorePipe(name: string, language: ArgumentLanguage) {
@@ -106,14 +140,17 @@ export class Type<Authoring extends UseAuthoring> extends Rule<Authoring> {
 
 	override metadata(metadata: Metadata): Type<Authoring> {
 		const { arguments: _arguments, ...previous } = super.describe()
-		return new Type<Authoring>({
-			...previous,
-			...metadata,
-			compile: this.compile.bind(this),
-			arguments: this.argumentDefinitions as unknown as RuleDefinition<Authoring>['arguments'],
-			async: this.async,
-			rules: this.#rules,
-		})
+		return new Type<Authoring>(
+			{
+				...previous,
+				...metadata,
+				compile: this.compile.bind(this),
+				arguments: this.argumentDefinitions as unknown as RuleDefinition<Authoring>['arguments'],
+				async: this.async,
+				rules: this.#rules,
+			},
+			this.#binding,
+		)
 	}
 
 	override describe(): TypeDescription {
@@ -124,7 +161,7 @@ export class Type<Authoring extends UseAuthoring> extends Rule<Authoring> {
 }
 
 if (import.meta.vitest) {
-	const { expect, it } = import.meta.vitest
+	const { expect, expectTypeOf, it } = import.meta.vitest
 	const minimum = Rule.from<UseFactory<string, [minimum: number], false>>({
 		label: 'Minimum length',
 		arguments: [Argument.number({ label: 'Minimum' })],
@@ -249,5 +286,189 @@ if (import.meta.vitest) {
 		expect(copy.rules.min).toBe(minimum)
 		expect(copy.describe()).toEqual({ ...original.describe(), description: 'Updated' })
 		expect(await copy.compile()(37, new ValidationContext(true))).toEqual({ valid: true, value: '37' })
+	})
+
+	it('declares composite bound capability while preserving generic child values', async () => {
+		type Authoring = <Value, Async extends boolean>(
+			child: Schema<Value, Record<never, never>, Async>,
+		) => SchemaChain<Value, Record<never, never>, Async>
+		let declarations = 0
+		const composite = Type.composite<Authoring>(
+			{
+				arguments: [Argument.schema<unknown, boolean>()],
+				async: false,
+				compile:
+					<Value, Async extends boolean>(
+						child: Schema<Value, Record<never, never>, Async>,
+					): ValidatorFn<Value, boolean> =>
+					(value, ctx) =>
+						ctx.run(child, value),
+			},
+			(child) => {
+				declarations += 1
+				return child.async
+			},
+		)
+		const copied = composite.metadata({ label: 'Composite' })
+		const factory = copied.use('delegate')
+		expect(composite).toBeInstanceOf(Type)
+		expect(composite).toBeInstanceOf(Rule)
+		expect(composite.async).toBe(false)
+		expect(composite.describe()).toEqual({ arguments: [Argument.schema<unknown, boolean>().describe()] })
+		expect(declarations).toBe(0)
+
+		const sync = Type.from<SchemaFactory<string, [], false>>({
+			arguments: [],
+			async: false,
+			compile: () => (value, ctx) => ctx.valid(String(value).trim()),
+		}).use('sync')()
+		const deferred = Type.from<SchemaFactory<number, [], true>>({
+			arguments: [],
+			async: true,
+			compile: () => async (value, ctx) => ctx.valid(Number(await Promise.resolve(value)) + 1),
+		}).use('deferred')()
+		const uncertain = Type.from<SchemaFactory<number, [], boolean>>({
+			arguments: [],
+			async: false,
+			compile: () => (value, ctx) => ctx.valid(Number(value)),
+		}).use('uncertain')()
+		const synchronous = factory(sync)
+		const asynchronous = factory(deferred)
+		const indeterminate = factory(uncertain)
+		expectTypeOf<typeof synchronous.async>().toEqualTypeOf<false>()
+		expectTypeOf<ReturnType<typeof synchronous.assert>>().toEqualTypeOf<string>()
+		expectTypeOf<typeof asynchronous.async>().toEqualTypeOf<true>()
+		expectTypeOf<typeof asynchronous.validate>().toEqualTypeOf<never>()
+		expectTypeOf<Awaited<ReturnType<typeof asynchronous.assertAsync>>>().toEqualTypeOf<number>()
+		expectTypeOf<typeof indeterminate.async>().toEqualTypeOf<boolean>()
+		expectTypeOf<typeof indeterminate.validate>().toEqualTypeOf<never>()
+		expect(declarations).toBe(3)
+		expect(synchronous.async).toBe(false)
+		expect(synchronous.assert(' text ')).toBe('text')
+		expect(asynchronous.async).toBe(true)
+		expect(await asynchronous.assertAsync('5')).toBe(6)
+		expect(await indeterminate.assertAsync('7')).toBe(7)
+	})
+
+	it('preserves composite binding through metadata, Rule chaining, and Language reconstruction', async () => {
+		const { Language } = await import('./languages.js')
+		type Authoring = <Async extends boolean>(
+			child: Schema<string, Record<never, never>, Async>,
+		) => SchemaChain<string, { min: UseFactory<string, [minimum: number, message?: string], false> }, Async>
+		let validations = 0
+		const deferred = Type.from<SchemaFactory<string, [], true>>({
+			arguments: [],
+			async: true,
+			compile: () => async (value, ctx) => {
+				validations += 1
+				return ctx.valid(
+					String(await Promise.resolve(value))
+						.trim()
+						.toUpperCase(),
+				)
+			},
+		})
+		const composite = Type.composite<Authoring>(
+			{
+				label: 'Original',
+				arguments: [Argument.schema<string, boolean>()],
+				async: false,
+				rules: { min: minimum },
+				compile: (child) => (value, ctx) => ctx.run(child, value),
+			},
+			(child) => child.async,
+		)
+		const copied = composite.metadata({ label: 'Copy' }).metadata({ description: 'Delegates' })
+		const language = Language.from({ types: { deferred, composite: copied }, codecs: {} })
+		const factories = language.compile()
+		const base = factories.composite(factories.deferred())
+		const schema = base.min(2).metadata({ label: 'Complete' })
+		const restored = language.restore(schema.describe())
+		expectTypeOf<typeof schema.async>().toEqualTypeOf<true>()
+		expectTypeOf<typeof schema.validate>().toEqualTypeOf<never>()
+		expectTypeOf<Parameters<typeof factories.composite>>().toEqualTypeOf<
+			[child: Schema<string, Record<never, never>, boolean>]
+		>()
+		expect(copied.rules.min).toBe(minimum)
+		expect(copied.rules).not.toBe(composite.rules)
+		expect(composite.describe().label).toBe('Original')
+		expect(copied.describe().label).toBe('Copy')
+		expect(copied.describe().description).toBe('Delegates')
+		expect(schema.async).toBe(true)
+		expect(restored.async).toBe(true)
+		expect(restored.describe()).toEqual(schema.describe())
+		expect(validations).toBe(0)
+		expect(() => Reflect.apply(schema.assert, schema, [' ab '])).toThrow(/asynchronous Use/)
+		expect(validations).toBe(0)
+		expect(await restored.assertAsync(' ab ')).toBe('AB')
+		expect(await schema.assertAsync(' ab ')).toBe('AB')
+		expect(await schema.validateAsync(' a ')).toMatchObject({
+			valid: false,
+			error: { errors: [{ path: [], messages: ['Too short'] }] },
+		})
+		expect(base.min(1).describe().uses).toEqual([{ type: 'min', arguments: [1] }])
+	})
+
+	it('does not promote composite capability for available but unapplied async Rules', async () => {
+		const deferred = Rule.from<UseFactory<string, [], true>>({
+			arguments: [],
+			async: true,
+			compile: () => async (value, ctx) => ctx.valid(String(await Promise.resolve(value))),
+		})
+		const composite = Type.composite<TypeAuthoring<string, [], false, { deferred: typeof deferred }>>(
+			{
+				arguments: [],
+				async: false,
+				rules: { deferred },
+				compile: () => (value, ctx) => ctx.valid(String(value)),
+			},
+			() => false,
+		)
+		const base = composite.use('text')()
+		const attached = base.deferred()
+		expectTypeOf<typeof base.async>().toEqualTypeOf<false>()
+		expectTypeOf<typeof attached.async>().toEqualTypeOf<true>()
+		expect(base.async).toBe(false)
+		expect(base.assert('text')).toBe('text')
+		expect(attached.async).toBe(true)
+		expect(await attached.assertAsync('text')).toBe('text')
+	})
+
+	it('propagates composite capability failures and rejects undeclared thenables without retrying', () => {
+		const failure = new Error('Cannot declare capability')
+		let compilations = 0
+		const composite = Type.composite<SchemaFactory<string, [], false>>(
+			{
+				arguments: [],
+				async: false,
+				compile: () => {
+					compilations += 1
+					return (value, ctx) => ctx.valid(String(value))
+				},
+			},
+			() => {
+				throw failure
+			},
+		)
+		const factory = composite.metadata({ label: 'Copy' }).use('failure')
+		expect(compilations).toBe(0)
+		expect(() => factory()).toThrow(failure)
+		expect(compilations).toBe(0)
+
+		let calls = 0
+		const dishonest = Type.composite<SchemaFactory<string, [], false>>(
+			{
+				arguments: [],
+				async: false,
+				compile: () =>
+					(() => {
+						calls += 1
+						return Promise.resolve({ valid: true, value: 'text' })
+					}) as unknown as ValidatorFn<string, false>,
+			},
+			() => false,
+		).use('dishonest')()
+		expect(() => dishonest.assert('text')).toThrow(/thenable/)
+		expect(calls).toBe(1)
 	})
 }

@@ -1,81 +1,112 @@
-import { Argument, Language, Schema as SchemaInstance, Type } from '@gorchestra/schema'
-import type { CompiledSchema, Infer, ValidationError, Validator } from '@gorchestra/schema'
+import type { Schema as SchemaInstance, SchemaValue, TypeAuthoring } from '@gorchestra/schema'
+import { Argument, Type } from '@gorchestra/schema'
 
 import { minimumLength } from '../rules/minimum-length.js'
-import { arrayIndexValue, arrayWithOutputs } from '../shared/array-output.js'
-import type { ArrayDescriptors } from '../shared/array-output.js'
-import { collectChildren, prefixError } from './shared.js'
+import { childArgument, collectChildren, type ChildSchema } from '../shared/arguments.js'
+import type { ArrayDescriptors } from '../shared/arrays.js'
+import { arrayIndexValue, arrayWithOutputs } from '../shared/arrays.js'
 
-type TupleValue<Elements extends readonly SchemaInstance<unknown, unknown, boolean>[]> = {
-	-readonly [Index in keyof Elements]: Infer<Elements[Index]>
+type TupleValue<Elements extends readonly ChildSchema[]> = {
+	-readonly [Index in keyof Elements]: SchemaValue<Elements[Index]>
 }
-type TupleCapability<Elements extends readonly SchemaInstance<unknown, unknown, boolean>[]> =
-	number extends Elements['length'] ? boolean : true extends Elements[number]['async'] ? true : false
-export const tupleType = Type.from<
-	<const Elements extends readonly SchemaInstance<unknown, unknown, boolean>[]>(
-		elements: Elements,
-	) => CompiledSchema<
-		SchemaInstance<
-			{ -readonly [Index in keyof Elements]: Infer<Elements[Index]> },
-			{ min: typeof minimumLength },
-			number extends Elements['length'] ? boolean : true extends Elements[number]['async'] ? true : false
-		>
-	>,
-	{ min: typeof minimumLength }
->({
-	label: 'Tuple',
-	arguments: [Argument.list(Argument.schema(), { label: 'Element schemas' })],
-	rules: { min: minimumLength },
-	compile:
-		<const Elements extends readonly SchemaInstance<unknown, unknown, boolean>[]>(
-			elements: Elements,
-		): Validator<TupleValue<Elements>, false, TupleCapability<Elements>> =>
-		(value, execution) => {
-			if (!Array.isArray(value)) return { valid: false, errors: [{ path: [], messages: ['Must be an array'] }] }
+type TupleCapability<Elements extends readonly ChildSchema[]> = number extends Elements['length']
+	? boolean
+	: true extends { [Index in keyof Elements]: [Elements[Index]['async']] extends [true] ? true : false }[number]
+		? true
+		: true extends { [Index in keyof Elements]: boolean extends Elements[Index]['async'] ? true : false }[number]
+			? boolean
+			: false
 
-			const values = value as unknown[]
-			if (values.length !== elements.length)
-				return {
-					valid: false,
-					errors: [
+export const tupleType = Type.composite<
+	<const Elements extends readonly ChildSchema[]>(
+		elements: Elements,
+	) => ReturnType<
+		TypeAuthoring<
+			TupleValue<Elements>,
+			[elements: Elements],
+			TupleCapability<Elements>,
+			{ min: typeof minimumLength }
+		>
+	>
+>(
+	{
+		label: 'Tuple',
+		async: false,
+		arguments: [Argument.list(childArgument, { label: 'Element schemas' })],
+		rules: { min: minimumLength },
+		compile:
+			<const Elements extends readonly ChildSchema[]>(elements: Elements) =>
+			(value, execution) => {
+				if (!Array.isArray(value)) return execution.invalid([{ path: [], messages: ['Must be an array'] }])
+
+				if (value.length !== elements.length)
+					return execution.invalid([
 						{
 							path: [],
 							messages: [
 								`Must be a tuple of exactly ${elements.length} ${elements.length === 1 ? 'element' : 'elements'}`,
 							],
 						},
-					],
-				}
+					])
 
-			const descriptors = Object.getOwnPropertyDescriptors(values) as unknown as ArrayDescriptors
-			const children = elements.map((element, index) => ({
-				schema: element,
-				value: arrayIndexValue(values, descriptors, index),
-				path: (error: ValidationError) => prefixError(index, error).path,
-			}))
-			return collectChildren(
-				execution,
-				children,
-				(outputs) => arrayWithOutputs(values, descriptors, new Map(outputs.entries())) as TupleValue<Elements>,
-			) as ReturnType<Validator<TupleValue<Elements>, false, TupleCapability<Elements>>>
-		},
-})
+				const descriptors = Object.getOwnPropertyDescriptors(value) as unknown as ArrayDescriptors
+				const schemas: readonly ChildSchema[] = elements
+				const children = schemas.map((element, index) => ({
+					schema: element,
+					value: arrayIndexValue(value, descriptors, index),
+					path: [index],
+				}))
+				return collectChildren(
+					execution,
+					children,
+					(outputs) =>
+						arrayWithOutputs(value, descriptors, new Map(outputs.entries())) as TupleValue<Elements>,
+				)
+			},
+	},
+	(elements: readonly ChildSchema[]) => elements.some((element) => element.async),
+)
 
 if (import.meta.vitest) {
-	const { expect, it } = import.meta.vitest
+	const { expect, expectTypeOf, it } = import.meta.vitest
+	const { capabilityInputs, invalidResult, syncSchema } = await import('../schema.fixtures.test.js')
+
+	const use = tupleType.use('tuple')
+
+	it('declares sync, async, and indeterminate child capabilities', () => {
+		const { sync, deferred, uncertain } = capabilityInputs()
+		const synchronous = use([sync])
+		const asynchronous = use([deferred])
+		const indeterminate = use([uncertain])
+		const mixed = use([uncertain, deferred])
+		const empty = use([])
+		const children: readonly SchemaInstance<string, Record<never, never>, boolean>[] = [uncertain]
+		const open = use(children)
+
+		expectTypeOf<typeof synchronous.async>().toEqualTypeOf<false>()
+		expectTypeOf<typeof asynchronous.async>().toEqualTypeOf<true>()
+		expectTypeOf<typeof indeterminate.async>().toEqualTypeOf<boolean>()
+		expectTypeOf<typeof mixed.async>().toEqualTypeOf<true>()
+		expectTypeOf<typeof empty.async>().toEqualTypeOf<false>()
+		expectTypeOf<typeof open.async>().toEqualTypeOf<boolean>()
+		expect([
+			synchronous.async,
+			asynchronous.async,
+			indeterminate.async,
+			mixed.async,
+			empty.async,
+			open.async,
+		]).toEqual([false, true, true, true, false, true])
+	})
 
 	it('returns dense new tuple arrays and validates sparse positions as undefined', () => {
-		const optional = SchemaInstance.from<string | undefined>('optional', (value) => ({
+		const optional = syncSchema<string | undefined>('optional', (value) => ({
 			valid: true,
 			value: value === undefined ? 'default' : typeof value === 'string' ? value.trim() : 'other',
 		}))
-		const tuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
-			.compile()
-			.tuple([optional] as const)
+		const tuple = use([optional])
 		const emptyInput: unknown[] = []
-		const emptyTuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
-			.compile()
-			.tuple([] as const)
+		const emptyTuple = use([])
 		const sparse: unknown[] = []
 		sparse.length = 1
 		const emptyResult = emptyTuple.validate(emptyInput)
@@ -88,16 +119,14 @@ if (import.meta.vitest) {
 			expect(Object.hasOwn(sparseResult.value, 0)).toBe(true)
 		}
 		expect(Object.hasOwn(sparse, 0)).toBe(false)
-		expect(tuple.validate([])).toEqual({
+		expect(tuple.validate([])).toMatchObject({
 			valid: false,
-			errors: [{ path: [], messages: ['Must be a tuple of exactly 1 element'] }],
+			error: { errors: [{ path: [], messages: ['Must be a tuple of exactly 1 element'] }] },
 		})
 	})
 
 	it('returns new arrays for empty tuples', () => {
-		const tuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
-			.compile()
-			.tuple([] as const)
+		const tuple = use([] as const)
 		const input: unknown[] = []
 		const result = tuple.validate(input)
 
@@ -106,13 +135,11 @@ if (import.meta.vitest) {
 	})
 
 	it('validates tuple holes as undefined and returns dense new arrays', () => {
-		const optional = SchemaInstance.from<string | undefined>('optional', (value) => ({
+		const optional = syncSchema<string | undefined>('optional', (value) => ({
 			valid: true,
 			value: value === undefined ? 'default' : typeof value === 'string' ? value : 'other',
 		}))
-		const tuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
-			.compile()
-			.tuple([optional] as const)
+		const tuple = use([optional])
 		const sparse: unknown[] = []
 		sparse.length = 1
 
@@ -124,38 +151,74 @@ if (import.meta.vitest) {
 		}
 		expect(Object.hasOwn(sparse, 0)).toBe(false)
 
-		const rejecting = Language.from({ types: { tuple: tupleType }, codecs: {} })
-			.compile()
-			.tuple([
-				SchemaInstance.from<string>('required', (value) =>
-					typeof value === 'string'
-						? { valid: true, value }
-						: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
-				),
-			] as const)
-		expect(rejecting.validate(sparse)).toEqual({
+		const rejecting = use([
+			syncSchema<string>('required', (value) =>
+				typeof value === 'string'
+					? { valid: true, value }
+					: invalidResult([{ path: [], messages: ['Must be text'] }]),
+			),
+		])
+		expect(rejecting.validate(sparse)).toMatchObject({
 			valid: false,
-			errors: [{ path: [0], messages: ['Must be text'] }],
+			error: { errors: [{ path: [0], messages: ['Must be text'] }] },
 		})
 	})
 
 	it('validates tuple positions and exact heterogeneous length', () => {
-		const element = SchemaInstance.from<string>('element', (value) =>
+		const element = syncSchema<string>('element', (value) =>
 			typeof value === 'string'
 				? { valid: true, value }
-				: { valid: false, errors: [{ path: [], messages: ['Must be text'] }] },
+				: invalidResult([{ path: [], messages: ['Must be text'] }]),
 		)
-		const tuple = Language.from({ types: { tuple: tupleType }, codecs: {} })
-			.compile()
-			.tuple([element] as const)
-		expect(tuple.validate([2])).toEqual({ valid: false, errors: [{ path: [0], messages: ['Must be text'] }] })
+		const tuple = use([element] as const)
+		expect(tuple.validate([2])).toMatchObject({
+			valid: false,
+			error: { errors: [{ path: [0], messages: ['Must be text'] }] },
+		})
 		const input = ['ok']
 		const result = tuple.validate(input)
 		expect(result).toEqual({ valid: true, value: input })
 		if (result.valid) expect(result.value).not.toBe(input)
-		expect(tuple.validate(['ok', 'extra'])).toEqual({
+		expect(tuple.validate(['ok', 'extra'])).toMatchObject({
 			valid: false,
-			errors: [{ path: [], messages: ['Must be a tuple of exactly 1 element'] }],
+			error: { errors: [{ path: [], messages: ['Must be a tuple of exactly 1 element'] }] },
 		})
+	})
+
+	it('preserves array descriptors and validates indexed getters once when composing tuple outputs', () => {
+		let reads = 0
+		const submitted: unknown[] = []
+		Object.defineProperty(submitted, '0', {
+			get: () => ((reads += 1) === 1 ? ' first ' : 'changed on repeat'),
+			enumerable: true,
+			configurable: true,
+		})
+		Object.defineProperty(submitted, '1', {
+			value: ' second ',
+			writable: true,
+			enumerable: true,
+			configurable: true,
+		})
+		Object.defineProperty(submitted, 'extra', { value: 'retained', enumerable: false })
+		Object.freeze(submitted)
+		const text = syncSchema<string>('string', (value) =>
+			typeof value === 'string'
+				? { valid: true, value: value.trim() }
+				: invalidResult([{ path: [], messages: ['Must be text'] }]),
+		)
+		const result = use([text, text] as const).validate(submitted)
+
+		expect(result).toEqual({ valid: true, value: ['first', 'second'] })
+		expect(reads).toBe(1)
+		if (!result.valid) throw new Error('Expected transformed tuple')
+		expect(result.value).not.toBe(submitted)
+		expect(Object.getPrototypeOf(result.value)).toBe(Object.getPrototypeOf(submitted))
+		expect(Object.getOwnPropertyDescriptor(result.value, '0')).toMatchObject({ value: 'first' })
+		expect(Object.getOwnPropertyDescriptor(result.value, 'extra')).toMatchObject({
+			value: 'retained',
+			enumerable: false,
+		})
+		expect(Object.isFrozen(result.value)).toBe(true)
+		expect(Object.getOwnPropertyDescriptor(submitted, '0')?.get !== undefined).toBe(true)
 	})
 }

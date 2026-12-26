@@ -1,41 +1,40 @@
-import { Argument, Language, Rule, Type } from '@gorchestra/schema'
-import type { CompiledSchema, Schema, Validator } from '@gorchestra/schema'
+import { Argument, Rule, type RuleAuthoring } from '@gorchestra/schema'
 
-export const minimumLength = Rule.from({
+import { errMessage } from '../shared/arguments'
+import { lengthyType } from '../shared/arrays'
+
+type Args = [min: number, err?: string]
+
+type Authoring = <Value extends string | readonly unknown[]>(
+	...args: Args
+) => ReturnType<RuleAuthoring<Value, Args, false>>
+
+export const minimumLength = Rule.from<Authoring>({
 	label: 'Minimum length',
-	arguments: [Argument.number({ label: 'Minimum' }), Argument.optional(Argument.string({ label: 'Error message' }))],
-	compile:
-		(minimum: number, message?: string): Validator<string | readonly unknown[]> =>
-		(value) => {
-			if (typeof value !== 'string' && !Array.isArray(value))
-				return { valid: false, errors: [{ path: [], messages: ['Must be a string or an array'] }] }
-			return value.length >= minimum
-				? { valid: true, value }
-				: { valid: false, errors: [{ path: [], messages: [message ?? 'Too short'] }] }
-		},
+	arguments: [Argument.number({ label: 'Minimum' }), errMessage],
+	async: false,
+	compile: (min: number, err?: string) => (value, ctx) => {
+		if (typeof value !== 'string' && !Array.isArray(value))
+			return ctx.invalid([{ path: [], messages: ['must be a string or an array'] }])
+		return value.length >= min
+			? ctx.valid(value)
+			: ctx.invalid([{ path: [], messages: [err ?? `must contain ${min} or more ${lengthyType(value)}s`] }])
+	},
 })
 
 if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates string and list lengths with optional custom messages', () => {
-		type Rules = { min: typeof minimumLength }
-		type Authoring = () => CompiledSchema<Schema<string | readonly unknown[], Rules>>
-		const minimumLengthType = Type.from<Authoring, Rules>({
-			rules: { min: minimumLength },
-			compile: () => (value: unknown) => ({ valid: true, value: value as string | readonly unknown[] }),
-		})
-		const min = Language.from({ types: { value: minimumLengthType }, codecs: {} })
-			.compile()
-			.value().min
+		const min = minimumLength.use('min')
 		expect(min(3).validate('text')).toEqual({ valid: true, value: 'text' })
-		expect(min(2).validate('x')).toEqual({
+		expect(min(2).validate('x')).toMatchObject({
 			valid: false,
-			errors: [{ path: [], messages: ['Too short'] }],
+			error: { errors: [{ path: [], messages: ['must contain 2 or more characters'] }] },
 		})
-		expect(min(1, 'Needs one item').validate([])).toEqual({
+		expect(min(1, 'needs one item').validate([])).toMatchObject({
 			valid: false,
-			errors: [{ path: [], messages: ['Needs one item'] }],
+			error: { errors: [{ path: [], messages: ['needs one item'] }] },
 		})
 	})
 }

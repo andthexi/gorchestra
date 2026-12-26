@@ -5,7 +5,7 @@ export default defineConfig({
 	test: {
 		include: ['src/**/*.{test,spec}.ts'],
 		includeSource: ['src/**/*.ts'],
-		exclude: ['node_modules/**', 'dist/**', 'coverage/**'],
+		exclude: ['node_modules/**', 'dist/**', 'coverage/**', '**/*.fixtures.test.ts'],
 		pool: 'threads',
 	},
 })
