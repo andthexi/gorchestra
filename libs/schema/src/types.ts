@@ -41,19 +41,34 @@ export type TypeInstance = Pick<Type<SchemaAuthoring>, 'use' | 'describe' | 'res
 	readonly rules: Readonly<Record<string, RuleInstance>>
 }
 export type TypeDefinition<Authoring extends UseAuthoring> = RuleDefinition<Authoring> &
-	(keyof TypeRules<Authoring> extends never ? { rules?: Record<string, never> } : { rules: TypeRules<Authoring> })
-
-type TypeBinding<Authoring extends UseAuthoring> =
-	| { type: 'primitive' }
-	| { type: 'composite'; capability: (...args: Parameters<Authoring>) => ReturnType<Authoring>['async'] }
+	(SchemaFactories<ReturnType<Authoring>> extends infer Factories extends UseFactories<unknown>
+		? [Factories] extends [never]
+			? { rules?: Record<string, never> }
+			: keyof Factories extends never
+				? { rules?: Record<string, never> }
+				: { rules: { [Name in keyof Factories]: Rule<Factories[Name]> } }
+		: never)
 
 export class Type<Authoring extends UseAuthoring> extends Rule<Authoring> {
 	readonly #rules: Readonly<TypeRules<Authoring>>
-	readonly #binding: Readonly<TypeBinding<Authoring>>
+	readonly #binding
 
 	protected constructor(
-		{ rules, ...definition }: RuleDefinition<Authoring> & { rules: Readonly<TypeRules<Authoring>> },
-		binding: TypeBinding<Authoring>,
+		{
+			rules,
+			...definition
+		}: RuleDefinition<Authoring> & {
+			rules: Readonly<
+				SchemaFactories<ReturnType<Authoring>> extends infer Factories extends UseFactories<unknown>
+					? [Factories] extends [never]
+						? Record<never, never>
+						: { [Name in keyof Factories]: Rule<Factories[Name]> }
+					: never
+			>
+		},
+		binding:
+			| { type: 'primitive' }
+			| { type: 'composite'; capability: (...args: Parameters<Authoring>) => ReturnType<Authoring>['async'] },
 	) {
 		super(definition)
 		this.#rules = { ...rules }
@@ -77,7 +92,13 @@ export class Type<Authoring extends UseAuthoring> extends Rule<Authoring> {
 		)
 	}
 
-	get rules(): Readonly<TypeRules<Authoring>> {
+	get rules(): Readonly<
+		SchemaFactories<ReturnType<Authoring>> extends infer Factories extends UseFactories<unknown>
+			? [Factories] extends [never]
+				? Record<never, never>
+				: { [Name in keyof Factories]: Rule<Factories[Name]> }
+			: never
+	> {
 		return this.#rules
 	}
 

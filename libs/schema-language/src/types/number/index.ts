@@ -3,9 +3,7 @@ import { Type } from '@gorchestra/schema'
 
 import { errMessage } from '../__arguments'
 
-type Rules = Record<never, never>
-
-export const numberType = Type.from<TypeAuthoring<number, [err?: string], false, Rules>>({
+export const numberType = Type.from<TypeAuthoring<number, [err?: string], false, Record<never, never>>>({
 	label: 'Number',
 	arguments: [errMessage],
 	async: false,

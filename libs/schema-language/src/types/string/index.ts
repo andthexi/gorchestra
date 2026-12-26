@@ -4,9 +4,7 @@ import { Type } from '@gorchestra/schema'
 import { errMessage } from '../__arguments'
 import { minimumLength } from '../__rules/minimum-length'
 
-type Rules = { min: typeof minimumLength }
-
-export const stringType = Type.from<TypeAuthoring<string, [err?: string], false, Rules>>({
+export const stringType = Type.from<TypeAuthoring<string, [err?: string], false, { min: typeof minimumLength }>>({
 	label: 'String',
 	arguments: [errMessage],
 	async: false,

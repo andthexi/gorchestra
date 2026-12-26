@@ -9,10 +9,6 @@ import type { Type, TypeDescription, TypeInstance } from './types.js'
 import type { Use, UseDescription, UseFactories } from './uses.js'
 import { assertPipe } from './utils.js'
 
-type CompiledLanguage<Types extends Record<string, TypeInstance>> = {
-	[Name in keyof Types]: ReturnType<Types[Name]['use']>
-}
-
 export class Language<Types extends Record<string, TypeInstance>, Codecs extends Record<string, Codec>> {
 	readonly #types: Readonly<Types>
 	readonly #codecs: Readonly<Codecs>
@@ -32,11 +28,11 @@ export class Language<Types extends Record<string, TypeInstance>, Codecs extends
 		return new Language(definition.types, definition.codecs)
 	}
 
-	compile(): CompiledLanguage<Types> {
+	compile(): { [Name in keyof Types]: ReturnType<Types[Name]['use']> } {
 		const types: Readonly<Record<string, TypeInstance>> = this.#types
-		return Object.fromEntries(
-			Object.entries(types).map(([name, type]) => [name, type.use(name)]),
-		) as CompiledLanguage<Types>
+		return Object.fromEntries(Object.entries(types).map(([name, type]) => [name, type.use(name)])) as {
+			[Name in keyof Types]: ReturnType<Types[Name]['use']>
+		}
 	}
 
 	describe(): { types: Record<string, TypeDescription> } {

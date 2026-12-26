@@ -7,19 +7,27 @@ import { childArgument, collectChildren } from '../utils/composite.js'
 type ObjectValue<Fields extends Record<string, ChildSchema>> = {
 	-readonly [Key in keyof Fields]: SchemaValue<Fields[Key]>
 }
-type ObjectCapability<Fields extends Record<string, ChildSchema>> = string extends keyof Fields
-	? boolean
-	: true extends { [Key in keyof Fields]: [Fields[Key]['async']] extends [true] ? true : false }[keyof Fields]
-		? true
-		: true extends { [Key in keyof Fields]: boolean extends Fields[Key]['async'] ? true : false }[keyof Fields]
-			? boolean
-			: false
 
 export const objectType = Type.composite<
 	<const Fields extends Record<string, ChildSchema>>(
 		fields: Fields,
 	) => ReturnType<
-		TypeAuthoring<ObjectValue<Fields>, [fields: Fields], ObjectCapability<Fields>, Record<never, never>>
+		TypeAuthoring<
+			{ -readonly [Key in keyof Fields]: SchemaValue<Fields[Key]> },
+			[fields: Fields],
+			string extends keyof Fields
+				? boolean
+				: true extends {
+							[Key in keyof Fields]: [Fields[Key]['async']] extends [true] ? true : false
+					  }[keyof Fields]
+					? true
+					: true extends {
+								[Key in keyof Fields]: boolean extends Fields[Key]['async'] ? true : false
+						  }[keyof Fields]
+						? boolean
+						: false,
+			Record<never, never>
+		>
 	>
 >(
 	{

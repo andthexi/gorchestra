@@ -9,19 +9,27 @@ import { childArgument, collectChildren } from '../utils/composite.js'
 type TupleValue<Elements extends readonly ChildSchema[]> = {
 	-readonly [Index in keyof Elements]: SchemaValue<Elements[Index]>
 }
-type TupleCapability<Elements extends readonly ChildSchema[]> = number extends Elements['length']
-	? boolean
-	: true extends { [Index in keyof Elements]: [Elements[Index]['async']] extends [true] ? true : false }[number]
-		? true
-		: true extends { [Index in keyof Elements]: boolean extends Elements[Index]['async'] ? true : false }[number]
-			? boolean
-			: false
 
 export const tupleType = Type.composite<
 	<const Elements extends readonly ChildSchema[]>(
 		elements: Elements,
 	) => ReturnType<
-		TypeAuthoring<TupleValue<Elements>, [elements: Elements], TupleCapability<Elements>, Record<never, never>>
+		TypeAuthoring<
+			{ -readonly [Index in keyof Elements]: SchemaValue<Elements[Index]> },
+			[elements: Elements],
+			number extends Elements['length']
+				? boolean
+				: true extends {
+							[Index in keyof Elements]: [Elements[Index]['async']] extends [true] ? true : false
+					  }[number]
+					? true
+					: true extends {
+								[Index in keyof Elements]: boolean extends Elements[Index]['async'] ? true : false
+						  }[number]
+						? boolean
+						: false,
+			Record<never, never>
+		>
 	>
 >(
 	{

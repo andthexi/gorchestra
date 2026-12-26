@@ -28,6 +28,7 @@ Use these boundaries for documentation and tests, including within this package:
 
 - Custom Argument restoration receives the full Language. This is the approved dependency exception; do not replace it with a restricted callback or capability subset.
 - Preserve complete generic authoring signatures across Rule, Type, and Language. Runtime registry views are not replacement construction contracts.
+- Rule's parameter mapping stays homomorphic over an inferred argument tuple; mapping directly over `keyof Parameters<Authoring>` also maps array members and loses tuple shape. Keep public signatures structural or based on exported contracts, with storage-only aliases remaining private.
 - `src/index.test.ts` checks facade wiring only. Cross-block tests belong in an integration suite only when they prove behavior introduced by that interaction; do not replay each block's cases.
 
 ## Verification

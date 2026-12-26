@@ -13,17 +13,7 @@ import type { Metadata } from './utils.js'
 import { ValidationContext, Validator } from './validators.js'
 import type { ValidatorFn } from './validators.js'
 
-type DescribedValue = Parameters<Argument<unknown>['restore']>[0]
-
-type ArgumentFor<Value, Optional extends boolean> = Optional extends true
-	? Argument<Value, DescribedValue, true> | Argument<Exclude<Value, undefined>, DescribedValue, true>
-	: Argument<Value, DescribedValue, false>
-
-type ArgumentDefinitions<Args extends unknown[]> = {
-	[Index in keyof Args]-?: ArgumentFor<Args[Index], Record<never, never> extends Pick<Args, Index> ? true : false>
-}
-
-type RuleArguments<Authoring extends UseAuthoring> = ArgumentDefinitions<Parameters<Authoring>>[number][]
+type RuleArguments<Authoring extends UseAuthoring> = RuleDefinition<Authoring>['arguments'][number][]
 
 export type RuleAuthoring<Value, Args extends unknown[], Async extends boolean> = UseFactory<Value, Args, Async>
 export type RuleDescription = Metadata & { arguments?: ArgumentDescription[] }
@@ -33,7 +23,14 @@ export type RuleDefinition<Authoring extends UseAuthoring> = Metadata & {
 	compile: (
 		...args: Parameters<Authoring>
 	) => ValidatorFn<UseValue<ReturnType<Authoring>>, ReturnType<Authoring>['async']>
-	arguments: ArgumentDefinitions<Parameters<Authoring>>
+	arguments: Parameters<Authoring> extends infer Args extends unknown[]
+		? {
+				[Index in keyof Args]-?: Record<never, never> extends Pick<Args, Index>
+					? | Argument<Args[Index], Parameters<Argument<unknown>['restore']>[0], true>
+						| Argument<Exclude<Args[Index], undefined>, Parameters<Argument<unknown>['restore']>[0], true>
+					: Argument<Args[Index], Parameters<Argument<unknown>['restore']>[0], false>
+			}
+		: never
 	async: ReturnType<Authoring>['async']
 }
 
@@ -69,15 +66,25 @@ export class Rule<Authoring extends UseAuthoring> extends Validator<
 		return new Rule(definition)
 	}
 
-	protected get argumentDefinitions(): RuleArguments<Authoring> {
+	protected get argumentDefinitions(): RuleDefinition<Authoring>['arguments'][number][] {
 		return [...this.#arguments]
 	}
 
-	bindArguments(...args: Parameters<Authoring>): ArgumentValue<Parameters<Authoring>[number], DescribedValue>[] {
-		return args.map((value, index) => this.#arguments[index]!.value(value))
+	bindArguments(
+		...args: Parameters<Authoring>
+	): ArgumentValue<Parameters<Authoring>[number], Parameters<Argument<unknown>['restore']>[0]>[] {
+		return args.map((value, index) =>
+			(
+				this.#arguments[index] as Argument<
+					Parameters<Authoring>[number],
+					Parameters<Argument<unknown>['restore']>[0],
+					boolean
+				>
+			).value(value),
+		)
 	}
 
-	protected argumentsPipe(argsArr: RuleArguments<Authoring>, language: ArgumentLanguage) {
+	protected argumentsPipe(argsArr: RuleDefinition<Authoring>['arguments'][number][], language: ArgumentLanguage) {
 		return v.defaults(v.array(v.any<unknown>()), []).pipe(
 			v.max(argsArr.length, 'Too many Rule arguments'),
 			v.custom(

@@ -4,13 +4,12 @@ import { Argument, Rule } from '@gorchestra/schema'
 import { lengthyType } from '../../utils/arrays'
 import { errMessage } from '../__arguments'
 
-type Args = [min: number, err?: string]
-
-type Authoring = <Value extends string | readonly unknown[]>(
-	...args: Args
-) => ReturnType<RuleAuthoring<Value, Args, false>>
-
-export const minimumLength = Rule.from<Authoring>({
+export const minimumLength = Rule.from<
+	<Value extends string | readonly unknown[]>(
+		min: number,
+		err?: string,
+	) => ReturnType<RuleAuthoring<Value, [min: number, err?: string], false>>
+>({
 	label: 'Minimum length',
 	arguments: [Argument.number({ label: 'Minimum' }), errMessage],
 	async: false,

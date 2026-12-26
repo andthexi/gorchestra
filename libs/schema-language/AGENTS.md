@@ -11,6 +11,7 @@
 - Keep Types in `src/types/<type>.ts`, or `src/types/<type>/index.ts` when they own specific Rules under `rules/<rule>.ts`. Shared Arguments live in `types/__arguments.ts`; shared Rules live in `types/__rules/`.
 - List, Object, and Tuple use `Type.composite` with capability callbacks accounting for their child Schemas. Keep catalog-specific validation and output construction in their owning Type modules.
 - Register Type and codec additions in `src/index.ts` and update the catalog usage in README.md.
+- Authoring annotations declare each Type's Value and capability directly; compiler-only aliases remain internal rather than leaking into exported factory signatures.
 
 ## Tests
 
