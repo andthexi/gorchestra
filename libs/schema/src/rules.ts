@@ -2,6 +2,7 @@ import { v, type Pipe } from 'valleyed'
 
 import { Argument, type ArgumentDescription, type ArgumentLanguage } from './arguments.js'
 import { type ArgumentValue, type ArgumentValues } from './argumentValues.js'
+import { type Acceptance, type Guarantee, type ProofCompiler } from './guarantees.js'
 import { type Schema } from './schemas.js'
 import { Use, type UseAuthoring, type UseDescription, type UseFactory, type UseValue } from './uses.js'
 import { catchValidationError, type Metadata } from './utils.js'
@@ -23,6 +24,7 @@ export type RuleAuthoring<Value, Args extends unknown[], Async extends boolean> 
 export type RuleDescription = Metadata & { arguments?: ArgumentDescription[] }
 export type RuleInstance = Pick<Rule<UseAuthoring>, 'use' | 'describe' | 'restorePipe'>
 export type RuleDefinition<Authoring extends UseAuthoring> = Metadata & {
+	guarantee?: Guarantee<ProofCompiler<Parameters<Authoring>, Acceptance<unknown>>>
 	compile: (
 		...args: Parameters<Authoring>
 	) => ValidatorFn<UseValue<ReturnType<Authoring>>, ReturnType<Authoring>['async']>
@@ -33,12 +35,19 @@ export type RuleDefinition<Authoring extends UseAuthoring> = Metadata & {
 export class Rule<Authoring extends UseAuthoring> extends Validator<
 	UseValue<ReturnType<Authoring>>,
 	Parameters<Authoring>,
-	ReturnType<Authoring>['async']
+	ReturnType<Authoring>['async'],
+	Acceptance<unknown>
 > {
 	readonly #arguments: RuleArguments<Authoring>
 	readonly #metadata: Metadata
 
-	protected constructor({ compile, arguments: arguments_, async, ...metadata }: RuleDefinition<Authoring>) {
+	protected constructor({
+		compile,
+		arguments: arguments_,
+		async,
+		guarantee,
+		...metadata
+	}: RuleDefinition<Authoring>) {
 		const args = [...arguments_]
 		let optional = false
 		for (const argument of args) {
@@ -46,7 +55,7 @@ export class Rule<Authoring extends UseAuthoring> extends Validator<
 			if (optional && !isOptional) throw new Error('Required Rule arguments cannot follow optional arguments')
 			optional ||= isOptional
 		}
-		super(compile, async)
+		super(compile, async, guarantee)
 		this.#arguments = args
 		this.#metadata = { ...metadata }
 	}
@@ -104,6 +113,7 @@ export class Rule<Authoring extends UseAuthoring> extends Validator<
 			compile: this.compile.bind(this),
 			arguments: this.#arguments as unknown as RuleDefinition<Authoring>['arguments'],
 			async: this.async,
+			...(this.guarantee === undefined ? {} : { guarantee: this.guarantee }),
 		})
 	}
 

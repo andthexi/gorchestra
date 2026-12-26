@@ -17,7 +17,7 @@ const text = new Validator<string, [], false>(
 
 function factory<Value, Args extends unknown[], Async extends boolean>(
 	name: string,
-	validator: Validator<Value, Args, Async>,
+	validator: Validator<Value, Args, Async, never>,
 	descriptors: {
 		[Index in keyof Args]-?: Argument<
 			Args[Index],

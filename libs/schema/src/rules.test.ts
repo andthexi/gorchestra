@@ -3,12 +3,15 @@ import { expect, expectTypeOf, it } from 'vitest'
 
 import { MaybeSchema, MaybeString } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
+import { ExecutionContext } from './execution.js'
+import { Guarantee, type Acceptance, type ProofCompiler } from './guarantees.js'
 import { Language } from './languages.js'
 import { Rule } from './rules.js'
 import { type Schema, type SchemaDescription, type SchemaFactory } from './schemas.js'
 import { Type } from './types.js'
 import { type UseDescription, type UseFactory } from './uses.js'
 import { assertPipe } from './utils.js'
+import { ValidationContext } from './validators.js'
 
 const childType = Type.from<SchemaFactory<string, [], false>>({
 	arguments: [],
@@ -195,4 +198,48 @@ it('inherits nested argument restoration through Type metadata copies without co
 	expect(compilations).toBe(1)
 	expect(schema.describe().arguments).toEqual([[{ present: child.describe(), missing: undefined }]])
 	expect(schema.validate('value')).toEqual({ valid: true, value: '1:value' })
+})
+
+it('owns acceptance-compatible Rule knowledge with inferred arguments and preserves its identity in metadata', () => {
+	const bindings: [value: string, suffix?: string][] = []
+	const rule = Rule.from<UseFactory<string, [value: string, suffix?: string], false>>({
+		label: 'Original',
+		arguments: [Argument.string(), new MaybeString()],
+		async: false,
+		compile: (value, suffix) => (_input, ctx) => ctx.valid(value + (suffix ?? '')),
+		guarantee: Guarantee.finite((...args) => {
+			bindings.push(args)
+			return [args[0] + (args[1] ?? '')]
+		}),
+	})
+	const copy = rule.metadata({ label: 'Copy' }).metadata({ description: 'Bound constant' })
+	const ctx = new ExecutionContext(false)
+	expectTypeOf<typeof rule.guarantee>().toEqualTypeOf<
+		Guarantee<ProofCompiler<[value: string, suffix?: string], Acceptance<unknown>>> | undefined
+	>()
+	expect(copy.guarantee).toBe(rule.guarantee)
+	expect(bindings).toEqual([])
+	expect(copy.describe()).toEqual({ ...rule.describe(), label: 'Copy', description: 'Bound constant' })
+	expect('guarantee' in copy.describe()).toBe(false)
+	const use = copy.use('constant')('hey')
+	expect(use.assert('ignored')).toBe('hey')
+	expect(bindings).toEqual([])
+	expect(copy.guarantee?.compile('hey')((value) => value === 'hey', ctx)).toBe(true)
+	expect(copy.guarantee?.compile('hey', undefined)((value) => value === 'hey', ctx)).toBe(true)
+	expect(copy.guarantee?.compile('hey', '!')((value) => value === 'hey', ctx)).toBe(false)
+	expect(bindings).toEqual([['hey'], ['hey', undefined], ['hey', '!']])
+	expect(copy.compile('hey')('ignored', new ValidationContext(false))).toEqual({ valid: true, value: 'hey' })
+})
+
+it('preserves absent Rule knowledge without inventing a proof or changing validation', () => {
+	const rule = Rule.from<UseFactory<string, [], false>>({
+		arguments: [],
+		async: false,
+		compile: () => (value, ctx) => ctx.valid(String(value)),
+	})
+	const copy = rule.metadata({ label: 'Copy' })
+	expect(rule.guarantee).toBeUndefined()
+	expect(copy.guarantee).toBeUndefined()
+	expect(copy.use('text')().assert(42)).toBe('42')
+	expect(copy.describe()).toEqual({ label: 'Copy' })
 })

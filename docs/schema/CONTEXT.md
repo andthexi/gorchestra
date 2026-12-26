@@ -20,9 +20,9 @@ Schema is a reusable building block for authoring validation languages, executin
 
 **Validator**: A reusable compiler with declared execution capability and optional authored Guarantee knowledge. Binding its validation arguments produces a value-check function whose successful output is authoritative and whose returned failures carry structured paths and messages. The Guarantee definition shares the construction arguments but has its own proof subject and is bound independently.
 
-**Rule**: A reusable constraint definition with declared Arguments. Authoring binds it into a named Use rather than a Schema.
+**Rule**: A reusable constraint definition with declared Arguments and optional authored output knowledge. Authoring binds it into a named Use rather than a Schema; its Guarantee remains owned by the inherited Validator.
 
-**Type**: A reusable value definition with declared Arguments and a registry of compatible Rule definitions. Authoring creates a Schema with the Type's bound validator as its base and the registered Rules available for composition. Primitive binding uses the definition's declared capability; composite binding uses an explicit author-provided policy to declare each bound validator's capability.
+**Type**: A reusable value definition with declared Arguments, optional authored output knowledge and a registry of compatible Rule definitions. Authoring creates a Schema with the Type's bound validator as its base and the registered Rules available for composition. Primitive binding uses the definition's declared capability; composite binding uses an explicit author-provided policy to declare each bound validator's capability.
 
 **Use**: One executable bound validator with its arguments, identity, declared capability, and authored metadata. It owns validation and assertion behavior and describes itself as a reconstruction recipe.
 
@@ -35,6 +35,7 @@ Schema is a reusable building block for authoring validation languages, executin
 - **Language → Type → Schema**: Language registration supplies Type identity and exposes its complete authoring signature. Each Type's Rule registry supplies the identities and factories available on an authored Schema. Composite binding policies remain attached to Type definitions through metadata copies and reconstruction; the framework does not infer capability from Argument contents.
 - **Rule → Use**: Authoring binds declared Arguments and a validator without executing value validation. Definition metadata and authored Use metadata are separate; attaching a Use does not overwrite the parent Schema's metadata.
 - **Schema → Use**: The base validator runs first. Base failure skips attached Uses; otherwise every attached Use receives the latest successful value in authored order. A failed Use contributes errors without replacing that value or skipping later Uses. Returned errors are merged by path; thrown exceptions remain distinct from returned failures.
+- **Rule/Type → Guarantee**: Definitions supply acceptance-compatible proof knowledge with the same construction arguments as their complete authoring signature. Metadata copies preserve identity, while descriptions and reconstruction recipes omit executable knowledge. Primitive and composite Type binding preserve the definition independently of validation capability; transporting knowledge does not execute its compiler.
 - **Validator → Guarantee**: A Validator may own an authored proof definition without compiling or executing it during construction or validation compilation. Declared Validator capability describes value validation, not proof execution mode; optional knowledge is separate from the bound validation handle.
 - **Guarantee → ExecutionContext**: Bound proof behavior uses the selected generic execution mode. Required admission is supplied by its owner rather than loaded through a dependency on validation-specific contracts; authored output knowledge remains separate from value validation.
 - **ValidationContext → ExecutionContext**: Validation retains result construction, path-error merging and child validation while inheriting generic mode, mapping and guarded execution. The execution foundation does not depend on validation-specific contracts.
@@ -65,7 +66,7 @@ Values are checked sequentially in either mode, preserving identity, order, dupl
 
 ### Execution and framework boundary
 
-Proofs share the generic ExecutionContext instead of depending on validation-specific results or errors. Mode is selected before asynchronous work starts. Declared async work is rejected in synchronous mode before its thunk is invoked or its Promise is created; thenable detection is only a fallback for undeclared behavior. Synchronous checks remain immediate, and asynchronous checks permit awaited acceptance without scheduling finite checks concurrently.
+Proofs share the generic ExecutionContext instead of depending on validation-specific results or errors. Proof execution receives an explicit context; mode is selected before asynchronous work starts. Declared async work is rejected in synchronous mode before its thunk is invoked or its Promise is created; thenable detection is only a fallback for undeclared behavior. Synchronous checks remain immediate, and asynchronous checks permit awaited acceptance without scheduling finite checks concurrently.
 
 Compiler and acceptance exceptions propagate unchanged without retries. Promise rejections do not become false proofs, and truthy non-boolean results do not establish success. Executable knowledge is not a reconstruction or transport format.
 

@@ -39,18 +39,56 @@ it('exposes standalone proof authoring and both execution modes through the cons
 	expect(compareMinimum(5)).toBe(false)
 	const literal: Guarantee<ProofCompiler<[value: number], Acceptance<number>>> = Guarantee.finite((value) => [value])
 	const proof: ProofFn<Acceptance<number>> = literal.compile(42)
-	expect(proof((value) => value >= 10)).toBe(true)
-	expect(proof((value) => value >= 100)).toBe(false)
+	expect(proof((value) => value >= 10, new ExecutionContext(false))).toBe(true)
+	expect(proof((value) => value >= 100, new ExecutionContext(false))).toBe(false)
 	let operations = 0
 	const accepts: Acceptance<number> = (value, ctx) =>
 		ctx.execute(true, () => {
 			operations += 1
 			return Promise.resolve(value >= 10)
 		})
-	expect(() => proof(accepts)).toThrow(/asynchronous operation/)
+	expect(() => proof(accepts, new ExecutionContext(false))).toThrow(/asynchronous operation/)
 	expect(operations).toBe(0)
 	expect(await proof(accepts, new ExecutionContext(true))).toBe(true)
 	expect(operations).toBe(1)
+})
+
+it('authors Rule and Type knowledge through the public facade while binding validation only', () => {
+	let proofs = 0
+	const constant = Rule.from<UseFactory<string, [value: string], false>>({
+		arguments: [Argument.string()],
+		async: false,
+		compile: (value) => (_input, ctx) => ctx.valid(value),
+		guarantee: Guarantee.finite((value) => {
+			proofs += 1
+			return [value]
+		}),
+	})
+	const type = Type.from<TypeAuthoring<string, [value: string], false, { constant: typeof constant }>>({
+		arguments: [Argument.string()],
+		async: false,
+		rules: { constant },
+		compile: (value) => (_input, ctx) => ctx.valid(value),
+		guarantee: Guarantee.finite((value) => {
+			proofs += 1
+			return [value]
+		}),
+	})
+	const copy = type.metadata({ label: 'Copy' })
+	const schema = copy.use('literal')('hey').constant('bye')
+	expect(copy.guarantee).toBe(type.guarantee)
+	expect(copy.rules.constant.guarantee).toBe(constant.guarantee)
+	expect(schema.assert('ignored')).toBe('bye')
+	expect(proofs).toBe(0)
+	expect(copy.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
+	expect(constant.guarantee?.compile('bye')((value) => value === 'bye', new ExecutionContext(false))).toBe(true)
+	expect(proofs).toBe(2)
+	expect('guarantee' in copy.describe()).toBe(false)
+	expect(schema.describe()).toEqual({
+		type: 'literal',
+		arguments: ['hey'],
+		uses: [{ type: 'constant', arguments: ['bye'] }],
+	})
 })
 
 it('authors, executes, describes and restores a language through the consumer facade', async () => {

@@ -269,7 +269,7 @@ it('keeps synchronous output knowledge independent of an asynchronous Validator'
 		guarantee,
 	)
 	expect(validator.guarantee).toBe(guarantee)
-	expect(validator.guarantee?.compile('hey')((value) => value === 'hey')).toBe(true)
+	expect(validator.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
 	expect(validations).toBe(0)
 	expect(await validator.compile('hey')('ignored', new ValidationContext(true))).toEqual({
 		valid: true,
@@ -331,7 +331,7 @@ it('owns the original Guarantee privately without executing its compiler during 
 	expect(Reflect.set(validator, 'guarantee', undefined)).toBe(false)
 	expect(proofs).toBe(0)
 	expect(validations).toBe(0)
-	expect(validator.guarantee?.compile(42)((value) => value >= 10)).toBe(true)
+	expect(validator.guarantee?.compile(42)((value) => value >= 10, new ExecutionContext(false))).toBe(true)
 	expect(proofs).toBe(1)
 	expect(validations).toBe(0)
 	expect(validator.compile(42)('ignored', new ValidationContext(false))).toEqual({ valid: true, value: 42 })
@@ -350,7 +350,7 @@ it('retains optional guarantee compiler arguments without an extra binding wrapp
 		guarantee,
 	)
 
-	expect(validator.guarantee?.compile('hey')('hey')).toBe(true)
-	expect(validator.guarantee?.compile('hey', undefined)('hey')).toBe(true)
+	expect(validator.guarantee?.compile('hey')('hey', new ExecutionContext(false))).toBe(true)
+	expect(validator.guarantee?.compile('hey', undefined)('hey', new ExecutionContext(false))).toBe(true)
 	expect(calls).toEqual([['hey'], ['hey', undefined]])
 })

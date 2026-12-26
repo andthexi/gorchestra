@@ -2,6 +2,7 @@ import { PipeError, v, type Pipe } from 'valleyed'
 
 import { Argument, type ArgumentLanguage } from './arguments.js'
 import { type ArgumentValues } from './argumentValues.js'
+import { type Acceptance } from './guarantees.js'
 import { Rule, type RuleDefinition, type RuleDescription, type RuleInstance } from './rules.js'
 import {
 	Schema,
@@ -10,6 +11,7 @@ import {
 	type SchemaDescription,
 	type SchemaFactories,
 	type SchemaFactory,
+	type SchemaValue,
 } from './schemas.js'
 import { type UseAuthoring, type UseFactories, type UseFactory, type UseValue } from './uses.js'
 import { type Metadata } from './utils.js'
@@ -83,14 +85,19 @@ export class Type<Authoring extends UseAuthoring> extends Rule<Authoring> {
 				validator: Validator<
 					UseValue<ReturnType<Authoring>>,
 					Parameters<Authoring>,
-					ReturnType<Authoring>['async']
+					ReturnType<Authoring>['async'],
+					Acceptance<unknown>
 				>
 			} = { validator: this }
 			switch (this.#binding.type) {
 				case 'primitive':
 					break
 				case 'composite':
-					bound.validator = new Validator(this.compile.bind(this), this.#binding.capability(...args))
+					bound.validator = new Validator(
+						this.compile.bind(this),
+						this.#binding.capability(...args),
+						this.guarantee,
+					)
 					break
 				default:
 					throw new Error('Unknown Type binding')
@@ -148,6 +155,7 @@ export class Type<Authoring extends UseAuthoring> extends Rule<Authoring> {
 				arguments: this.argumentDefinitions as unknown as RuleDefinition<Authoring>['arguments'],
 				async: this.async,
 				rules: this.#rules,
+				...(this.guarantee === undefined ? {} : { guarantee: this.guarantee }),
 			},
 			this.#binding,
 		)
@@ -162,6 +170,8 @@ export class Type<Authoring extends UseAuthoring> extends Rule<Authoring> {
 
 if (import.meta.vitest) {
 	const { expect, expectTypeOf, it } = import.meta.vitest
+	const { Guarantee } = await import('./guarantees.js')
+	const { ExecutionContext } = await import('./execution.js')
 	const minimum = Rule.from<UseFactory<string, [minimum: number], false>>({
 		label: 'Minimum length',
 		arguments: [Argument.number({ label: 'Minimum' })],
@@ -470,5 +480,67 @@ if (import.meta.vitest) {
 		).use('dishonest')()
 		expect(() => dishonest.assert('text')).toThrow(/thenable/)
 		expect(calls).toBe(1)
+	})
+
+	it('preserves generic Type authoring and Guarantee identity without compiling knowledge during binding', () => {
+		type LiteralAuthoring = <const Value extends string>(
+			value: Value,
+		) => SchemaChain<Value, Record<never, never>, false>
+		let proofs = 0
+		const original = Type.from<LiteralAuthoring>({
+			label: 'Literal',
+			arguments: [Argument.string()],
+			async: false,
+			compile: (value) => (_input, ctx) => ctx.valid(value),
+			guarantee: Guarantee.finite((value) => {
+				proofs += 1
+				return [value]
+			}),
+		})
+		const copy = original.metadata({ label: 'Copy' }).metadata({ description: 'Constant output' })
+		const schema = copy.use('literal')('hey')
+		expectTypeOf<SchemaValue<typeof schema>>().toEqualTypeOf<'hey'>()
+		expect(copy.guarantee).toBe(original.guarantee)
+		expect(proofs).toBe(0)
+		expect(schema.assert('ignored')).toBe('hey')
+		expect('guarantee' in copy.describe()).toBe(false)
+		expect(schema.describe()).toEqual({ type: 'literal', arguments: ['hey'] })
+		expect(copy.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
+		expect(proofs).toBe(1)
+	})
+
+	it('carries composite definition knowledge through metadata and reconstruction without executing it', async () => {
+		const { Language } = await import('./languages.js')
+		const bindings: string[] = []
+		let proofs = 0
+		const composite = Type.composite<SchemaFactory<string, [value: string], false>>(
+			{
+				arguments: [Argument.string()],
+				async: false,
+				compile: (value) => (_input, ctx) => ctx.valid(value),
+				guarantee: Guarantee.finite((value) => {
+					proofs += 1
+					return [value]
+				}),
+			},
+			(value) => {
+				bindings.push(value)
+				return false
+			},
+		)
+		const copy = composite.metadata({ label: 'Copy' })
+		const language = Language.from({ types: { literal: copy }, codecs: {} })
+		const schema = language.compile().literal('hey')
+		const restored = language.restore(schema.describe())
+		expect(copy.guarantee).toBe(composite.guarantee)
+		expect(bindings).toEqual(['hey', 'hey'])
+		expect(proofs).toBe(0)
+		expect(schema.assert('ignored')).toBe('hey')
+		expect(await restored.assertAsync('ignored')).toBe('hey')
+		expect(copy.describe()).toEqual({ ...composite.describe(), label: 'Copy' })
+		expect(schema.describe()).toEqual({ type: 'literal', arguments: ['hey'] })
+		expect(restored.describe()).toEqual(schema.describe())
+		expect(copy.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
+		expect(proofs).toBe(1)
 	})
 }

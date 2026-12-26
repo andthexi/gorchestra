@@ -163,8 +163,8 @@ it('infers comparison argument types from the owning contract without repeated f
 	)
 
 	expectTypeOf<typeof guarantee.compile>().parameters.toEqualTypeOf<[required: number]>()
-	expect(guarantee.compile(10)(42)).toBe(true)
-	expect(guarantee.compile(10)(5)).toBe(false)
+	expect(guarantee.compile(10)(42, new ExecutionContext(false))).toBe(true)
+	expect(guarantee.compile(10)(5, new ExecutionContext(false))).toBe(false)
 })
 
 it('binds an exhaustive provided domain into a reusable acceptance proof', () => {
@@ -184,12 +184,12 @@ it('binds an exhaustive provided domain into a reusable acceptance proof', () =>
 		proof((value) => {
 			checked.push(value)
 			return value >= 10
-		}),
+		}, new ExecutionContext(false)),
 	).toBe(true)
-	expect(proof((value) => value >= 100)).toBe(false)
+	expect(proof((value) => value >= 100, new ExecutionContext(false))).toBe(false)
 	expect(checked).toEqual([42])
 	expect(calls).toEqual([42])
-	expect(guarantee.compile(5)((value) => value >= 10)).toBe(false)
+	expect(guarantee.compile(5)((value) => value >= 10, new ExecutionContext(false))).toBe(false)
 	expect(calls).toEqual([42, 5])
 })
 
@@ -210,7 +210,7 @@ it('passes every finite value by identity in order without cloning or deduplicat
 		proof((value) => {
 			visited.push(value)
 			return true
-		}),
+		}, new ExecutionContext(false)),
 	).toBe(true)
 	expect(visited).toHaveLength(3)
 	expect(visited[0]).toBe(first)
@@ -229,7 +229,7 @@ it('forwards primitive finite values without normalization', () => {
 		guarantee.compile()((value) => {
 			visited.push(value)
 			return true
-		}),
+		}, new ExecutionContext(false)),
 	).toBe(true)
 	expect(visited).toEqual([undefined, null, false, 0, '', 42])
 })
@@ -248,7 +248,7 @@ it('proves an explicitly empty domain without invoking the acceptance callback',
 		proof(() => {
 			checks += 1
 			return false
-		}),
+		}, new ExecutionContext(false)),
 	).toBe(true)
 	expect(checks).toBe(0)
 	expect(compilations).toBe(1)
@@ -265,7 +265,7 @@ it('visits sparse finite domain positions as undefined without rewriting them', 
 		proof((value) => {
 			visited.push(value)
 			return true
-		}),
+		}, new ExecutionContext(false)),
 	).toBe(true)
 	expect(visited).toEqual([undefined, 42])
 	expect(0 in sparse).toBe(false)
@@ -279,7 +279,7 @@ it('stops a finite proof at the first rejected value', () => {
 		guarantee.compile()((value) => {
 			visited.push(value)
 			return value >= 10
-		}),
+		}, new ExecutionContext(false)),
 	).toBe(false)
 	expect(visited).toEqual([10, 2])
 })
@@ -292,9 +292,9 @@ it('forwards optional provided construction arguments without padding omitted po
 	})
 
 	expectTypeOf<typeof guarantee.compile>().parameters.toEqualTypeOf<[literal: string, suffix?: string]>()
-	expect(guarantee.compile('hello')((value) => value === 'hello')).toBe(true)
-	expect(guarantee.compile('hello', undefined)((value) => value === 'hello')).toBe(true)
-	expect(guarantee.compile('hel', 'lo')((value) => value === 'hello')).toBe(true)
+	expect(guarantee.compile('hello')((value) => value === 'hello', new ExecutionContext(false))).toBe(true)
+	expect(guarantee.compile('hello', undefined)((value) => value === 'hello', new ExecutionContext(false))).toBe(true)
+	expect(guarantee.compile('hel', 'lo')((value) => value === 'hello', new ExecutionContext(false))).toBe(true)
 	expect(calls).toEqual([['hello'], ['hello', undefined], ['hel', 'lo']])
 })
 
@@ -303,8 +303,8 @@ it('preserves literal domain value types in the generated acceptance callback', 
 	const proof = guarantee.compile('hello')
 
 	expectTypeOf<typeof proof>().toEqualTypeOf<ProofFn<Acceptance<'hello' | 'world'>>>()
-	expect(proof((value) => value === 'hello')).toBe(true)
-	expect(proof((value) => value === 'world')).toBe(false)
+	expect(proof((value) => value === 'hello', new ExecutionContext(false))).toBe(true)
+	expect(proof((value) => value === 'world', new ExecutionContext(false))).toBe(false)
 })
 
 it('infers finite compiler arguments from the owning proof contract', () => {
@@ -312,7 +312,7 @@ it('infers finite compiler arguments from the owning proof contract', () => {
 		literal,
 	])
 
-	expect(guarantee.compile(42)((value) => value === 42)).toBe(true)
+	expect(guarantee.compile(42)((value) => value === 42, new ExecutionContext(false))).toBe(true)
 })
 
 it('propagates finite domain compiler exceptions unchanged without retries', () => {
@@ -339,7 +339,7 @@ it('propagates acceptance exceptions without retrying or visiting later values',
 			visited.push(value)
 			if (value === 42) throw failure
 			return true
-		}),
+		}, new ExecutionContext(false)),
 	).toThrow(failure)
 	expect(visited).toEqual([10, 42])
 })
@@ -347,7 +347,7 @@ it('propagates acceptance exceptions without retrying or visiting later values',
 it('requires literal acceptance success rather than a forged truthy result', () => {
 	const guarantee = Guarantee.finite(() => [42])
 
-	expect(guarantee.compile()(() => 'accepted' as unknown as boolean)).toBe(false)
+	expect(guarantee.compile()(() => 'accepted' as unknown as boolean, new ExecutionContext(false))).toBe(false)
 })
 
 it('retains only the proof compiler and exposes no runtime variant kind', () => {
@@ -360,7 +360,7 @@ it('retains only the proof compiler and exposes no runtime variant kind', () => 
 	expect(Reflect.set(compare, 'compile', () => () => false)).toBe(false)
 	expect(compare.compile).toBe(compile)
 	expect(compare.compile()()).toBe(true)
-	expect(finite.compile()((value) => value === 42)).toBe(true)
+	expect(finite.compile()((value) => value === 42, new ExecutionContext(false))).toBe(true)
 })
 
 it('rejects async acceptance before creating its Promise unless async mode was selected', async () => {
@@ -372,7 +372,7 @@ it('rejects async acceptance before creating its Promise unless async mode was s
 		})
 	const proof = Guarantee.finite(() => [42]).compile()
 
-	expect(() => proof(accepts)).toThrow(/asynchronous operation/)
+	expectTypeOf<typeof proof>().parameter(1).toEqualTypeOf<ExecutionContext<boolean>>()
 	expect(() => proof(accepts, new ExecutionContext(false))).toThrow(/asynchronous operation/)
 	expect(operations).toBe(0)
 	expect(await proof(accepts, new ExecutionContext(true))).toBe(true)
@@ -416,7 +416,7 @@ it('reuses captured domains across execution modes while preserving sparse posit
 	}).compile()
 	const visited: unknown[] = []
 
-	expect(proof(() => true)).toBe(true)
+	expect(proof(() => true, new ExecutionContext(false))).toBe(true)
 	expect(
 		await proof(
 			(value, ctx) =>
@@ -469,7 +469,7 @@ it('preserves async empty-domain success, literal truth and rejection identity w
 
 it('evaluates large synchronous domains without recursion or Promise results', () => {
 	const proof = Guarantee.finite(() => Array.from({ length: 20_000 }, (_value, index) => index)).compile()
-	const result = proof((value) => value >= 0)
+	const result = proof((value) => value >= 0, new ExecutionContext(false))
 	expectTypeOf<typeof result>().toEqualTypeOf<boolean>()
 	expect(result).toBe(true)
 })

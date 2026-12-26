@@ -100,8 +100,8 @@ compareMinimum(5) // false
 
 const literal = Guarantee.finite((value: number) => [value])
 const proof = literal.compile(42)
-proof((value) => value >= 10) // true
-proof((value) => value >= 100) // false
+proof((value) => value >= 10, new ExecutionContext(false)) // true
+proof((value) => value >= 100, new ExecutionContext(false)) // false
 
 const accepts: Acceptance<number> = (value, ctx) => ctx.execute(true, () => Promise.resolve(value >= 10))
 await proof(accepts, new ExecutionContext(true)) // true
@@ -111,16 +111,16 @@ await proof(accepts, new ExecutionContext(true)) // true
 
 Finite proof compilation captures the domain once. Checks run sequentially, preserving identity, order, duplicates and sparse positions; they stop before reading later values on a result other than literal true. An explicitly empty domain succeeds without calling acceptance. Author-owned exhaustive knowledge is trusted, not inferred from validator code or types; unknown knowledge is not an empty domain. The [context](../../docs/schema/CONTEXT.md#guarantee-knowledge) explains output compatibility and these knowledge boundaries.
 
-Omitting a finite proof's context selects synchronous mode. `ExecutionContext.execute(async, thunk)` admits declared work before invocation: calling `proof(accepts)` in the example rejects before the async thunk runs or creates its Promise. Async mode permits boolean or awaitable proof results; a bare finite proof need not always return a Promise. Exceptions and rejected Promises propagate without retries, and truthy non-boolean results are not success.
+ProofFn requires the selected ExecutionContext. `ExecutionContext.execute(async, thunk)` admits declared work before invocation: calling `proof(accepts, new ExecutionContext(false))` in the example rejects before the async thunk runs or creates its Promise. Async mode permits boolean or awaitable proof results; a bare finite proof need not always return a Promise. Exceptions and rejected Promises propagate without retries, and truthy non-boolean results are not success.
 
-The public Validator can own an optional Guarantee definition. Public Rule/Type definitions do not yet accept Guarantee knowledge, and public Use/Schema do not yet bind it or expose `guarantees` or `guaranteeAsync`. No automatic Schema matching, provided-chain proof composition, symbolic transformation analysis or Guarantee reconstruction is supplied by the primitive. Direct comparison subjects are author-defined knowledge, not framework-inferred output summaries.
+The public Validator can own an optional Guarantee definition. Public Rule/Type definitions accept optional acceptance-compatible Guarantee knowledge and retain it through metadata and primitive/composite Type binding. Public Use/Schema do not yet bind it or expose `guarantees` or `guaranteeAsync`. No automatic Schema matching, provided-chain proof composition, symbolic transformation analysis or Guarantee reconstruction is supplied by the primitive. Direct comparison subjects are author-defined knowledge, not framework-inferred output summaries.
 
 ### Validator-owned definitions
 
 The optional third Validator constructor argument is a Guarantee with the same construction arguments as its validation compiler. The fourth generic parameter chooses the proof subject independently of the validated value. The read-only `guarantee` getter returns the original definition, not a bound proof; constructing the Validator or calling its validation `compile` does not compile or execute that definition.
 
 ```ts
-import { Guarantee, Validator, type Acceptance } from '@gorchestra/schema'
+import { ExecutionContext, Guarantee, Validator, type Acceptance } from '@gorchestra/schema'
 
 const literal = new Validator<number, [value: number], false, Acceptance<number>>(
 	(value) => (_input, ctx) => ctx.valid(value),
@@ -129,13 +129,50 @@ const literal = new Validator<number, [value: number], false, Acceptance<number>
 )
 
 const proof = literal.guarantee?.compile(42)
-proof?.((value) => value >= 10) // true
+proof?.((value) => value >= 10, new ExecutionContext(false)) // true
 const validate = literal.compile(42)
 ```
 
 Omitting the Guarantee preserves the original two-argument constructor and yields an undefined getter. Its identity and argument arity are retained, including omission versus explicitly supplied undefined. Validator.async still describes value validation: an async Validator may own synchronously usable output knowledge without executing its validator.
 
-Normal Use/Schema construction currently binds validation only, regardless of the definition's proof subject. It does not compile the optional Guarantee. Proof binding and Rule/Type metadata transport remain outside this public integration stage.
+Normal Use/Schema construction currently binds validation only, regardless of the definition's proof subject. It does not compile the optional Guarantee. Bound proof execution remains outside this public integration stage; Rule/Type definitions transport optional knowledge without compiling it.
+
+### Rule and Type definition knowledge
+
+RuleDefinition and TypeDefinition accept an optional Guarantee whose argument tuple comes from the complete authoring signature. Its subject is required-side Acceptance<unknown>, so definitions can supply reusable output knowledge without another independent proof-subject or Rule-registry generic. Metadata copies retain the same definition; descriptions and recipes omit executable knowledge. Type.composite forwards it to each newly constructed bound Validator while retaining author-declared validation capability.
+
+```ts
+import {
+	Argument,
+	ExecutionContext,
+	Guarantee,
+	Rule,
+	Type,
+	type SchemaFactory,
+	type UseFactory,
+} from '@gorchestra/schema'
+
+const replace = Rule.from<UseFactory<string, [value: string], false>>({
+	arguments: [Argument.string()],
+	async: false,
+	compile: (value) => (_input, ctx) => ctx.valid(value),
+	guarantee: Guarantee.finite((value) => [value]),
+})
+
+const literal = Type.from<SchemaFactory<string, [value: string], false>>({
+	arguments: [Argument.string()],
+	async: false,
+	compile: (value) => (_input, ctx) => ctx.valid(value),
+	guarantee: Guarantee.finite((value) => [value]),
+})
+
+const copy = literal.metadata({ label: 'Literal' })
+copy.guarantee === literal.guarantee // true
+copy.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false)) // true
+replace.use('replace')('hey').assert('ignored') // 'hey'
+```
+
+These finite domains are exhaustive because the validators always return their bound value. A minimum/maximum filter does not, by itself, have a singleton output domain. Normal .use authoring still binds validation only; its construction and reconstruction do not execute the proof compiler. This stage transports definitions, not general Schema proofs.
 
 ## Arguments and reconstruction
 
