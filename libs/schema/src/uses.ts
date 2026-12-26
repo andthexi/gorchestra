@@ -17,7 +17,7 @@ export type UseFactory<Value, Args extends unknown[], Async extends boolean> = U
 export type UseValue<Instance> = Instance extends Use<infer Value, infer _Async> ? Value : never
 export type UseDefinition<Value, Args extends unknown[], Async extends boolean> = Metadata & {
 	type: string
-	validator: Validator<Value, Args, Async>
+	validator: Validator<Value, Args, Async, never>
 	arguments: { [Index in keyof Args]: ArgumentValue<Args[Index], unknown> }
 }
 

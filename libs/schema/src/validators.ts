@@ -1,4 +1,5 @@
 import { ExecutionContext } from './execution.js'
+import { type Guarantee, type ProofCompiler } from './guarantees.js'
 
 export type ValidationPath = (string | number)[]
 export type ValidationPathError = Readonly<{ path: ValidationPath; messages: string[] }>
@@ -34,17 +35,27 @@ export type ValidatorFn<Value, Async extends boolean> = <Mode extends boolean>(
 	| (Async extends true ? PromiseLike<ValidationResult<Value>> : never)
 	| (Mode extends true ? Promise<ValidationResult<Value>> : ValidationResult<Value>)
 
-export class Validator<Value, Args extends unknown[], Async extends boolean> {
+export class Validator<Value, Args extends unknown[], Async extends boolean, Subject = unknown> {
 	readonly #compile: (...args: Args) => ValidatorFn<Value, Async>
 	readonly #async: Async
+	readonly #guarantee: Guarantee<ProofCompiler<Args, Subject>> | undefined
 
-	constructor(compile: (...args: Args) => ValidatorFn<Value, Async>, async: Async) {
+	constructor(
+		compile: (...args: Args) => ValidatorFn<Value, Async>,
+		async: Async,
+		guarantee?: Guarantee<ProofCompiler<Args, Subject>>,
+	) {
 		this.#compile = compile
 		this.#async = async
+		this.#guarantee = guarantee
 	}
 
 	get async(): Async {
 		return this.#async
+	}
+
+	get guarantee(): Guarantee<ProofCompiler<Args, Subject>> | undefined {
+		return this.#guarantee
 	}
 
 	compile(...args: Args): ValidatorFn<Value, Async> {

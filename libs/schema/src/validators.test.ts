@@ -1,7 +1,10 @@
 import { expect, expectTypeOf, it } from 'vitest'
 
+import { Argument } from './arguments.js'
 import { ExecutionContext } from './execution.js'
+import { Guarantee, type Acceptance } from './guarantees.js'
 import { Schema } from './schemas.js'
+import { Use, type UseDefinition } from './uses.js'
 import {
 	ValidationContext,
 	ValidationError,
@@ -225,4 +228,129 @@ it('preserves child exceptions without retrying execution', async () => {
 	expect(() => new ValidationContext(false).run(child, 'value')).toThrow(thrown)
 	await expect(new ValidationContext(true).run(child, 'value')).rejects.toBe(thrown)
 	expect(calls).toBe(2)
+})
+
+it('preserves validation-only Use and Schema binding regardless of the declared proof subject', async () => {
+	let proofs = 0
+	const guarantee = Guarantee.compare((value: number) => {
+		proofs += 1
+		return (provided: string) => provided === String(value)
+	})
+	const validator = new Validator<number, [value: number], false, string>(
+		(value) => (_input, ctx) => ctx.valid(value),
+		false,
+		guarantee,
+	)
+	const definition: UseDefinition<number, [value: number], false> = {
+		type: 'constant',
+		validator,
+		arguments: [Argument.number().value(42)],
+	}
+	const use = Use.from(definition)
+	const schema = Schema.from(definition)
+	expect(use.validate('ignored')).toEqual({ valid: true, value: 42 })
+	expect(await use.validateAsync('ignored')).toEqual({ valid: true, value: 42 })
+	expect(schema.assert('ignored')).toBe(42)
+	expect(await schema.assertAsync('ignored')).toBe(42)
+	expect(schema.describe()).toEqual({ type: 'constant', arguments: [42] })
+	expect(proofs).toBe(0)
+	expect(validator.guarantee).toBe(guarantee)
+})
+
+it('keeps synchronous output knowledge independent of an asynchronous Validator', async () => {
+	let validations = 0
+	const guarantee = Guarantee.finite((value: string) => [value])
+	const validator = new Validator<string, [value: string], true, Acceptance<string>>(
+		(value) => async (_input, ctx) => {
+			validations += 1
+			return ctx.valid(await Promise.resolve(value))
+		},
+		true,
+		guarantee,
+	)
+	expect(validator.guarantee).toBe(guarantee)
+	expect(validator.guarantee?.compile('hey')((value) => value === 'hey')).toBe(true)
+	expect(validations).toBe(0)
+	expect(await validator.compile('hey')('ignored', new ValidationContext(true))).toEqual({
+		valid: true,
+		value: 'hey',
+	})
+	expect(validations).toBe(1)
+})
+
+it('does not compile a failing proof during construction or validation compilation', () => {
+	const failure = new Error('Cannot compile proof')
+	let proofs = 0
+	const guarantee = Guarantee.compare((_value: number) => {
+		proofs += 1
+		throw failure
+	})
+	const validator = new Validator<number, [value: number], false>(
+		(value) => (_input, ctx) => ctx.valid(value),
+		false,
+		guarantee,
+	)
+	expect(validator.compile(42)('ignored', new ValidationContext(false))).toEqual({ valid: true, value: 42 })
+	expect(proofs).toBe(0)
+	expect(() => validator.guarantee?.compile(42)).toThrow(failure)
+	expect(proofs).toBe(1)
+})
+
+it('preserves ordinary Validator construction and compilation when no guarantee is declared', () => {
+	let compilations = 0
+	const validator = new Validator<number, [value: number], false>((value) => {
+		compilations += 1
+		return (_input, ctx) => ctx.valid(value)
+	}, false)
+
+	expect(validator.guarantee).toBeUndefined()
+	expect(validator.async).toBe(false)
+	expect(compilations).toBe(0)
+	expectTypeOf<typeof validator.compile>().parameters.toEqualTypeOf<[value: number]>()
+	expect(validator.compile(42)('ignored', new ValidationContext(false))).toEqual({ valid: true, value: 42 })
+	expect(compilations).toBe(1)
+})
+
+it('owns the original Guarantee privately without executing its compiler during construction', () => {
+	let proofs = 0,
+		validations = 0
+	const guarantee = Guarantee.finite((value: number) => {
+		proofs += 1
+		return [value]
+	})
+	const validator = new Validator<number, [value: number], false, (value: number) => boolean>(
+		(value) => {
+			validations += 1
+			return (_input, ctx) => ctx.valid(value)
+		},
+		false,
+		guarantee,
+	)
+
+	expect(validator.guarantee).toBe(guarantee)
+	expect(Reflect.set(validator, 'guarantee', undefined)).toBe(false)
+	expect(proofs).toBe(0)
+	expect(validations).toBe(0)
+	expect(validator.guarantee?.compile(42)((value) => value >= 10)).toBe(true)
+	expect(proofs).toBe(1)
+	expect(validations).toBe(0)
+	expect(validator.compile(42)('ignored', new ValidationContext(false))).toEqual({ valid: true, value: 42 })
+	expect(validations).toBe(1)
+})
+
+it('retains optional guarantee compiler arguments without an extra binding wrapper', () => {
+	const calls: [value: string, suffix?: string][] = []
+	const guarantee = Guarantee.compare((...args: [value: string, suffix?: string]) => {
+		calls.push(args)
+		return (provided: string) => provided === args[0] + (args[1] ?? '')
+	})
+	const validator = new Validator<string, [value: string, suffix?: string], false, string>(
+		(value, suffix) => (_input, ctx) => ctx.valid(value + (suffix ?? '')),
+		false,
+		guarantee,
+	)
+
+	expect(validator.guarantee?.compile('hey')('hey')).toBe(true)
+	expect(validator.guarantee?.compile('hey', undefined)('hey')).toBe(true)
+	expect(calls).toEqual([['hey'], ['hey', undefined]])
 })

@@ -6,7 +6,7 @@ The public surface is [`src/index.ts`](src/index.ts). See the [framework context
 
 ## Authoring
 
-- `Validator<Value, Args, Async>` owns a compiler and declared capability. Its `compile(...args)` returns a `ValidatorFn<Value, Async>`, not an executable Use or Schema.
+- `Validator<Value, Args, Async, Subject = unknown>` owns a validation compiler, declared capability and optional typed Guarantee definition. Its `compile(...args)` returns a `ValidatorFn<Value, Async>`, not an executable Use or Schema.
 - `Rule<Authoring>` declares Arguments and a compiler. `rule.use(name)` returns the complete authoring function that binds those arguments into a named `Use`.
 - `Type<Authoring>` extends Rule with a compatible Rule-definition registry derived from the returned Schema's factory signatures. `type.use(name)` returns an authoring function that creates a `Schema` with those Rule factories available for chaining.
 - `Language.from({ types, codecs }).compile()` exposes the registered Type factories. Both maps are explicit, including an empty `codecs: {}` map. Type registry keys name base Schemas; each Type's Rule registry keys name its available Uses.
@@ -113,7 +113,29 @@ Finite proof compilation captures the domain once. Checks run sequentially, pres
 
 Omitting a finite proof's context selects synchronous mode. `ExecutionContext.execute(async, thunk)` admits declared work before invocation: calling `proof(accepts)` in the example rejects before the async thunk runs or creates its Promise. Async mode permits boolean or awaitable proof results; a bare finite proof need not always return a Promise. Exceptions and rejected Promises propagate without retries, and truthy non-boolean results are not success.
 
-This is standalone proof authoring only. The public Validator does not yet own a Guarantee, and public Use/Schema do not yet expose `guarantees` or `guaranteeAsync`. No automatic Schema matching, provided-chain proof composition, symbolic transformation analysis or Guarantee reconstruction is supplied by the primitive. Direct comparison subjects are author-defined knowledge, not framework-inferred output summaries.
+The public Validator can own an optional Guarantee definition. Public Rule/Type definitions do not yet accept Guarantee knowledge, and public Use/Schema do not yet bind it or expose `guarantees` or `guaranteeAsync`. No automatic Schema matching, provided-chain proof composition, symbolic transformation analysis or Guarantee reconstruction is supplied by the primitive. Direct comparison subjects are author-defined knowledge, not framework-inferred output summaries.
+
+### Validator-owned definitions
+
+The optional third Validator constructor argument is a Guarantee with the same construction arguments as its validation compiler. The fourth generic parameter chooses the proof subject independently of the validated value. The read-only `guarantee` getter returns the original definition, not a bound proof; constructing the Validator or calling its validation `compile` does not compile or execute that definition.
+
+```ts
+import { Guarantee, Validator, type Acceptance } from '@gorchestra/schema'
+
+const literal = new Validator<number, [value: number], false, Acceptance<number>>(
+	(value) => (_input, ctx) => ctx.valid(value),
+	false,
+	Guarantee.finite((value) => [value]),
+)
+
+const proof = literal.guarantee?.compile(42)
+proof?.((value) => value >= 10) // true
+const validate = literal.compile(42)
+```
+
+Omitting the Guarantee preserves the original two-argument constructor and yields an undefined getter. Its identity and argument arity are retained, including omission versus explicitly supplied undefined. Validator.async still describes value validation: an async Validator may own synchronously usable output knowledge without executing its validator.
+
+Normal Use/Schema construction currently binds validation only, regardless of the definition's proof subject. It does not compile the optional Guarantee. Proof binding and Rule/Type metadata transport remain outside this public integration stage.
 
 ## Arguments and reconstruction
 

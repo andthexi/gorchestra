@@ -18,7 +18,7 @@ Schema is a reusable building block for authoring validation languages, executin
 
 **ValidationContext**: An ExecutionContext specialised for validation results, errors and child validation. Validation behavior reuses the common execution engine rather than maintaining a second mode implementation.
 
-**Validator**: A reusable compiler with declared execution capability. Binding its arguments produces a value-check function whose successful output is authoritative and whose returned failures carry structured paths and messages.
+**Validator**: A reusable compiler with declared execution capability and optional authored Guarantee knowledge. Binding its validation arguments produces a value-check function whose successful output is authoritative and whose returned failures carry structured paths and messages. The Guarantee definition shares the construction arguments but has its own proof subject and is bound independently.
 
 **Rule**: A reusable constraint definition with declared Arguments. Authoring binds it into a named Use rather than a Schema.
 
@@ -35,6 +35,7 @@ Schema is a reusable building block for authoring validation languages, executin
 - **Language → Type → Schema**: Language registration supplies Type identity and exposes its complete authoring signature. Each Type's Rule registry supplies the identities and factories available on an authored Schema. Composite binding policies remain attached to Type definitions through metadata copies and reconstruction; the framework does not infer capability from Argument contents.
 - **Rule → Use**: Authoring binds declared Arguments and a validator without executing value validation. Definition metadata and authored Use metadata are separate; attaching a Use does not overwrite the parent Schema's metadata.
 - **Schema → Use**: The base validator runs first. Base failure skips attached Uses; otherwise every attached Use receives the latest successful value in authored order. A failed Use contributes errors without replacing that value or skipping later Uses. Returned errors are merged by path; thrown exceptions remain distinct from returned failures.
+- **Validator → Guarantee**: A Validator may own an authored proof definition without compiling or executing it during construction or validation compilation. Declared Validator capability describes value validation, not proof execution mode; optional knowledge is separate from the bound validation handle.
 - **Guarantee → ExecutionContext**: Bound proof behavior uses the selected generic execution mode. Required admission is supplied by its owner rather than loaded through a dependency on validation-specific contracts; authored output knowledge remains separate from value validation.
 - **ValidationContext → ExecutionContext**: Validation retains result construction, path-error merging and child validation while inheriting generic mode, mapping and guarded execution. The execution foundation does not depend on validation-specific contracts.
 - **Schema → execution**: Capability comes from the base validator's declaration and attached Uses, not from Argument contents or available but unapplied factories. Only known synchronous contracts admit synchronous execution. Runtime guards reject declared async work and undeclared thenables without retrying validators; child execution follows the selected validation context.

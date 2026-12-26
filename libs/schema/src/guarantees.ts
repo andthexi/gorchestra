@@ -7,7 +7,7 @@ export type Acceptance<Value> = <Mode extends boolean>(
 
 export type ProofFn<Subject> = <Mode extends boolean = false>(
 	subject: Subject,
-	ctx?: ExecutionContext<Mode>,
+	ctx: ExecutionContext<Mode>,
 ) => Mode extends true ? boolean | PromiseLike<boolean> : boolean
 export type ProofCompiler<Args extends unknown[], Subject> = (...args: Args) => ProofFn<Subject>
 
