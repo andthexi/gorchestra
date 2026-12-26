@@ -3,6 +3,8 @@ import { Language } from '@gorchestra/schema'
 import { devalueCodec } from './codecs/devalue.js'
 import { jsonCodec } from './codecs/json.js'
 import { booleanType } from './types/boolean.js'
+import { inType } from './types/in.js'
+import { isType } from './types/is.js'
 import { listType } from './types/list'
 import { nullType } from './types/null.js'
 import { numberType } from './types/number'
@@ -18,6 +20,8 @@ export const language = Language.from({
 		number: numberType,
 		boolean: booleanType,
 		null: nullType,
+		is: isType,
+		in: inType,
 		list: listType,
 		tuple: tupleType,
 		object: objectType,
@@ -34,12 +38,14 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('wires the concrete Type factories and codecs', () => {
-		expect(Object.keys(s)).toEqual(['string', 'number', 'boolean', 'null', 'list', 'tuple', 'object'])
+		expect(Object.keys(s)).toEqual(['string', 'number', 'boolean', 'null', 'is', 'in', 'list', 'tuple', 'object'])
 		expect(language.describe().types).toEqual({
 			string: stringType.describe(),
 			number: numberType.describe(),
 			boolean: booleanType.describe(),
 			null: nullType.describe(),
+			is: isType.describe(),
+			in: inType.describe(),
 			list: listType.describe(),
 			tuple: tupleType.describe(),
 			object: objectType.describe(),

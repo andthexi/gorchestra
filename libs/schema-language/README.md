@@ -1,6 +1,6 @@
 # @gorchestra/schema-language
 
-`@gorchestra/schema-language` is the private ESM package for shared Gorchestra Types, Rules, and codecs. It builds on the generic [`@gorchestra/schema`](../schema/README.md) framework and exports a `language` singleton with inferred factories `s`. The concrete catalog contains `string`, `number`, `boolean`, `null`, `list`, `tuple`, and `object`, with a `min` Use available on strings and lists. It provides no protocol, reference, child-request, acquisition, or envelope validation catalog.
+`@gorchestra/schema-language` is the private ESM package for shared Gorchestra Types, Rules, and codecs. It builds on the generic [`@gorchestra/schema`](../schema/README.md) framework and exports a `language` singleton with inferred factories `s`. The concrete catalog contains `string`, `number`, `boolean`, `null`, `is`, `in`, `list`, `tuple`, and `object`, with a `min` Use available on strings and lists. It provides no protocol, reference, child-request, acquisition, or envelope validation catalog.
 
 ## Authoring and validation
 
@@ -9,18 +9,38 @@ import { language, s } from '@gorchestra/schema-language'
 
 const schema = s.object({
 	name: s.string().min(2, 'Name is too short'),
+	kind: s.is('person'),
+	role: s.in(['reader', 'writer']),
 	active: s.boolean(),
 	empty: s.null(),
 	tags: s.list(s.string()).min(1),
 	location: s.tuple([s.string(), s.number()] as const),
 })
 
-schema.assert({ name: 'Ada', active: true, empty: null, tags: ['math'], location: ['London', 37] })
+schema.assert({
+	name: 'Ada',
+	kind: 'person',
+	role: 'reader',
+	active: true,
+	empty: null,
+	tags: ['math'],
+	location: ['London', 37],
+})
 const restored = language.restore(schema.describe())
-await restored.assertAsync({ name: 'Ada', active: true, empty: null, tags: ['math'], location: ['London', 37] })
+await restored.assertAsync({
+	name: 'Ada',
+	kind: 'person',
+	role: 'reader',
+	active: true,
+	empty: null,
+	tags: ['math'],
+	location: ['London', 37],
+})
 ```
 
 Primitive string validation accepts strings without implicit trimming; number validation accepts finite numbers. `s.boolean(message?)` accepts only primitive booleans, and `s.null(message?)` accepts only null, not undefined. Both are synchronous, have no Rules, and preserve accepted values without coercion. Composite validation preserves successful child transformations and returns fresh ordinary containers without mutating submitted values. Object returns only declared fields; List and Tuple return only validated indexed items. Extra properties and symbols are dropped, and source prototypes, property attributes, and frozen/sealed/non-extensible state are not copied. Declared accessors are read once per input snapshot. List and Tuple validate every position, including holes as undefined, and materialize successful child outputs as own elements. Tuple validates exact length. No extra-property preservation option is currently exposed.
+
+`s.is(expected, message?)` accepts exactly one string, number, boolean, or null constant; its Value type is that literal. `s.in(values, message?)` accepts any listed constant and infers their union without requiring `as const` for inline arrays. Both are synchronous and rule-free, compare with `===` without coercion, and preserve matching input values. Bound non-finite numbers are rejected. Positive and negative zero compare equal. In validates and snapshots its member list when authored; later mutation of the caller's array does not change the contract or its description. An empty list is allowed and produces an always-invalid contract with Value type `never`.
 
 Validation results are `{ valid: true, value }` or `{ valid: false, error: ValidationError }`; inspect `error.errors` for structured `path` and `messages` entries. Composite failures retain complete nested paths and execute later children even after an earlier returned failure. A child failure remains invalid even when its diagnostic list is empty. Thrown exceptions and rejected promises remain exceptions, not returned validation failures.
 
