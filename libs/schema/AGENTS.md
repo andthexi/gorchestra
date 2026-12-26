@@ -26,6 +26,7 @@ Use these boundaries for documentation and tests, including within this package:
 
 ## Local contracts
 
+- Validator construction and Rule/Type definitions require authored Guarantee knowledge; explicit `Guarantee.none()` represents unavailable knowledge. Use always binds a proof, and composed-provider Schemas retain the existing conservative refusal through None rather than optional proof state. Do not supply None as an implicit constructor default.
 - Custom Argument restoration receives the full Language. This is the approved dependency exception; do not replace it with a restricted callback or capability subset.
 - Preserve complete generic authoring signatures across Rule, Type, and Language. Runtime registry views are not replacement construction contracts.
 - Rule's parameter mapping stays homomorphic over an inferred argument tuple; mapping directly over `keyof Parameters<Authoring>` also maps array members and loses tuple shape. Keep public signatures structural or based on exported contracts, with storage-only aliases remaining private.

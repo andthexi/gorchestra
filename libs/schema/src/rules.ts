@@ -19,7 +19,7 @@ export type RuleAuthoring<Value, Args extends unknown[], Async extends boolean> 
 export type RuleDescription = Metadata & { arguments?: ArgumentDescription[] }
 export type RuleInstance = Pick<Rule<UseAuthoring>, 'use' | 'describe' | 'restorePipe'>
 export type RuleDefinition<Authoring extends UseAuthoring> = Metadata & {
-	guarantee?: Guarantee<ProofCompiler<Parameters<Authoring>, Acceptance<unknown>>>
+	guarantee: Guarantee<ProofCompiler<Parameters<Authoring>, Acceptance<unknown>>>
 	compile: (
 		...args: Parameters<Authoring>
 	) => ValidatorFn<UseValue<ReturnType<Authoring>>, ReturnType<Authoring>['async']>
@@ -125,7 +125,7 @@ export class Rule<Authoring extends UseAuthoring> extends Validator<
 			compile: this.compile.bind(this),
 			arguments: this.#arguments as unknown as RuleDefinition<Authoring>['arguments'],
 			async: this.async,
-			...(this.guarantee === undefined ? {} : { guarantee: this.guarantee }),
+			guarantee: this.guarantee,
 		})
 	}
 
@@ -136,6 +136,7 @@ export class Rule<Authoring extends UseAuthoring> extends Validator<
 }
 
 if (import.meta.vitest) {
+	const { Guarantee } = await import('./guarantees.js')
 	const { expect, expectTypeOf, it } = import.meta.vitest
 	const { MaybeString } = await import('./arguments.fixtures.test.js')
 	const { Schema } = await import('./schemas.js')
@@ -143,6 +144,7 @@ if (import.meta.vitest) {
 
 	it('describes the reusable definition and inherits typed argument compilation', () => {
 		const rule = Rule.from<UseFactory<string, [minimum: number, message?: string], false>>({
+			guarantee: Guarantee.none(),
 			label: 'Minimum length',
 			description: 'Requires enough characters',
 			arguments: [Argument.number({ label: 'Minimum' }), new MaybeString()],
@@ -173,6 +175,7 @@ if (import.meta.vitest) {
 	it('copies metadata without losing the compiler, descriptors, or existing metadata', () => {
 		let compilations = 0
 		const original = Rule.from<UseFactory<string, [minimum: number, message?: string], false>>({
+			guarantee: Guarantee.none(),
 			label: 'Original',
 			description: 'Original description',
 			arguments: [Argument.number(), new MaybeString()],
@@ -206,6 +209,7 @@ if (import.meta.vitest) {
 		const { Language } = await import('./languages.js')
 		let compilations = 0
 		const rule = Rule.from<UseFactory<string, [minimum: number, message?: string], false>>({
+			guarantee: Guarantee.none(),
 			arguments: [Argument.number(), new MaybeString()],
 			async: false,
 			compile: (minimum, message) => {
@@ -238,6 +242,7 @@ if (import.meta.vitest) {
 
 	it('preserves async compilation and inherited metadata on a metadata copy', async () => {
 		const original = Rule.from<UseFactory<string, [prefix: string], true>>({
+			guarantee: Guarantee.none(),
 			label: 'Async',
 			arguments: [Argument.string()],
 			async: true,
@@ -256,6 +261,7 @@ if (import.meta.vitest) {
 	it('supports zero-argument definitions without adding an empty descriptor list', async () => {
 		const { Language } = await import('./languages.js')
 		const rule = Rule.from<UseFactory<string, [], false>>({
+			guarantee: Guarantee.none(),
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -276,6 +282,7 @@ if (import.meta.vitest) {
 	it('snapshots definition metadata, descriptors, and the compiler', () => {
 		const arguments_: [Argument<number>] = [Argument.number({ label: 'Original' })]
 		const definition = {
+			guarantee: Guarantee.none(),
 			label: 'Before',
 			arguments: arguments_,
 			async: false as const,
@@ -298,6 +305,7 @@ if (import.meta.vitest) {
 
 	it('does not infer async capability from child argument descriptors', () => {
 		const rule = Rule.from<UseFactory<string, [child: Schema<string, Record<never, never>, true>], false>>({
+			guarantee: Guarantee.none(),
 			arguments: [Argument.schema<string, true>()],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -315,7 +323,7 @@ if (import.meta.vitest) {
 		const delegate = Rule.from<Delegate>({
 			arguments: [Argument.schema()],
 			async: true,
-			guarantee: Guarantee.compare(() => () => false),
+			guarantee: Guarantee.none(),
 			compile:
 				<Value>(child: Schema<Value, Record<never, never>, false>): ValidatorFn<Value, true> =>
 				async (value, ctx) => {
@@ -332,13 +340,21 @@ if (import.meta.vitest) {
 		})
 		const number = Schema.from({
 			type: 'number',
-			validator: new Validator<number, [], false>(() => (value, ctx) => ctx.valid(Number(value)), false),
+			validator: new Validator<number, [], false>(
+				() => (value, ctx) => ctx.valid(Number(value)),
+				false,
+				Guarantee.none(),
+			),
 			arguments: [],
 			availableUses: {},
 		})
 		const text = Schema.from({
 			type: 'text',
-			validator: new Validator<string, [], false>(() => (value, ctx) => ctx.valid(String(value)), false),
+			validator: new Validator<string, [], false>(
+				() => (value, ctx) => ctx.valid(String(value)),
+				false,
+				Guarantee.none(),
+			),
 			arguments: [],
 			availableUses: {},
 		})
@@ -358,6 +374,7 @@ if (import.meta.vitest) {
 	it('refuses required descriptors after optional descriptors', () => {
 		expect(() =>
 			Rule.from<UseFactory<string, [optional: string | undefined, required: number], false>>({
+				guarantee: Guarantee.none(),
 				arguments: [new MaybeString() as unknown as Argument<string | undefined>, Argument.number()],
 				async: false,
 				compile: () => (value, ctx) => ctx.valid(String(value)),

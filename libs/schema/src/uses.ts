@@ -1,5 +1,6 @@
 import type { ArgumentValue } from './argumentValues.js'
 import { ExecutionContext } from './execution.js'
+import { Guarantee } from './guarantees.js'
 import type { Acceptance, ProofFn } from './guarantees.js'
 import type { Metadata } from './utils.js'
 import { ValidationContext } from './validators.js'
@@ -30,7 +31,7 @@ type State<Value, Subject> = {
 	type: string
 	arguments: readonly ArgumentValue<unknown, unknown>[]
 	validate: ValidatorFn<Value, boolean>
-	guarantee: ProofFn<Subject> | undefined
+	guarantee: ProofFn<Subject>
 	async: boolean
 	metadata: Metadata
 }
@@ -44,7 +45,7 @@ export class Use<Value, Async extends boolean, Subject = never> implements Runna
 					type: string
 					arguments: readonly ArgumentValue<unknown, unknown>[]
 					validate: ValidatorFn<Value, boolean>
-					guarantee: ProofFn<Subject> | undefined
+					guarantee: ProofFn<Subject>
 					async: boolean
 					metadata: Metadata
 			  }
@@ -59,7 +60,7 @@ export class Use<Value, Async extends boolean, Subject = never> implements Runna
 		const { type, validator, arguments: arguments_, ...metadata } = definition
 		const args = [...arguments_]
 		const values = args.map((argument) => argument.value) as Args
-		const guarantee = validator.guarantee?.compile(...values)
+		const guarantee = validator.guarantee.compile(...values)
 		return new Use<Value, Async, Subject>({
 			type,
 			arguments: args,
@@ -70,10 +71,10 @@ export class Use<Value, Async extends boolean, Subject = never> implements Runna
 		})
 	}
 
-	protected static withoutGuarantee<Value, Subject>(
+	protected static withoutProofKnowledge<Value, Subject>(
 		source: UseInstance<Value, Subject>,
 	): Use<Value, boolean, Subject> {
-		return new Use<Value, boolean, Subject>({ ...source.#state, guarantee: undefined })
+		return new Use<Value, boolean, Subject>({ ...source.#state, guarantee: Guarantee.none().compile() })
 	}
 
 	get type(): string {
@@ -92,7 +93,6 @@ export class Use<Value, Async extends boolean, Subject = never> implements Runna
 	) => {
 		if (this.async) throw new Error('Cannot synchronously check guarantees for an asynchronous Use')
 		const proof = provided.#state.guarantee
-		if (proof === undefined) return false
 		const ctx = new ExecutionContext(false)
 		return ctx.map(
 			proof((value, context) => this.#accept(value, context), ctx),
@@ -102,7 +102,6 @@ export class Use<Value, Async extends boolean, Subject = never> implements Runna
 
 	async guaranteeAsync(provided: UseInstance<unknown, Acceptance<unknown>>): Promise<boolean> {
 		const proof = provided.#state.guarantee
-		if (proof === undefined) return false
 		const ctx = new ExecutionContext(true)
 		return await ctx.map(
 			proof((value, context) => this.#accept(value, context), ctx),
@@ -166,6 +165,7 @@ if (import.meta.vitest) {
 					? ctx.valid(value.trim())
 					: ctx.invalid([{ path: [], messages: ['Expected text'] }]),
 			false,
+			Guarantee.none(),
 		)
 		const use = Use.from({ type: 'text', validator, arguments: [] })
 		expectTypeOf<typeof use>().toMatchTypeOf<Runnable<string, false>>()
@@ -184,7 +184,7 @@ if (import.meta.vitest) {
 	it('throws the authoritative ValidationError from sync and async assertions', async () => {
 		const { Validator } = await import('./validators.js')
 		const failure = new ValidationContext(false).invalid([])
-		const validator = new Validator<string, [], false>(() => () => failure, false)
+		const validator = new Validator<string, [], false>(() => () => failure, false, Guarantee.none())
 		const use = Use.from({ type: 'failure', validator, arguments: [] })
 		expect(use.validate('value')).toBe(failure)
 		expect(() => use.assert('value')).toThrow(failure.error)
@@ -200,6 +200,7 @@ if (import.meta.vitest) {
 				return ctx.valid(String(await Promise.resolve(value)))
 			},
 			true,
+			Guarantee.none(),
 		)
 		const use = Use.from({ type: 'async', validator, arguments: [] })
 		expectTypeOf<typeof use.validate>().toEqualTypeOf<never>()
@@ -221,6 +222,7 @@ if (import.meta.vitest) {
 					return Promise.resolve(ctx.valid(String(value)))
 				}) as unknown as ValidatorFn<string, false>,
 			false,
+			Guarantee.none(),
 		)
 		const use = Use.from({ type: 'dishonest', validator, arguments: [] })
 		expect(() => use.validate('value')).toThrow(/thenable/)
@@ -232,10 +234,14 @@ if (import.meta.vitest) {
 		const { Validator, ValidationContext } = await import('./validators.js')
 		let compilations = 0,
 			descriptions = 0
-		const validator = new Validator<string, [prefix: string], false>((prefix) => {
-			compilations += 1
-			return (value, ctx) => ctx.valid(prefix + String(value))
-		}, false)
+		const validator = new Validator<string, [prefix: string], false>(
+			(prefix) => {
+				compilations += 1
+				return (value, ctx) => ctx.valid(prefix + String(value))
+			},
+			false,
+			Guarantee.none(),
+		)
 		const argument = new ArgumentValue('prefix:', (value) => {
 			descriptions += 1
 			return value

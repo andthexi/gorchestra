@@ -4,6 +4,19 @@ import { ExecutionContext } from './execution.js'
 import { Guarantee } from './guarantees.js'
 import type { Acceptance, ProofCompiler, ProofFn } from './guarantees.js'
 
+it('represents None knowledge explicitly with an always-false bound proof', async () => {
+	const none = Guarantee.none()
+	expectTypeOf<typeof none>().toEqualTypeOf<Guarantee<ProofCompiler<unknown[], unknown>>>()
+	const proof = none.compile('argument', undefined, { value: 42 })
+	const acceptance = () => {
+		throw new Error('None must not execute acceptance')
+	}
+	expect(proof(acceptance, new ExecutionContext(false))).toBe(false)
+	expect(await proof(acceptance, new ExecutionContext(true))).toBe(false)
+	for (const subject of [undefined, null, 42, 'value', {}, []])
+		expect(none.compile()(subject, new ExecutionContext(false))).toBe(false)
+})
+
 it('retains comparison compilers without executing or narrowing their authored signatures', () => {
 	let calls = 0
 	const compile = (...args: [minimum?: number]) => {

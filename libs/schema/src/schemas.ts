@@ -71,7 +71,7 @@ export class Schema<Value, Factories extends UseFactories<Value>, Async extends 
 		base: UseInstance<Value, Subject>,
 		state: { availableUses: Factories; uses: readonly UseInstance<Value, never>[]; async: Async },
 	) {
-		super(state.uses.length === 0 ? base : Schema.withoutGuarantee(base))
+		super(state.uses.length === 0 ? base : Schema.withoutProofKnowledge(base))
 		this.#state = { ...state, validate: (value, ctx) => this.#run(value, ctx) }
 		const available: Readonly<UseFactories<Value>> = state.availableUses
 		for (const [name, factory] of Object.entries(available)) {

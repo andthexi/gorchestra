@@ -2,7 +2,7 @@ import { expect, expectTypeOf, it } from 'vitest'
 
 import { ExecutionContext } from './execution.js'
 import { Guarantee } from './guarantees.js'
-import type { Acceptance } from './guarantees.js'
+import type { Acceptance, ProofCompiler } from './guarantees.js'
 import { ValidationContext, ValidationError, Validator } from './validators.js'
 import type { Runnable, ValidationPathError, ValidationResult, ValidatorFn } from './validators.js'
 
@@ -40,6 +40,7 @@ it('binds Validator arguments and returns a value-checking function', () => {
 				? ctx.valid(value)
 				: ctx.invalid([{ path: [], messages: ['Too short'] }]),
 		false,
+		Guarantee.none(),
 	)
 	const validate = validator.compile(3)
 	const ctx = new ValidationContext(false)
@@ -57,6 +58,7 @@ it('preserves a Validator’s declared async capability', async () => {
 	const validator = new Validator<string, [], true>(
 		() => async (value, ctx) => ctx.valid(String(await Promise.resolve(value))),
 		true,
+		Guarantee.none(),
 	)
 
 	expect(validator.async).toBe(true)
@@ -94,7 +96,11 @@ it('constructs valid and invalid results without changing their payloads', () =>
 
 it('runs a synchronous child immediately in synchronous mode', () => {
 	const child = runnable(
-		new Validator<string, [], false>(() => (value, ctx) => ctx.valid(String(value).trim()), false),
+		new Validator<string, [], false>(
+			() => (value, ctx) => ctx.valid(String(value).trim()),
+			false,
+			Guarantee.none(),
+		),
 	)
 	const result = new ValidationContext(false).run(child, ' value ')
 
@@ -111,6 +117,7 @@ it('refuses an asynchronous child in synchronous mode before invoking its valida
 				return ctx.valid(String(await Promise.resolve(value)))
 			},
 			true,
+			Guarantee.none(),
 		),
 	)
 
@@ -121,7 +128,9 @@ it('refuses an asynchronous child in synchronous mode before invoking its valida
 })
 
 it.each([false, true])('runs a child with declared async=%s in asynchronous mode', async (async) => {
-	const child = runnable(new Validator<string, [], boolean>(() => (value, ctx) => ctx.valid(String(value)), async))
+	const child = runnable(
+		new Validator<string, [], boolean>(() => (value, ctx) => ctx.valid(String(value)), async, Guarantee.none()),
+	)
 	const result = new ValidationContext(true).run(child, 37)
 
 	expect(result).toBeInstanceOf(Promise)
@@ -137,11 +146,13 @@ it('lets a synchronous Validator skip an async child or delegate through the sel
 				return ctx.valid(String(await Promise.resolve(value)))
 			},
 			true,
+			Guarantee.none(),
 		),
 	)
 	const validator = new Validator<string, [child: typeof child], false>(
 		(child) => (value, ctx) => (value === 'skip' ? ctx.valid(value) : ctx.run(child, value)),
 		false,
+		Guarantee.none(),
 	)
 	const validate = validator.compile(child)
 
@@ -165,6 +176,7 @@ it('preserves child exceptions without retrying execution', async () => {
 				throw thrown
 			},
 			false,
+			Guarantee.none(),
 		),
 	)
 
@@ -185,7 +197,7 @@ it('keeps synchronous output knowledge independent of an asynchronous Validator'
 		guarantee,
 	)
 	expect(validator.guarantee).toBe(guarantee)
-	expect(validator.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
+	expect(validator.guarantee.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
 	expect(validations).toBe(0)
 	expect(await validator.compile('hey')('ignored', new ValidationContext(true))).toEqual({
 		valid: true,
@@ -208,18 +220,27 @@ it('does not compile a failing proof during construction or validation compilati
 	)
 	expect(validator.compile(42)('ignored', new ValidationContext(false))).toEqual({ valid: true, value: 42 })
 	expect(proofs).toBe(0)
-	expect(() => validator.guarantee?.compile(42)).toThrow(failure)
+	expect(() => validator.guarantee.compile(42)).toThrow(failure)
 	expect(proofs).toBe(1)
 })
 
-it('preserves ordinary Validator construction and compilation when no guarantee is declared', () => {
+it('requires explicit Guarantee knowledge without changing validation compilation', () => {
+	const none = Guarantee.none()
 	let compilations = 0
-	const validator = new Validator<number, [value: number], false>((value) => {
-		compilations += 1
-		return (_input, ctx) => ctx.valid(value)
-	}, false)
+	const validator = new Validator<number, [value: number], false>(
+		(value) => {
+			compilations += 1
+			return (_input, ctx) => ctx.valid(value)
+		},
+		false,
+		none,
+	)
 
-	expect(validator.guarantee).toBeUndefined()
+	expect(validator.guarantee).toBe(none)
+	expectTypeOf<ConstructorParameters<typeof Validator<number, [value: number], false>>['length']>().toEqualTypeOf<3>()
+	expectTypeOf<ConstructorParameters<typeof Validator<number, [value: number], false>>[2]>().toEqualTypeOf<
+		Guarantee<ProofCompiler<[value: number], unknown>>
+	>()
 	expect(validator.async).toBe(false)
 	expect(compilations).toBe(0)
 	expectTypeOf<typeof validator.compile>().parameters.toEqualTypeOf<[value: number]>()
@@ -247,7 +268,7 @@ it('owns the original Guarantee privately without executing its compiler during 
 	expect(Reflect.set(validator, 'guarantee', undefined)).toBe(false)
 	expect(proofs).toBe(0)
 	expect(validations).toBe(0)
-	expect(validator.guarantee?.compile(42)((value) => value >= 10, new ExecutionContext(false))).toBe(true)
+	expect(validator.guarantee.compile(42)((value) => value >= 10, new ExecutionContext(false))).toBe(true)
 	expect(proofs).toBe(1)
 	expect(validations).toBe(0)
 	expect(validator.compile(42)('ignored', new ValidationContext(false))).toEqual({ valid: true, value: 42 })
@@ -266,7 +287,7 @@ it('retains optional guarantee compiler arguments without an extra binding wrapp
 		guarantee,
 	)
 
-	expect(validator.guarantee?.compile('hey')('hey', new ExecutionContext(false))).toBe(true)
-	expect(validator.guarantee?.compile('hey', undefined)('hey', new ExecutionContext(false))).toBe(true)
+	expect(validator.guarantee.compile('hey')('hey', new ExecutionContext(false))).toBe(true)
+	expect(validator.guarantee.compile('hey', undefined)('hey', new ExecutionContext(false))).toBe(true)
 	expect(calls).toEqual([['hey'], ['hey', undefined]])
 })

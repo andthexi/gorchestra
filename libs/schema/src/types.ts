@@ -180,7 +180,7 @@ export class Type<Authoring extends UseAuthoring> extends Rule<Authoring> {
 				arguments: this.argumentDefinitions as unknown as RuleDefinition<Authoring>['arguments'],
 				async: this.async,
 				rules: this.#rules,
-				...(this.guarantee === undefined ? {} : { guarantee: this.guarantee }),
+				guarantee: this.guarantee,
 			},
 			this.#binding,
 		)
@@ -197,6 +197,7 @@ if (import.meta.vitest) {
 	const { expect, expectTypeOf, it } = import.meta.vitest
 	const { Guarantee } = await import('./guarantees.js')
 	const minimum = Rule.from<UseFactory<string, [minimum: number], false>>({
+		guarantee: Guarantee.none(),
 		label: 'Minimum length',
 		arguments: [Argument.number({ label: 'Minimum' })],
 		async: false,
@@ -208,12 +209,14 @@ if (import.meta.vitest) {
 
 	it('inherits Rule behavior and describes its available Rules without applying them', () => {
 		const deferred = Rule.from<UseFactory<string, [], true>>({
+			guarantee: Guarantee.none(),
 			label: 'Deferred',
 			arguments: [],
 			async: true,
 			compile: () => async (value, ctx) => ctx.valid(String(await Promise.resolve(value))),
 		})
 		const type = Type.from<TypeAuthoring<string, [], false, { min: typeof minimum; deferred: typeof deferred }>>({
+			guarantee: Guarantee.none(),
 			label: 'Text',
 			arguments: [],
 			async: false,
@@ -237,6 +240,7 @@ if (import.meta.vitest) {
 
 	it('preserves its Rules, arguments, compiler, and capability across metadata copies', () => {
 		const original = Type.from<TypeAuthoring<string, [prefix: string], false, { min: typeof minimum }>>({
+			guarantee: Guarantee.none(),
 			label: 'Before',
 			description: 'Original',
 			arguments: [Argument.string({ label: 'Prefix' })],
@@ -260,6 +264,7 @@ if (import.meta.vitest) {
 	it('snapshots the supplied Rule registry', () => {
 		const registry = { min: minimum }
 		const type = Type.from<TypeAuthoring<string, [], false, typeof registry>>({
+			guarantee: Guarantee.none(),
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -273,6 +278,7 @@ if (import.meta.vitest) {
 
 	it('supports an empty Rule registry without adding an empty description map', () => {
 		const type = Type.from<TypeAuthoring<string, [], false, Record<never, never>>>({
+			guarantee: Guarantee.none(),
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -285,12 +291,12 @@ if (import.meta.vitest) {
 		expect(copy).toBeInstanceOf(Type)
 		expect(copy.rules).toEqual({})
 		expect(copy.describe()).toEqual({ label: 'Empty' })
-		expect(copy.guarantee).toBeUndefined()
-		expect(copy.guarantee?.compile()).toBeUndefined()
+		expect(copy.guarantee).toBe(type.guarantee)
 	})
 
 	it('creates a Type with an omitted Rule registry through its factory', () => {
 		const type = Type.from<SchemaFactory<string, [], false>>({
+			guarantee: Guarantee.none(),
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -305,6 +311,7 @@ if (import.meta.vitest) {
 
 	it('preserves its own async declaration and async compiler on metadata copies', async () => {
 		const original = Type.from<TypeAuthoring<string, [], true, { min: typeof minimum }>>({
+			guarantee: Guarantee.none(),
 			label: 'Async',
 			arguments: [],
 			async: true,
@@ -327,6 +334,7 @@ if (import.meta.vitest) {
 		let declarations = 0
 		const composite = Type.composite<Authoring>(
 			{
+				guarantee: Guarantee.none(),
 				arguments: [Argument.schema<unknown, boolean>()],
 				async: false,
 				compile:
@@ -350,16 +358,19 @@ if (import.meta.vitest) {
 		expect(declarations).toBe(0)
 
 		const sync = Type.from<SchemaFactory<string, [], false>>({
+			guarantee: Guarantee.none(),
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value).trim()),
 		}).use('sync')()
 		const deferred = Type.from<SchemaFactory<number, [], true>>({
+			guarantee: Guarantee.none(),
 			arguments: [],
 			async: true,
 			compile: () => async (value, ctx) => ctx.valid(Number(await Promise.resolve(value)) + 1),
 		}).use('deferred')()
 		const uncertain = Type.from<SchemaFactory<number, [], boolean>>({
+			guarantee: Guarantee.none(),
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(Number(value)),
@@ -384,12 +395,14 @@ if (import.meta.vitest) {
 
 	it('does not promote composite capability for available but unapplied async Rules', async () => {
 		const deferred = Rule.from<UseFactory<string, [], true>>({
+			guarantee: Guarantee.none(),
 			arguments: [],
 			async: true,
 			compile: () => async (value, ctx) => ctx.valid(String(await Promise.resolve(value))),
 		})
 		const composite = Type.composite<TypeAuthoring<string, [], false, { deferred: typeof deferred }>>(
 			{
+				guarantee: Guarantee.none(),
 				arguments: [],
 				async: false,
 				rules: { deferred },
@@ -412,6 +425,7 @@ if (import.meta.vitest) {
 		let compilations = 0
 		const composite = Type.composite<SchemaFactory<string, [], false>>(
 			{
+				guarantee: Guarantee.none(),
 				arguments: [],
 				async: false,
 				compile: () => {
@@ -436,7 +450,7 @@ if (import.meta.vitest) {
 		const original = Type.from<Delegate>({
 			arguments: [Argument.schema()],
 			async: false,
-			guarantee: Guarantee.compare(() => () => false),
+			guarantee: Guarantee.none(),
 			compile:
 				<Value>(child: Schema<Value, Record<never, never>, false>): ValidatorFn<Value, false> =>
 				(value, ctx) =>
@@ -444,11 +458,13 @@ if (import.meta.vitest) {
 		})
 		const copy = original.metadata({ label: 'Copied' })
 		const number = Type.from<SchemaFactory<number, [], false>>({
+			guarantee: Guarantee.none(),
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(Number(value)),
 		}).use('number')()
 		const text = Type.from<SchemaFactory<string, [], false>>({
+			guarantee: Guarantee.none(),
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -506,6 +522,7 @@ if (import.meta.vitest) {
 		) => SchemaChain<string, Record<never, never>, false>
 		const composite = Type.composite<Delegating>(
 			{
+				guarantee: Guarantee.none(),
 				arguments: [Argument.schema<string>()],
 				async: false,
 				compile: (child) => (value, ctx) => ctx.run(child, value),

@@ -246,6 +246,7 @@ const mapArgumentArray = <Value, Output>(value: readonly Value[], mapValue: (val
 	assertPipe(v.array(catchValidationError(mapValue)), value)
 
 if (import.meta.vitest) {
+	const { Guarantee } = await import('./guarantees.js')
 	const { expect, expectTypeOf, it } = import.meta.vitest
 	type LiteralValue = ReturnType<typeof Argument.literal>['valueType']
 
@@ -371,7 +372,11 @@ if (import.meta.vitest) {
 		const { Validator } = await import('./validators.js')
 		const child = Schema.from({
 			type: 'child',
-			validator: new Validator<string, [], false>(() => (value, ctx) => ctx.valid(String(value)), false),
+			validator: new Validator<string, [], false>(
+				() => (value, ctx) => ctx.valid(String(value)),
+				false,
+				Guarantee.none(),
+			),
 			arguments: [],
 			availableUses: {},
 		})

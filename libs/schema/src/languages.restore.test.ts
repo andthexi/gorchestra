@@ -3,6 +3,7 @@ import { expect, it } from 'vitest'
 import { MaybeList, MaybeSchema, MaybeString } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
 import { Codec } from './codecs.js'
+import { Guarantee } from './guarantees.js'
 import { Language } from './languages.js'
 import { Rule } from './rules.js'
 import { Schema } from './schemas.js'
@@ -14,16 +15,19 @@ import { assertPipe } from './utils.js'
 import { ValidationError } from './validators.js'
 
 const append = Rule.from<UseFactory<string, [suffix: string], false>>({
+	guarantee: Guarantee.none(),
 	arguments: [Argument.string()],
 	async: false,
 	compile: (suffix) => (value, ctx) => ctx.valid(String(value) + suffix),
 })
 const upper = Rule.from<UseFactory<string, [], false>>({
+	guarantee: Guarantee.none(),
 	arguments: [],
 	async: false,
 	compile: () => (value, ctx) => ctx.valid(String(value).toUpperCase()),
 })
 const replace = Rule.from<UseFactory<string, [child: Schema<unknown, Record<never, never>, boolean>], false>>({
+	guarantee: Guarantee.none(),
 	arguments: [Argument.schema<unknown, boolean>()],
 	async: false,
 	compile: (child) => (_value, ctx) => ctx.valid(child.describe().type),
@@ -36,6 +40,7 @@ const text = Type.from<
 		{ append: typeof append; upper: typeof upper; replace: typeof replace }
 	>
 >({
+	guarantee: Guarantee.none(),
 	arguments: [new MaybeString()],
 	async: false,
 	compile:
@@ -45,6 +50,7 @@ const text = Type.from<
 	rules: { append, upper, replace },
 })
 const number = Type.from<SchemaFactory<number, [], false>>({
+	guarantee: Guarantee.none(),
 	arguments: [],
 	async: false,
 	compile: () => (value, ctx) => ctx.valid(Number(value)),
@@ -102,6 +108,7 @@ it('preserves omitted arguments versus explicitly supplied undefined', () => {
 it('recursively restores nested Schema arguments without promoting capability or running validators', async () => {
 	let executions = 0
 	const asyncText = Type.from<SchemaFactory<string, [], true>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: true,
 		compile: () => async (value, ctx) => {
@@ -111,6 +118,7 @@ it('recursively restores nested Schema arguments without promoting capability or
 	})
 	type Items = readonly Record<string, Schema<unknown, Record<never, never>, boolean> | undefined>[] | undefined
 	const compound = Type.from<SchemaFactory<unknown, [items?: Items], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [new MaybeList(Argument.record(new MaybeSchema<unknown, boolean>(true)))],
 		async: false,
 		compile: (items) => (value, ctx) => ctx.valid({ items, value }),
@@ -157,17 +165,20 @@ it('restores Schema arguments supplied to Rules', async () => {
 
 it('restores a Schema used as a use with its nested uses', async () => {
 	const upper = Rule.from<UseFactory<string, [], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value).toUpperCase()),
 	})
 	const child = Type.from<TypeAuthoring<string, [], false, { upper: typeof upper }>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
 		rules: { upper },
 	})
 	const parent = Type.from<TypeAuthoring<string, [], false, { child: typeof child }>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -189,6 +200,7 @@ it('preflights Rule names and restored arguments before compiling the owning Typ
 	let compilations = 0,
 		executions = 0
 	const counted = Type.from<TypeAuthoring<string, [], false, { append: typeof append; upper: typeof upper }>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -252,6 +264,7 @@ it('wraps compiler failures as ValidationError without retrying', () => {
 	const failure = new Error('Compiler failed')
 	let calls = 0
 	const broken = Type.from<SchemaFactory<string, [], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -273,6 +286,7 @@ it('wraps applied Rule compiler failures as ValidationError without retrying', (
 	const failure = new Error('Rule compiler failed')
 	let calls = 0
 	const broken = Rule.from<UseFactory<string, [], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -281,6 +295,7 @@ it('wraps applied Rule compiler failures as ValidationError without retrying', (
 		},
 	})
 	const withBroken = Type.from<TypeAuthoring<string, [], false, { broken: typeof broken }>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),

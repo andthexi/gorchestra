@@ -9,6 +9,7 @@ import { Type } from './types.js'
 import type { UseFactory } from './uses.js'
 
 const minimum = Rule.from<UseFactory<string, [minimum: number], false>>({
+	guarantee: Guarantee.none(),
 	label: 'Minimum length',
 	arguments: [Argument.number({ label: 'Minimum' })],
 	async: false,
@@ -24,6 +25,7 @@ it('preserves composite binding through metadata, Rule chaining, and Language re
 	) => SchemaChain<string, { min: UseFactory<string, [minimum: number, message?: string], false> }, Async>
 	let validations = 0
 	const deferred = Type.from<SchemaFactory<string, [], true>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: true,
 		compile: () => async (value, ctx) => {
@@ -37,6 +39,7 @@ it('preserves composite binding through metadata, Rule chaining, and Language re
 	})
 	const composite = Type.composite<Authoring>(
 		{
+			guarantee: Guarantee.none(),
 			label: 'Original',
 			arguments: [Argument.schema<string, boolean>()],
 			async: false,
@@ -107,6 +110,6 @@ it('carries composite definition knowledge through metadata and reconstruction w
 	expect(copy.describe()).toEqual({ ...composite.describe(), label: 'Copy' })
 	expect(schema.describe()).toEqual({ type: 'literal', arguments: ['hey'] })
 	expect(restored.describe()).toEqual(schema.describe())
-	expect(copy.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
+	expect(copy.guarantee.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
 	expect(proofs).toBe(3)
 })

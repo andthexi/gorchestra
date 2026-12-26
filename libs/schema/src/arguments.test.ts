@@ -5,6 +5,7 @@ import { MaybeList, MaybeSchema } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
 import type { ArgumentLanguage } from './arguments.js'
 import { ArgumentValue } from './argumentValues.js'
+import { Guarantee } from './guarantees.js'
 import { Language } from './languages.js'
 import type { Schema, SchemaDescription, SchemaFactory } from './schemas.js'
 import { Type } from './types.js'
@@ -12,6 +13,7 @@ import { assertPipe } from './utils.js'
 import { ValidationError } from './validators.js'
 
 const childType = Type.from<SchemaFactory<string, [], false>>({
+	guarantee: Guarantee.none(),
 	arguments: [],
 	async: false,
 	compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -91,6 +93,7 @@ it('rejects invalid containers before invoking child Schema restoration', () => 
 it('propagates Language restoration failures without retrying', () => {
 	const failure = new Error('Schema restoration failed')
 	const broken = Type.from<SchemaFactory<string, [], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -181,6 +184,7 @@ it('propagates Language restoration failures through custom Arguments without re
 	}
 	const failure = new Error('Schema restoration failed')
 	const broken = Type.from<SchemaFactory<string, [], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => {

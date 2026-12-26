@@ -31,6 +31,7 @@ function string() {
 					? ctx.valid(value)
 					: ctx.invalid([]),
 			false,
+			Guarantee.none(),
 		),
 		arguments: [],
 	})
@@ -51,7 +52,7 @@ it('retains arbitrary proof subjects on Use validation handles and restricts pro
 	expectTypeOf<Parameters<typeof required.guarantees>[0]>().toEqualTypeOf<UseInstance<unknown, Acceptance>>()
 	expect(required.guarantees(literal('hey'))).toBe(true)
 	expect(use.assert('ignored')).toBe('hey')
-	expect(validator.guarantee?.compile('hey')('hey', new ExecutionContext(false))).toBe(true)
+	expect(validator.guarantee.compile('hey')('hey', new ExecutionContext(false))).toBe(true)
 	expect(await use.guaranteeAsync(literal('hey'))).toBe(true)
 })
 
@@ -77,7 +78,7 @@ it('binds a plain Validator proof privately and preserves it through metadata wi
 	expect(compilations).toBe(1)
 })
 
-it('returns false for a missing proof without executing validators or guessing identity', () => {
+it('returns false for explicit None knowledge without executing validators or guessing identity', () => {
 	let calls = 0
 	const unproved = Use.from({
 		type: 'unproved',
@@ -87,6 +88,7 @@ it('returns false for a missing proof without executing validators or guessing i
 				return ctx.valid(String(value))
 			},
 			false,
+			Guarantee.none(),
 		),
 		arguments: [],
 	})
@@ -184,6 +186,7 @@ it('propagates required validation errors from a proof without retrying', () => 
 				throw failure
 			},
 			false,
+			Guarantee.none(),
 		),
 		arguments: [],
 	})
@@ -212,6 +215,7 @@ it('gates async required Uses before executing a provided proof or validator', (
 				return ctx.valid(String(await Promise.resolve(value)))
 			},
 			true,
+			Guarantee.none(),
 		),
 		arguments: [],
 	})
@@ -233,6 +237,7 @@ it('rejects undeclared thenables from required validation without retrying', () 
 					return Promise.resolve({ valid: true, value: String(value) })
 				}) as unknown as ValidatorFn<string, false>,
 			false,
+			Guarantee.none(),
 		),
 		arguments: [],
 	})
@@ -275,6 +280,7 @@ it('preserves an explicitly empty output proof without running required validati
 				throw new Error('Must not run')
 			},
 			false,
+			Guarantee.none(),
 		),
 		arguments: [],
 	})
@@ -350,7 +356,7 @@ it('offers guaranteeAsync for sync required Uses without changing synchronous re
 	}
 })
 
-it('preserves missing proofs without executing either validator', async () => {
+it('preserves explicit None knowledge without executing either validator', async () => {
 	let calls = 0
 	const validator = new Validator<string, [], true>(
 		() => async (_value, ctx) => {
@@ -358,6 +364,7 @@ it('preserves missing proofs without executing either validator', async () => {
 			return ctx.valid(await Promise.resolve('hey'))
 		},
 		true,
+		Guarantee.none(),
 	)
 	const required = Use.from({ type: 'required', validator, arguments: [] })
 	const provided = Use.from({ type: 'missing', validator, arguments: [] })
@@ -384,6 +391,7 @@ it('allows async provided validators with a bound output proof without executing
 		validator: new Validator<string, [], true>(
 			() => async (value, ctx) => ctx.valid(String(await Promise.resolve(value))),
 			true,
+			Guarantee.none(),
 		),
 		arguments: [],
 	})
@@ -403,6 +411,7 @@ it('propagates async required validation failures and synchronous proof exceptio
 				throw failure
 			},
 			true,
+			Guarantee.none(),
 		),
 		arguments: [],
 	})
@@ -435,6 +444,7 @@ it('keeps async empty-domain proof success vacuous and rejects forged truthy pro
 				throw new Error('Must not run')
 			},
 			true,
+			Guarantee.none(),
 		),
 		arguments: [],
 	})

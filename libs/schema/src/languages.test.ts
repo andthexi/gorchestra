@@ -3,6 +3,7 @@ import { expect, expectTypeOf, it } from 'vitest'
 import { MaybeString } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
 import { Codec } from './codecs.js'
+import { Guarantee } from './guarantees.js'
 import { Language } from './languages.js'
 import { Rule } from './rules.js'
 import type { Schema, SchemaFactory, SchemaValue } from './schemas.js'
@@ -12,6 +13,7 @@ import type { UseFactory } from './uses.js'
 import { ValidationError } from './validators.js'
 
 const minimum = Rule.from<UseFactory<string, [minimum: number, message?: string], false>>({
+	guarantee: Guarantee.none(),
 	label: 'Minimum length',
 	arguments: [Argument.number(), new MaybeString()],
 	async: false,
@@ -21,6 +23,7 @@ const minimum = Rule.from<UseFactory<string, [minimum: number, message?: string]
 			: ctx.invalid([{ path: [], messages: [message ?? 'Too short'] }]),
 })
 const string = Type.from<TypeAuthoring<string, [maximum: number], false, { min: typeof minimum }>>({
+	guarantee: Guarantee.none(),
 	label: 'Text',
 	arguments: [Argument.number({ label: 'Maximum' })],
 	async: false,
@@ -48,11 +51,13 @@ it('forwards generic Type authoring without erasing child-dependent values', () 
 		child: Schema<Value, Record<never, never>, false>,
 	) => Schema<Value, Record<never, never>, false>
 	const delegate = Type.from<Delegate>({
+		guarantee: Guarantee.none(),
 		arguments: [Argument.schema()],
 		async: false,
 		compile: (child) => (value, ctx) => ctx.run(child, value),
 	})
 	const numeric = Type.from<SchemaFactory<number, [], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => (_value, ctx) => ctx.valid(42),
@@ -67,6 +72,7 @@ it('defers compiler execution until authoring and does not recompile metadata co
 	let typeCalls = 0
 	let ruleCalls = 0
 	const check = Rule.from<UseFactory<string, [], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -75,6 +81,7 @@ it('defers compiler execution until authoring and does not recompile metadata co
 		},
 	})
 	const text = Type.from<TypeAuthoring<string, [], false, { check: typeof check }>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => {

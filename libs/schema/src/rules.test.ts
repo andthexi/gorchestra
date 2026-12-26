@@ -16,6 +16,7 @@ import { assertPipe } from './utils.js'
 import { ValidationError } from './validators.js'
 
 const childType = Type.from<SchemaFactory<string, [], false>>({
+	guarantee: Guarantee.none(),
 	arguments: [],
 	async: false,
 	compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -38,6 +39,7 @@ class ChildLanguage extends Language<{ child: typeof childType }, Record<never, 
 
 it('rejects invalid argument counts before restoring child Schemas', () => {
 	const rule = Rule.from<UseFactory<string, [child: typeof child, minimum: number, message?: string], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [Argument.schema<string>(), Argument.number(), new MaybeString()],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -77,11 +79,13 @@ it('rejects invalid argument counts before restoring child Schemas', () => {
 
 it('validates supplied values and sparse entries while preserving optional omission', () => {
 	const required = Rule.from<UseFactory<string, [minimum: number, message?: string], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [Argument.number(), new MaybeString()],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
 	})
 	const optional = Rule.from<UseFactory<string, [message?: string], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [new MaybeString()],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -117,6 +121,7 @@ it('does not infer omission from an Argument name or undefined value type', () =
 		}
 	}
 	const rule = Rule.from<UseFactory<string, [value: undefined], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [new UndefinedArgument()],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -149,6 +154,7 @@ it('permits omission without requiring acceptance of supplied undefined', () => 
 		}
 	}
 	const rule = Rule.from<UseFactory<string, [prefix?: string], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [new TextArgument()],
 		async: false,
 		compile:
@@ -188,10 +194,10 @@ it('owns acceptance-compatible Rule knowledge with inferred arguments and preser
 	const guarantee = definition.guarantee
 	const rule = Rule.from<Authoring>(definition)
 	const copy = rule.metadata({ label: 'Copy' }).metadata({ description: 'Bound constant' })
-	definition.guarantee = Guarantee.compare(() => () => false)
+	definition.guarantee = Guarantee.none()
 	expectTypeOf<typeof copy>().toEqualTypeOf<Rule<Authoring>>()
 	expectTypeOf<typeof rule.guarantee>().toEqualTypeOf<
-		Guarantee<ProofCompiler<[value: string, suffix?: string], Acceptance<unknown>>> | undefined
+		Guarantee<ProofCompiler<[value: string, suffix?: string], Acceptance<unknown>>>
 	>()
 	expect(copy).not.toBe(rule)
 	expect(rule.guarantee).toBe(guarantee)
@@ -208,9 +214,11 @@ it('owns acceptance-compatible Rule knowledge with inferred arguments and preser
 	expect(validationCompilations).toBe(1)
 })
 
-it('preserves absent Rule knowledge without inventing a proof or changing validation', () => {
+it('preserves explicit None knowledge across Rule metadata copies', () => {
+	const none = Guarantee.none()
 	let validationCompilations = 0
 	const rule = Rule.from<UseFactory<string, [], false>>({
+		guarantee: none,
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -219,10 +227,8 @@ it('preserves absent Rule knowledge without inventing a proof or changing valida
 		},
 	})
 	const copy = rule.metadata({ label: 'Copy' })
-	expect(rule.guarantee).toBeUndefined()
-	expect(copy.guarantee).toBeUndefined()
-	expect(rule.guarantee?.compile()).toBeUndefined()
-	expect(copy.guarantee?.compile()).toBeUndefined()
+	expect(rule.guarantee).toBe(none)
+	expect(copy.guarantee).toBe(none)
 	expect(validationCompilations).toBe(0)
 	expect(copy.use('text')().assert(42)).toBe('42')
 	expect(validationCompilations).toBe(1)
@@ -234,6 +240,7 @@ it('retains supplied argument indexes and child paths without invoking the compi
 	const indexed = Rule.from<
 		UseFactory<string, [text: string, count: number, entries: readonly Record<string, number>[]], false>
 	>({
+		guarantee: Guarantee.none(),
 		arguments: [Argument.string(), Argument.number(), Argument.list(Argument.record(Argument.number()))],
 		async: false,
 		compile: () => {
