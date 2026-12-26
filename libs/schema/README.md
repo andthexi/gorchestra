@@ -2,7 +2,7 @@
 
 `@gorchestra/schema` is a reusable building block for authored validation languages. Define Arguments, Rules, and Types; assemble a Language into typed factories; execute Uses and Schemas; and describe or restore authored contracts through that Language. The framework supplies no concrete Type, Rule, or Codec catalog and adds no implicit value transformations. Successful validator outputs are authoritative and may differ from submitted values.
 
-The public surface is [`src/index.ts`](src/index.ts). See the [framework context](../../docs/schema/CONTEXT.md), [consumer-facade tests](src/index.test.ts), and [nested-language tests](src/languages.test.ts).
+The public surface is [`src/index.ts`](src/index.ts). See the [framework context](../../docs/schema/CONTEXT.md), [guarantee knowledge](../../docs/schema/CONTEXT.md#guarantee-knowledge), [consumer-facade tests](src/index.test.ts), and [nested-language tests](src/languages.test.ts).
 
 ## Authoring
 
@@ -85,6 +85,35 @@ const delegate = Type.composite<Delegating>(
 `delegate.use(name)` preserves the child's declared sync, async, or indeterminate capability in its returned Schema. The capability callback runs when arguments are bound, before validator compilation—not during Type construction, metadata copying, or description. Callback failures propagate without compiling or executing the bound validator.
 
 Authored validators receive a `ValidationContext`. Use `ctx.run(child, value)` to execute child contracts in the selected mode and `ctx.map(result, apply)` to preserve immediate synchronous execution or await asynchronous results. `ctx.valid(value)` creates success; `ctx.invalid(errors)` merges path errors into a ValidationError. Composite authors own child traversal and path prefixes; the context does not provide a separate result-collector API.
+
+## Standalone guarantee knowledge
+
+`Guarantee` is the public authored proof primitive. `Guarantee.compare(compile)` retains the complete compiler signature; binding its arguments returns the author's proof behavior. `Guarantee.finite(domain)` binds provided construction arguments into an authored exhaustive output domain and returns a proof accepting required-side admission.
+
+```ts
+import { ExecutionContext, Guarantee, type Acceptance } from '@gorchestra/schema'
+
+const minimum = Guarantee.compare((required: number) => (provided: number) => provided >= required)
+const compareMinimum = minimum.compile(10)
+compareMinimum(20) // true
+compareMinimum(5) // false
+
+const literal = Guarantee.finite((value: number) => [value])
+const proof = literal.compile(42)
+proof((value) => value >= 10) // true
+proof((value) => value >= 100) // false
+
+const accepts: Acceptance<number> = (value, ctx) => ctx.execute(true, () => Promise.resolve(value >= 10))
+await proof(accepts, new ExecutionContext(true)) // true
+```
+
+`Acceptance<Value>` receives the value and selected ExecutionContext. Plain synchronous callbacks remain compatible. `ProofFn<Subject>` describes a mode-aware bound proof; `ProofCompiler<Args, Subject>` describes its argument-binding compiler. These types are exported for authored contracts without requiring consumers to import internal modules.
+
+Finite proof compilation captures the domain once. Checks run sequentially, preserving identity, order, duplicates and sparse positions; they stop before reading later values on a result other than literal true. An explicitly empty domain succeeds without calling acceptance. Author-owned exhaustive knowledge is trusted, not inferred from validator code or types; unknown knowledge is not an empty domain. The [context](../../docs/schema/CONTEXT.md#guarantee-knowledge) explains output compatibility and these knowledge boundaries.
+
+Omitting a finite proof's context selects synchronous mode. `ExecutionContext.execute(async, thunk)` admits declared work before invocation: calling `proof(accepts)` in the example rejects before the async thunk runs or creates its Promise. Async mode permits boolean or awaitable proof results; a bare finite proof need not always return a Promise. Exceptions and rejected Promises propagate without retries, and truthy non-boolean results are not success.
+
+This is standalone proof authoring only. The public Validator does not yet own a Guarantee, and public Use/Schema do not yet expose `guarantees` or `guaranteeAsync`. No automatic Schema matching, provided-chain proof composition, symbolic transformation analysis or Guarantee reconstruction is supplied by the primitive. Direct comparison subjects are author-defined knowledge, not framework-inferred output summaries.
 
 ## Arguments and reconstruction
 

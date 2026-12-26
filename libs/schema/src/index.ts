@@ -1,6 +1,8 @@
 export { Argument, type ArgumentDescription, type ArgumentLanguage } from './arguments.js'
 export { ArgumentValue, type ArgumentValues } from './argumentValues.js'
 export { Codec } from './codecs.js'
+export { ExecutionContext } from './execution.js'
+export { Guarantee, type Acceptance, type ProofCompiler as ProofCompiler, type ProofFn } from './guarantees.js'
 export { Language } from './languages.js'
 export { Rule, type RuleAuthoring, type RuleDefinition, type RuleDescription, type RuleInstance } from './rules.js'
 export {

@@ -4,6 +4,8 @@ import {
 	Argument,
 	ArgumentValue,
 	Codec,
+	ExecutionContext,
+	Guarantee,
 	Language,
 	Rule,
 	Schema,
@@ -12,8 +14,11 @@ import {
 	ValidationContext,
 	ValidationError,
 	Validator,
+	type Acceptance,
 	type ArgumentValues,
 	type Metadata,
+	type ProofCompiler,
+	type ProofFn,
 	type RuleDefinition,
 	type RuleInstance,
 	type Runnable,
@@ -26,6 +31,27 @@ import {
 	type ValidationResult,
 	type ValidatorFn,
 } from './index.js'
+
+it('exposes standalone proof authoring and both execution modes through the consumer facade', async () => {
+	const minimum = Guarantee.compare((required: number) => (provided: number) => provided >= required)
+	const compareMinimum = minimum.compile(10)
+	expect(compareMinimum(20)).toBe(true)
+	expect(compareMinimum(5)).toBe(false)
+	const literal: Guarantee<ProofCompiler<[value: number], Acceptance<number>>> = Guarantee.finite((value) => [value])
+	const proof: ProofFn<Acceptance<number>> = literal.compile(42)
+	expect(proof((value) => value >= 10)).toBe(true)
+	expect(proof((value) => value >= 100)).toBe(false)
+	let operations = 0
+	const accepts: Acceptance<number> = (value, ctx) =>
+		ctx.execute(true, () => {
+			operations += 1
+			return Promise.resolve(value >= 10)
+		})
+	expect(() => proof(accepts)).toThrow(/asynchronous operation/)
+	expect(operations).toBe(0)
+	expect(await proof(accepts, new ExecutionContext(true))).toBe(true)
+	expect(operations).toBe(1)
+})
 
 it('authors, executes, describes and restores a language through the consumer facade', async () => {
 	const definition: RuleDefinition<UseFactory<string, [suffix: string], false>> = {
