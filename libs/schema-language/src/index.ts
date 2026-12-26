@@ -1,4 +1,5 @@
 import { Language } from '@gorchestra/schema'
+import type { Acceptance, Schema as SchemaInstance } from '@gorchestra/schema'
 
 import { devalueCodec } from './codecs/devalue.js'
 import { jsonCodec } from './codecs/json.js'
@@ -8,7 +9,9 @@ import { objectType } from './types/object.js'
 import { stringType } from './types/string.js'
 import { tupleType } from './types/tuple.js'
 
-export * from '@gorchestra/schema'
+export type Schema<Value = unknown> = SchemaInstance<Value, Record<never, never>, boolean, Acceptance<unknown>>
+export type SyncSchema<Value = unknown> = SchemaInstance<Value, Record<never, never>, false, Acceptance<unknown>>
+export type { SchemaValue, ValidationError, ValidationPathError, ValidationResult } from '@gorchestra/schema'
 
 export const language = Language.from({
 	types: {

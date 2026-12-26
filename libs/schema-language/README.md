@@ -1,6 +1,23 @@
 # @gorchestra/schema-language
 
-`@gorchestra/schema-language` is the private ESM package for shared Gorchestra Types, Rules, and codecs. It builds on the generic [`@gorchestra/schema`](../schema/README.md) framework and exports a `language` singleton with inferred factories `s`. The concrete catalog contains `string`, `number`, `list`, `tuple`, and `object`, with a `min` Use available on strings, lists, and tuples. It provides no protocol, reference, child-request, acquisition, or envelope validation catalog.
+`@gorchestra/schema-language` is the private ESM package for shared Gorchestra Types, Rules, and codecs. It uses the generic [`@gorchestra/schema`](../schema/README.md) framework internally and exports a `language` singleton with inferred factories `s`, plus explicit validation consumer types. It does not forward framework constructors. The concrete catalog contains `string`, `number`, `list`, `tuple`, and `object`, with a `min` Use available on strings, lists, and tuples. It provides no protocol, reference, child-request, acquisition, or envelope validation catalog.
+
+## Consumer types
+
+`Schema<Value>` is the default async-safe view accepting synchronous, asynchronous and indeterminate native Schemas. It exposes the universal `validateAsync`, `assertAsync` and `guaranteeAsync` entry points without making synchronous methods callable; its `async` property need not be true. `SyncSchema<Value>` is the explicit known-synchronous view with synchronous entry points, and every SyncSchema is assignable to Schema.
+
+```ts
+import { s } from '@gorchestra/schema-language'
+import type { Schema, SyncSchema } from '@gorchestra/schema-language'
+
+const text: SyncSchema<string> = s.string().min(2)
+const input: Schema<string> = text
+await input.assertAsync('Ada')
+```
+
+These are type-only views of the same instances, not wrappers. Concrete factory results retain their value, capability and available-Rule inference. An explicitly widened Schema reference has boolean capability; it does not recover a lost literal. Consumers that accept either capability should use Schema and await the async entry points regardless of the supplied Schema's actual capability.
+
+`SchemaValue<Instance>` extracts the authoritative successful value. `ValidationResult<Value>`, `ValidationError` and `ValidationPathError` are exported as types for the existing result and error contracts; no additional error representation or runtime constructor is introduced.
 
 ## Authoring and validation
 
@@ -36,4 +53,4 @@ The Language registers explicit `json` and `devalue` codecs. Select a codec with
 
 JSON uses native stringify/parse behavior and rejects a root undefined. It omits undefined object fields and represents undefined array positions as null, so it is not suitable for preserving explicitly supplied undefined Arguments. Devalue preserves supported richer values, including undefined object fields and array positions. Codec failures propagate.
 
-See the [catalog integration tests](src/index.integration.test.ts), [Type implementations and tests](src/types/), and [codec implementations and tests](src/codecs/) for concrete examples and runtime contracts. Standalone contracts use the framework's `Schema.from({ type, validator, arguments })` factory with a Validator and bound ArgumentValues; there is no positional Schema constructor API.
+See the [catalog integration tests](src/index.integration.test.ts), [Type implementations and tests](src/types/), and [codec implementations and tests](src/codecs/) for concrete examples and runtime contracts.

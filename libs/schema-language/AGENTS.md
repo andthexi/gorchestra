@@ -2,14 +2,14 @@
 
 ## Ownership
 
-- `libs/schema-language` is the private ESM `@gorchestra/schema-language` package for concrete Gorchestra Types, Rules, and codecs. It builds on `@gorchestra/schema`; depend on its workspace public surface, not sibling source paths. Keep Core, Nodes, Engine, and separate prototypes outside ordinary package work.
-- Export only `language` and inferred `s = language.compile()` from the package facade. Concrete definitions and helper aliases remain package-internal unless another module needs them; follow [project rules](../../docs/RULES.md).
+- `libs/schema-language` is the private ESM `@gorchestra/schema-language` package owning the repo-facing concrete Types, Rules, codecs and validation consumer types. It builds on `@gorchestra/schema`; depend on its workspace public surface, not sibling source paths. Keep consumer-package implementations outside this package.
+- Runtime exports are `language` and inferred `s = language.compile()`. Export `Schema<Value>` as the default async-safe native view accepting sync, async and indeterminate handles, and `SyncSchema<Value>` for explicitly known-sync handles; SyncSchema must assign to Schema. Export required value/result/error types explicitly, not the whole framework or its constructors. Concrete definitions and helper aliases remain package-internal unless another module needs them; follow [project rules](../../docs/RULES.md).
 - Package usage and contracts live in [README.md](README.md). Keep documentation focused on the current concrete catalog, with the generic framework remaining separately owned.
 
 ## Authoring and execution
 
 - Rule/Type definitions declare Argument arrays, async capability, and compiler callbacks returning ValidatorFn. Preserve complete generic authoring signatures, SchemaValue inference, and one-use SchemaChain availability. Use the current Use-based API, not compatibility aliases or positional Schema constructors.
-- Primitive definitions declare synchronous execution. List uses the framework's Type.composite helper with `(element) => element.async`; Object and Tuple still use CompositeType in `shared/types.ts`. Both paths preserve one Authoring signature and explicitly declare bound Validator capability from child contracts; do not restore implicit Argument-capability discovery or mark every composite async. Preserve precise sync, async, and indeterminate cases through metadata copies and reconstruction.
+- Primitive definitions declare synchronous execution. List, Object and Tuple use the framework's Type.composite helper with explicit child-capability callbacks. Preserve one Authoring signature and precise sync, async and indeterminate cases through metadata copies and reconstruction; do not restore implicit Argument-capability discovery or mark every composite async. Consumer aliases do not replace instances or alter native inference/dispatch; use Schema for boundaries that always call the async entry points.
 - Composite validators use ValidationContext.run/map and collect child results in order. Results use `{ valid: false, error: ValidationError }`; path entries are ValidationPathErrors under `error.errors`. Preserve complete nested errors and last successful child outputs, and never infer success merely because a failed child's error list is empty. Runtime child guards and thenable rejection remain active for stale or forged inputs.
 - `min` is one Use per branch and keeps a polymorphic Authoring signature so attaching it preserves the concrete string/list/tuple Value type. The optional message permits omission; its Argument contract owns supplied-value acceptance. Descriptions and reconstruction retain the supplied positional arguments without padding omitted values.
 - Use the framework's narrow RuleInstance view for runtime registry reflection. Keep precise Type/Rule instances and complete factory signatures at authoring boundaries; do not erase concrete Arguments or factories to broad Authoring instance types.
@@ -25,7 +25,7 @@
 
 ## Test ownership
 
-- `src/index.integration.test.ts` keeps a small integration suite for concrete factory registration, nested catalog composition, registered codecs, and CompositeType metadata/capability reconstruction. Do not duplicate generic authoring, chaining, assertion, or restoration tests owned by Schema.
+- `src/index.integration.test.ts` keeps a small integration suite for the runtime/type facade, native consumer-type assignability, concrete factory registration, nested catalog composition, registered codecs and composite Type metadata/capability reconstruction. Do not duplicate generic authoring, chaining, assertion, or restoration tests owned by Schema.
 - Type validation, copied outputs, descriptors, sparse positions, and capability policy belong to `types/` tests. Composite Type tests check declared sync/async/indeterminate capability only; generic Promise execution, assertions, and child-runner guards belong to Schema, not a separate async-validator suite. Codec value/encoding semantics belong to `codecs/` tests. Move unique regressions to their owning module before removing broad language tests.
 
 ## Verification
