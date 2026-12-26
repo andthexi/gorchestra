@@ -7,17 +7,21 @@ import { Use, type UseAuthoring, type UseDescription, type UseFactory, type UseV
 import { catchValidationError, type Metadata } from './utils.js'
 import { ValidationContext, Validator, type ValidatorFn } from './validators.js'
 
-export type RuleDescription = Metadata & { arguments?: ArgumentDescription[] }
-
 type DescribedValue = Parameters<Argument<unknown>['restore']>[0]
+
+type ArgumentFor<Value, Optional extends boolean> = Optional extends true
+	? Argument<Value, DescribedValue, true> | Argument<Exclude<Value, undefined>, DescribedValue, true>
+	: Argument<Value, DescribedValue, false>
+
 type ArgumentDefinitions<Args extends unknown[]> = {
-	[Index in keyof Args]-?: Argument<
-		Args[Index],
-		DescribedValue,
-		Record<never, never> extends Pick<Args, Index> ? true : false
-	>
+	[Index in keyof Args]-?: ArgumentFor<Args[Index], Record<never, never> extends Pick<Args, Index> ? true : false>
 }
 
+type RuleArguments<Authoring extends UseAuthoring> = ArgumentDefinitions<Parameters<Authoring>>[number][]
+
+export type RuleAuthoring<Value, Args extends unknown[], Async extends boolean> = UseFactory<Value, Args, Async>
+export type RuleDescription = Metadata & { arguments?: ArgumentDescription[] }
+export type RuleInstance = Pick<Rule<UseAuthoring>, 'use' | 'describe' | 'restorePipe'>
 export type RuleDefinition<Authoring extends UseAuthoring> = Metadata & {
 	compile: (
 		...args: Parameters<Authoring>
@@ -31,7 +35,7 @@ export class Rule<Authoring extends UseAuthoring> extends Validator<
 	Parameters<Authoring>,
 	ReturnType<Authoring>['async']
 > {
-	readonly #arguments: readonly Argument<unknown, DescribedValue, boolean>[]
+	readonly #arguments: RuleArguments<Authoring>
 	readonly #metadata: Metadata
 
 	protected constructor({ compile, arguments: arguments_, async, ...metadata }: RuleDefinition<Authoring>) {
@@ -43,7 +47,7 @@ export class Rule<Authoring extends UseAuthoring> extends Validator<
 			optional ||= isOptional
 		}
 		super(compile, async)
-		this.#arguments = args as unknown as readonly Argument<unknown, DescribedValue, boolean>[]
+		this.#arguments = args
 		this.#metadata = { ...metadata }
 	}
 
@@ -51,18 +55,15 @@ export class Rule<Authoring extends UseAuthoring> extends Validator<
 		return new Rule(definition)
 	}
 
-	protected get argumentDefinitions(): readonly Argument<unknown, DescribedValue, boolean>[] {
+	protected get argumentDefinitions(): RuleArguments<Authoring> {
 		return [...this.#arguments]
 	}
 
-	bindArguments(...args: Parameters<Authoring>): ArgumentValue<unknown, unknown>[] {
+	bindArguments(...args: Parameters<Authoring>): ArgumentValue<Parameters<Authoring>[number], DescribedValue>[] {
 		return args.map((value, index) => this.#arguments[index]!.value(value))
 	}
 
-	protected argumentsPipe(
-		argsArr: ReadonlyArray<Argument<unknown, DescribedValue, boolean>>,
-		language: ArgumentLanguage,
-	) {
+	protected argumentsPipe(argsArr: RuleArguments<Authoring>, language: ArgumentLanguage) {
 		return v.defaults(v.array(v.any<unknown>()), []).pipe(
 			v.max(argsArr.length, 'Too many Rule arguments'),
 			v.custom(

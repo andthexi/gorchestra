@@ -11,9 +11,9 @@ import {
 export type UseDescription = Metadata & { type: string; arguments?: unknown[] }
 
 export type UseInstance<Value> = Use<Value, false> | Use<Value, true> | Use<Value, boolean>
-export type UseFactories<Value> = Record<string, (...args: never[]) => UseInstance<Value>>
-export type UseAuthoring = UseFactories<unknown>[string]
-export type UseFactory<Value, Args extends unknown[], Async extends boolean> = (...args: Args) => Use<Value, Async>
+export type UseAuthoring<Args extends unknown[] = never[], Result = UseInstance<unknown>> = (...args: Args) => Result
+export type UseFactories<Value> = Record<string, UseAuthoring<never[], UseInstance<Value>>>
+export type UseFactory<Value, Args extends unknown[], Async extends boolean> = UseAuthoring<Args, Use<Value, Async>>
 export type UseValue<Instance> = Instance extends Use<infer Value, infer _Async> ? Value : never
 export type UseDefinition<Value, Args extends unknown[], Async extends boolean> = Metadata & {
 	type: string
@@ -115,6 +115,11 @@ if (import.meta.vitest) {
 		)
 		const use = Use.from({ type: 'text', validator, arguments: [] })
 		expectTypeOf<typeof use>().toMatchTypeOf<Runnable<string, false>>()
+		expectTypeOf<UseAuthoring>().toEqualTypeOf<(...args: never[]) => UseInstance<unknown>>()
+		expectTypeOf<UseFactory<string, [], false>>().toEqualTypeOf<() => typeof use>()
+		expectTypeOf<Parameters<UseFactory<string, [prefix: string, message?: string], false>>>().toEqualTypeOf<
+			[prefix: string, message?: string]
+		>()
 		expect(use.validate(' text ')).toEqual({ valid: true, value: 'text' })
 		expect(use.assert(' text ')).toBe('text')
 		expect(await use.validateAsync(' text ')).toEqual({ valid: true, value: 'text' })

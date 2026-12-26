@@ -1,20 +1,27 @@
-import { Use, type UseDescription, type UseDefinition, type UseFactories, type UseInstance } from './uses.js'
+import {
+	Use,
+	type UseAuthoring,
+	type UseDescription,
+	type UseDefinition,
+	type UseFactories,
+	type UseInstance,
+} from './uses.js'
 import { type Metadata } from './utils.js'
 import type { ValidationContext, ValidationPathError, ValidationResult, ValidatorFn } from './validators.js'
 
 export type SchemaDescription = UseDescription & { uses?: UseDescription[] }
-export type SchemaAuthoring = (
-	...args: never[]
-) =>
+export type SchemaAuthoring = UseAuthoring<
+	never[],
 	| Schema<unknown, Record<never, never>, false>
 	| Schema<unknown, Record<never, never>, true>
 	| Schema<unknown, Record<never, never>, boolean>
+>
 export type SchemaFactory<
 	Value,
 	Args extends unknown[],
 	Async extends boolean,
 	Factories extends UseFactories<Value> = Record<never, never>,
-> = (...args: Args) => SchemaChain<Value, Factories, Async>
+> = UseAuthoring<Args, SchemaChain<Value, Factories, Async>>
 export type SchemaValue<Instance> = Instance extends Schema<infer Value, infer _Factories, infer _Async> ? Value : never
 export type SchemaFactories<Instance> =
 	Instance extends Schema<infer _Value, infer Factories, infer _Async> ? Factories : never

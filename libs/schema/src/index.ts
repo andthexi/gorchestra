@@ -2,7 +2,7 @@ export { Argument, type ArgumentDescription, type ArgumentLanguage } from './arg
 export { ArgumentValue, type ArgumentValues } from './argumentValues.js'
 export { Codec } from './codecs.js'
 export { Language } from './languages.js'
-export { Rule, type RuleDefinition, type RuleDescription } from './rules.js'
+export { Rule, type RuleAuthoring, type RuleDefinition, type RuleDescription, type RuleInstance } from './rules.js'
 export {
 	Schema,
 	type SchemaAuthoring,
@@ -12,7 +12,7 @@ export {
 	type SchemaFactory,
 	type SchemaValue,
 } from './schemas.js'
-export { Type, type TypeAuthoring, type TypeDescription } from './types.js'
+export { Type, type TypeAuthoring, type TypeDefinition, type TypeDescription } from './types.js'
 export {
 	Use,
 	type UseAuthoring,

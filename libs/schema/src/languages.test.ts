@@ -19,10 +19,7 @@ const minimum = Rule.from<UseFactory<string, [minimum: number, message?: string]
 			? ctx.valid(value)
 			: ctx.invalid([{ path: [], messages: [message ?? 'Too short'] }]),
 })
-const string = Type.from<
-	TypeAuthoring<string, [maximum: number], false, { min: typeof minimum }>,
-	{ min: typeof minimum }
->({
+const string = Type.from<TypeAuthoring<string, [maximum: number], false, { min: typeof minimum }>>({
 	label: 'Text',
 	arguments: [Argument.number({ label: 'Maximum' })],
 	async: false,
@@ -65,7 +62,7 @@ it('preserves generic list values through minimum Rules and nested authoring', a
 		item: Schema<Value, Record<never, never>, Async>,
 	) => SchemaChain<Value[], { min: (minimum: number) => Use<Value[], false> }, true>
 	let minimumCalls = 0
-	const number = Type.from<SchemaFactory<number, [], false>, Record<never, never>>({
+	const number = Type.from<SchemaFactory<number, [], false>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) =>
@@ -84,7 +81,7 @@ it('preserves generic list values through minimum Rules and nested authoring', a
 				: ctx.invalid([{ path: [], messages: ['Too few items'] }])
 		},
 	})
-	const list = Type.from<ListAuthoring, { min: typeof minimum }>({
+	const list = Type.from<ListAuthoring>({
 		arguments: [Argument.schema<unknown, boolean>()],
 		async: true,
 		compile:
@@ -198,7 +195,7 @@ it('defers compiler execution until authoring and does not recompile metadata co
 			return (value, ctx) => ctx.valid(String(value))
 		},
 	})
-	const text = Type.from<TypeAuthoring<string, [], false, { check: typeof check }>, { check: typeof check }>({
+	const text = Type.from<TypeAuthoring<string, [], false, { check: typeof check }>>({
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -230,10 +227,7 @@ it('preserves optional Type and Rule argument arity, including explicit undefine
 			return (value, ctx) => ctx.valid(String(value) + (args[0] ?? ''))
 		},
 	})
-	const text = Type.from<
-		TypeAuthoring<string, [prefix?: string], false, { check: typeof check }>,
-		{ check: typeof check }
-	>({
+	const text = Type.from<TypeAuthoring<string, [prefix?: string], false, { check: typeof check }>>({
 		arguments: [new MaybeString()],
 		async: false,
 		compile: (...args) => {
@@ -268,7 +262,7 @@ it('promotes applied async Rules but not available async Rules', async () => {
 			return ctx.valid(String(await Promise.resolve(value)))
 		},
 	})
-	const text = Type.from<TypeAuthoring<string, [], false, { later: typeof later }>, { later: typeof later }>({
+	const text = Type.from<TypeAuthoring<string, [], false, { later: typeof later }>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -289,7 +283,7 @@ it('promotes applied async Rules but not available async Rules', async () => {
 
 it('describes and executes nested Schema arguments without inferring their async capability', async () => {
 	let calls = 0
-	const child = Type.from<TypeAuthoring<string, [], true, Record<never, never>>, Record<never, never>>({
+	const child = Type.from<TypeAuthoring<string, [], true, Record<never, never>>>({
 		arguments: [],
 		async: true,
 		compile: () => async (value, ctx) => {
@@ -299,8 +293,7 @@ it('describes and executes nested Schema arguments without inferring their async
 		rules: {},
 	})
 	const parent = Type.from<
-		TypeAuthoring<string, [child: Schema<string, Record<never, never>, true>], false, Record<never, never>>,
-		Record<never, never>
+		TypeAuthoring<string, [child: Schema<string, Record<never, never>, true>], false, Record<never, never>>
 	>({
 		arguments: [Argument.schema<string, true>()],
 		async: false,
@@ -327,8 +320,7 @@ it('composes list, record, and optional Schema argument bindings', () => {
 			[children: readonly Child[], named: Record<string, Child>, optional?: Child],
 			false,
 			Record<never, never>
-		>,
-		Record<never, never>
+		>
 	>({
 		arguments: [
 			Argument.list(Argument.schema<string>()),
@@ -354,7 +346,7 @@ it.each([false, true])('preserves indeterminate Rule capability for declared asy
 		async,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
 	})
-	const text = Type.from<TypeAuthoring<string, [], false, { rule: typeof rule }>, { rule: typeof rule }>({
+	const text = Type.from<TypeAuthoring<string, [], false, { rule: typeof rule }>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -380,20 +372,14 @@ it('binds a Type used as a Rule without applying its own available Rules', () =>
 			return (_value, ctx) => ctx.invalid([{ path: [], messages: ['Must not run'] }])
 		},
 	})
-	const constraint = Type.from<
-		TypeAuthoring<string, [minimum: number], false, { unapplied: typeof unapplied }>,
-		{ unapplied: typeof unapplied }
-	>({
+	const constraint = Type.from<TypeAuthoring<string, [minimum: number], false, { unapplied: typeof unapplied }>>({
 		arguments: [Argument.number()],
 		async: false,
 		compile: (minimum) => (value, ctx) =>
 			typeof value === 'string' && value.length >= minimum ? ctx.valid(value) : ctx.invalid([]),
 		rules: { unapplied },
 	})
-	const text = Type.from<
-		TypeAuthoring<string, [], false, { constraint: typeof constraint }>,
-		{ constraint: typeof constraint }
-	>({
+	const text = Type.from<TypeAuthoring<string, [], false, { constraint: typeof constraint }>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),

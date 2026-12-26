@@ -2,69 +2,64 @@ import { PipeError, v, type Pipe } from 'valleyed'
 
 import { Argument, type ArgumentLanguage } from './arguments.js'
 import { type ArgumentValues } from './argumentValues.js'
-import { Rule, type RuleDefinition, type RuleDescription } from './rules.js'
-import { Schema, type SchemaFactory, type SchemaFactories, type SchemaDescription } from './schemas.js'
-import { type UseAuthoring, type UseFactories, type UseValue, type UseFactory } from './uses.js'
-import { type Metadata } from './utils.js'
+import { Rule, type RuleDefinition, type RuleDescription, type RuleInstance } from './rules.js'
+import {
+	Schema,
+	type SchemaAuthoring,
+	type SchemaDescription,
+	type SchemaFactories,
+	type SchemaFactory,
+} from './schemas.js'
+import { type UseAuthoring, type UseFactories, type UseFactory, type UseValue } from './uses.js'
+import type { Metadata } from './utils.js'
 import { ValidationContext } from './validators.js'
 
-export type TypeDescription = RuleDescription & { rules?: Record<string, RuleDescription> }
+type TypeRules<Authoring extends UseAuthoring> =
+	SchemaFactories<ReturnType<Authoring>> extends infer Factories extends UseFactories<unknown>
+		? [Factories] extends [never]
+			? Record<never, never>
+			: { [Name in keyof Factories]: Rule<Factories[Name]> }
+		: never
 
-type UseAuthors<Rules extends Record<string, Rule<UseAuthoring>>> = {
-	[Name in keyof Rules]: ReturnType<Rules[Name]['use']>
-}
 export type TypeAuthoring<
 	Value,
 	Args extends unknown[],
 	Async extends boolean,
-	Rules extends Record<string, Rule<UseAuthoring>>,
-> =
-	UseAuthors<Rules> extends infer Factories extends UseFactories<Value>
-		? SchemaFactory<Value, Args, Async, Factories>
-		: never
-
-type Compatible<Authoring extends UseAuthoring, Rules extends Record<string, Rule<UseAuthoring>>> = {
-	[Name in keyof Rules]: Name extends keyof SchemaFactories<ReturnType<Authoring>>
-		? ReturnType<Rules[Name]['use']> extends SchemaFactories<ReturnType<Authoring>>[Name]
-			? Rules[Name]
-			: never
-		: never
+	Rules extends Record<string, RuleInstance>,
+> = { [Name in keyof Rules]: ReturnType<Rules[Name]['use']> } extends infer Factories extends UseFactories<Value>
+	? SchemaFactory<Value, Args, Async, Factories>
+	: never
+export type TypeDescription = RuleDescription & { rules?: Record<string, RuleDescription> }
+export type TypeInstance = Pick<Type<SchemaAuthoring>, 'use' | 'describe' | 'restorePipe'> & {
+	readonly rules: Readonly<Record<string, RuleInstance>>
 }
+export type TypeDefinition<Authoring extends UseAuthoring> = RuleDefinition<Authoring> &
+	(keyof TypeRules<Authoring> extends never ? { rules?: Record<string, never> } : { rules: TypeRules<Authoring> })
 
-export class Type<
-	Authoring extends UseAuthoring,
-	Rules extends Record<string, Rule<UseAuthoring>>,
-> extends Rule<Authoring> {
-	readonly #rules: Readonly<Rules>
+export class Type<Authoring extends UseAuthoring> extends Rule<Authoring> {
+	readonly #rules: Readonly<TypeRules<Authoring>>
 
 	protected constructor({
 		rules,
 		...definition
-	}: RuleDefinition<Authoring> & { rules: Rules & Compatible<Authoring, Rules> }) {
+	}: RuleDefinition<Authoring> & { rules: Readonly<TypeRules<Authoring>> }) {
 		super(definition)
 		this.#rules = { ...rules }
 	}
 
-	static override from<Authoring extends UseAuthoring>(
-		definition: RuleDefinition<Authoring> & { rules?: never },
-	): Type<Authoring, Record<never, never>>
-	static override from<Authoring extends UseAuthoring, Rules extends Record<string, Rule<UseAuthoring>>>(
-		definition: RuleDefinition<Authoring> & { rules: Rules & Compatible<Authoring, Rules> },
-	): Type<Authoring, Rules>
-	static override from<Authoring extends UseAuthoring, Rules extends Record<string, Rule<UseAuthoring>>>(
-		definition: RuleDefinition<Authoring> & { rules?: Rules & Compatible<Authoring, Rules> },
-	): Type<Authoring, Rules> | Type<Authoring, Record<never, never>> {
-		const { rules, ...base } = definition
-		if (rules === undefined) return new Type<Authoring, Record<never, never>>({ ...base, rules: {} })
-		return new Type<Authoring, Rules>({ ...base, rules })
+	static override from<Authoring extends UseAuthoring>(definition: TypeDefinition<Authoring>): Type<Authoring> {
+		return new Type<Authoring>({
+			...definition,
+			rules: (definition.rules ?? {}) as TypeRules<Authoring>,
+		})
 	}
 
-	get rules(): Readonly<Rules> {
+	get rules(): Readonly<TypeRules<Authoring>> {
 		return this.#rules
 	}
 
 	override use(name: string): Authoring {
-		const registry: Readonly<Record<string, Rule<UseAuthoring>>> = this.#rules
+		const registry: Readonly<Record<string, RuleInstance>> = this.#rules
 		const availableUses = Object.fromEntries(Object.entries(registry).map(([name, rule]) => [name, rule.use(name)]))
 		return ((...args: Parameters<Authoring>) =>
 			Schema.from({
@@ -96,7 +91,7 @@ export class Type<
 						v.discriminate(
 							(v) => v?.type,
 							Object.fromEntries(
-								Object.entries(this.#rules).map(([name, rule]: [string, Rule<UseAuthoring>]) => [
+								Object.entries(this.#rules).map(([name, rule]: [string, RuleInstance]) => [
 									name,
 									rule.restorePipe(name, language),
 								]),
@@ -109,20 +104,20 @@ export class Type<
 		}) as Pipe<SchemaDescription, SchemaDescription>
 	}
 
-	override metadata(metadata: Metadata): Type<Authoring, Rules> {
+	override metadata(metadata: Metadata): Type<Authoring> {
 		const { arguments: _arguments, ...previous } = super.describe()
-		return new Type<Authoring, Rules>({
+		return new Type<Authoring>({
 			...previous,
 			...metadata,
 			compile: this.compile.bind(this),
 			arguments: this.argumentDefinitions as unknown as RuleDefinition<Authoring>['arguments'],
 			async: this.async,
-			rules: this.#rules as Rules & Compatible<Authoring, Rules>,
+			rules: this.#rules,
 		})
 	}
 
 	override describe(): TypeDescription {
-		const registry: Readonly<Record<string, Rule<UseAuthoring>>> = this.#rules
+		const registry: Readonly<Record<string, RuleInstance>> = this.#rules
 		const rules = Object.fromEntries(Object.entries(registry).map(([name, rule]) => [name, rule.describe()]))
 		return { ...super.describe(), ...(Object.keys(rules).length === 0 ? {} : { rules }) }
 	}
@@ -147,10 +142,7 @@ if (import.meta.vitest) {
 			async: true,
 			compile: () => async (value, ctx) => ctx.valid(String(await Promise.resolve(value))),
 		})
-		const type = Type.from<
-			TypeAuthoring<string, [], false, { min: typeof minimum; deferred: typeof deferred }>,
-			{ min: typeof minimum; deferred: typeof deferred }
-		>({
+		const type = Type.from<TypeAuthoring<string, [], false, { min: typeof minimum; deferred: typeof deferred }>>({
 			label: 'Text',
 			arguments: [],
 			async: false,
@@ -158,6 +150,9 @@ if (import.meta.vitest) {
 			rules: { min: minimum, deferred },
 		})
 
+		const registry: Readonly<Record<string, RuleInstance>> = { min: minimum, text: type }
+		expect(registry.min).toBe(minimum)
+		expect(registry.text).toBe(type)
 		expect(type).toBeInstanceOf(Rule)
 		expect(type.async).toBe(false)
 		expect(type.rules.min).toBe(minimum)
@@ -174,10 +169,7 @@ if (import.meta.vitest) {
 	})
 
 	it('preserves its Rules, arguments, compiler, and capability across metadata copies', () => {
-		const original = Type.from<
-			TypeAuthoring<string, [prefix: string], false, { min: typeof minimum }>,
-			{ min: typeof minimum }
-		>({
+		const original = Type.from<TypeAuthoring<string, [prefix: string], false, { min: typeof minimum }>>({
 			label: 'Before',
 			description: 'Original',
 			arguments: [Argument.string({ label: 'Prefix' })],
@@ -200,7 +192,7 @@ if (import.meta.vitest) {
 
 	it('snapshots the supplied Rule registry', () => {
 		const registry = { min: minimum }
-		const type = Type.from<TypeAuthoring<string, [], false, typeof registry>, typeof registry>({
+		const type = Type.from<TypeAuthoring<string, [], false, typeof registry>>({
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -213,7 +205,7 @@ if (import.meta.vitest) {
 	})
 
 	it('supports an empty Rule registry without adding an empty description map', () => {
-		const type = Type.from<TypeAuthoring<string, [], false, Record<never, never>>, Record<never, never>>({
+		const type = Type.from<TypeAuthoring<string, [], false, Record<never, never>>>({
 			arguments: [],
 			async: false,
 			compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -243,7 +235,7 @@ if (import.meta.vitest) {
 	})
 
 	it('preserves its own async declaration and async compiler on metadata copies', async () => {
-		const original = Type.from<TypeAuthoring<string, [], true, { min: typeof minimum }>, { min: typeof minimum }>({
+		const original = Type.from<TypeAuthoring<string, [], true, { min: typeof minimum }>>({
 			label: 'Async',
 			arguments: [],
 			async: true,

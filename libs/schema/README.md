@@ -8,7 +8,7 @@ The public surface is [`src/index.ts`](src/index.ts). See the [framework context
 
 - `Validator<Value, Args, Async>` owns a compiler and declared capability. Its `compile(...args)` returns a `ValidatorFn<Value, Async>`, not an executable Use or Schema.
 - `Rule<Authoring>` declares Arguments and a compiler. `rule.use(name)` returns the complete authoring function that binds those arguments into a named `Use`.
-- `Type<Authoring, Rules>` extends Rule with a compatible Rule-definition registry. `type.use(name)` returns an authoring function that creates a `Schema` with those Rule factories available for chaining.
+- `Type<Authoring>` extends Rule with a compatible Rule-definition registry derived from the returned Schema's factory signatures. `type.use(name)` returns an authoring function that creates a `Schema` with those Rule factories available for chaining.
 - `Language.from({ types, codecs }).compile()` exposes the registered Type factories. Both maps are explicit, including an empty `codecs: {}` map. Type registry keys name base Schemas; each Type's Rule registry keys name its available Uses.
 
 Rule and Type definitions require `arguments` and `async`, including `arguments: []` and `async: false` for a synchronous, argument-free definition. Their authored `compile` callbacks return validation functions, not Schema wrappers. `UseFactory`, `SchemaFactory`, and `TypeAuthoring` support explicit authoring signatures; arbitrary generic signatures are preserved through direct factories and Language factories. The [compilation decision](../../docs/schema/adr/2026-12-23-0729-unified-validator-compilation.md) explains this tradeoff.
@@ -25,7 +25,7 @@ const append = Rule.from<UseFactory<string, [suffix: string], false>>({
 			: ctx.invalid([{ path: [], messages: ['Expected text'] }]),
 })
 
-const text = Type.from<TypeAuthoring<string, [], false, { append: typeof append }>, { append: typeof append }>({
+const text = Type.from<TypeAuthoring<string, [], false, { append: typeof append }>>({
 	arguments: [],
 	async: false,
 	compile: () => (value, ctx) =>

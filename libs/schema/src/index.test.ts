@@ -15,6 +15,7 @@ import {
 	type ArgumentValues,
 	type Metadata,
 	type RuleDefinition,
+	type RuleInstance,
 	type Runnable,
 	type SchemaDescription,
 	type SchemaValue,
@@ -36,7 +37,7 @@ it('authors, executes, describes and restores a language through the consumer fa
 				: ctx.invalid([{ path: [], messages: ['Expected text'] }]),
 	}
 	const append = Rule.from<UseFactory<string, [suffix: string], false>>(definition)
-	const text = Type.from<TypeAuthoring<string, [], false, { append: typeof append }>, { append: typeof append }>({
+	const text = Type.from<TypeAuthoring<string, [], false, { append: typeof append }>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) =>
@@ -51,6 +52,12 @@ it('authors, executes, describes and restores a language through the consumer fa
 	const schema = language.compile().text().append('!').metadata(metadata)
 	const description: SchemaDescription = { type: 'text', uses: [{ type: 'append', arguments: ['!'] }], ...metadata }
 
+	type ViewOnly = Pick<typeof text, 'use' | 'describe' | 'restorePipe' | 'rules'>
+	expectTypeOf<
+		Parameters<typeof Language.from<{ view: ViewOnly }, Record<never, never>>>[0]['types']['view']
+	>().toBeNever()
+	expectTypeOf<typeof append>().toMatchTypeOf<RuleInstance>()
+	expectTypeOf<typeof text.rules.append>().toEqualTypeOf<typeof append>()
 	expectTypeOf<SchemaValue<typeof schema>>().toEqualTypeOf<string>()
 	expectTypeOf<typeof schema.async>().toEqualTypeOf<false>()
 	expectTypeOf<Parameters<typeof append.use>>().toEqualTypeOf<[name: string]>()

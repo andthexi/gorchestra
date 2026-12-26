@@ -32,8 +32,7 @@ const text = Type.from<
 		[prefix?: string],
 		false,
 		{ append: typeof append; upper: typeof upper; replace: typeof replace }
-	>,
-	{ append: typeof append; upper: typeof upper; replace: typeof replace }
+	>
 >({
 	arguments: [new MaybeString()],
 	async: false,
@@ -160,13 +159,13 @@ it('restores a Schema used as a use with its nested uses', async () => {
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value).toUpperCase()),
 	})
-	const child = Type.from<TypeAuthoring<string, [], false, { upper: typeof upper }>, { upper: typeof upper }>({
+	const child = Type.from<TypeAuthoring<string, [], false, { upper: typeof upper }>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
 		rules: { upper },
 	})
-	const parent = Type.from<TypeAuthoring<string, [], false, { child: typeof child }>, { child: typeof child }>({
+	const parent = Type.from<TypeAuthoring<string, [], false, { child: typeof child }>>({
 		arguments: [],
 		async: false,
 		compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -187,10 +186,7 @@ it('restores a Schema used as a use with its nested uses', async () => {
 it('preflights Rule names and restored arguments before compiling the owning Type', () => {
 	let compilations = 0,
 		executions = 0
-	const counted = Type.from<
-		TypeAuthoring<string, [], false, { append: typeof append; upper: typeof upper }>,
-		{ append: typeof append; upper: typeof upper }
-	>({
+	const counted = Type.from<TypeAuthoring<string, [], false, { append: typeof append; upper: typeof upper }>>({
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -368,10 +364,12 @@ it('wraps applied Rule compiler failures as ValidationError without retrying', (
 			throw failure
 		},
 	})
-	const withBroken = Type.from<
-		TypeAuthoring<string, [], false, { broken: typeof broken }>,
-		{ broken: typeof broken }
-	>({ arguments: [], async: false, compile: () => (value, ctx) => ctx.valid(String(value)), rules: { broken } })
+	const withBroken = Type.from<TypeAuthoring<string, [], false, { broken: typeof broken }>>({
+		arguments: [],
+		async: false,
+		compile: () => (value, ctx) => ctx.valid(String(value)),
+		rules: { broken },
+	})
 	const brokenLanguage = Language.from({ types: { text: withBroken }, codecs: {} })
 
 	expect(() =>

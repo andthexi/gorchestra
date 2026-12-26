@@ -263,10 +263,7 @@ it('uses a Type’s factories while returning detached reconstruction recipes', 
 				: ctx.invalid([{ path: [], messages: ['Too short'] }]),
 	})
 	const maximum = Argument.number({ label: 'Maximum' })
-	const type = Type.from<
-		TypeAuthoring<string, [maximum: number], false, { min: typeof minimum }>,
-		{ min: typeof minimum }
-	>({
+	const type = Type.from<TypeAuthoring<string, [maximum: number], false, { min: typeof minimum }>>({
 		arguments: [maximum],
 		async: false,
 		compile: (maximum) => (value, ctx) =>
@@ -384,10 +381,7 @@ it('binds a Type used as a Rule without applying or serializing its available de
 		async: false,
 		compile: () => (_value, ctx) => ctx.invalid([{ path: [], messages: ['Must not run'] }]),
 	})
-	const constraint = Type.from<
-		TypeAuthoring<string, [minimum: number], false, { unapplied: typeof unapplied }>,
-		{ unapplied: typeof unapplied }
-	>({
+	const constraint = Type.from<TypeAuthoring<string, [minimum: number], false, { unapplied: typeof unapplied }>>({
 		label: 'Type constraint',
 		description: 'Minimum characters',
 		arguments: [Argument.number({ label: 'Minimum' })],
