@@ -1,12 +1,13 @@
+import type { Pipe } from 'valleyed'
 import { v } from 'valleyed'
 
 import { ArgumentValue } from './argumentValues.js'
 import type { Acceptance } from './guarantees.js'
 import type { Language } from './languages.js'
-import { Schema } from './schemas.js'
 import type { SchemaDescription } from './schemas.js'
-import { assertPipe, catchValidationError } from './utils.js'
+import { Schema } from './schemas.js'
 import type { Metadata } from './utils.js'
+import { assertPipe, catchValidationError } from './utils.js'
 
 export type ArgumentDescription = Metadata & {
 	type: string
@@ -16,6 +17,8 @@ export type ArgumentDescription = Metadata & {
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export type ArgumentLanguage = Language<{}, {}>
+
+type LiteralValue = string | number | boolean | null
 
 type ArgumentDefinition<Value, Description, Optional extends boolean> = {
 	type: string
@@ -105,6 +108,20 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			describe: (value) => assertPipe(v.boolean(), value),
 			restore: (value) => assertPipe(v.boolean(), value),
 		})
+	}
+
+	static literal(
+		definition?: InbuiltArgumentDefinition<LiteralValue, LiteralValue, false>,
+	): Argument<LiteralValue, LiteralValue, false>
+	static literal<Optional extends boolean>(
+		definition: InbuiltArgumentDefinition<LiteralValue, LiteralValue, Optional>,
+	): Argument<LiteralValue, LiteralValue, Optional>
+	static literal(
+		definition:
+			| InbuiltArgumentDefinition<LiteralValue, LiteralValue, boolean>
+			| InbuiltArgumentDefinition<LiteralValue, LiteralValue, false> = {},
+	): Argument<LiteralValue, LiteralValue, boolean> {
+		return new LiteralArgument(definition)
 	}
 
 	static schema<Value = unknown, Async extends boolean = false>(
@@ -231,6 +248,37 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 	}
 }
 
+class LiteralArgument extends Argument<LiteralValue, LiteralValue, boolean> {
+	readonly #pipe: Pipe<LiteralValue, LiteralValue>
+
+	constructor(
+		definition:
+			| InbuiltArgumentDefinition<LiteralValue, LiteralValue, boolean>
+			| InbuiltArgumentDefinition<LiteralValue, LiteralValue, false>,
+	) {
+		const { optional = false, ...metadata } = definition
+		const pipe = v.or([
+			v.string(),
+			v.number().pipe(v.custom<number>((value) => Number.isFinite(value), 'must be finite')),
+			v.boolean(),
+			v.null(),
+		])
+		super({
+			type: 'literal',
+			optional,
+			metadata,
+			kind: { type: 'primitive' },
+			describe: (value) => value,
+			restore: (value) => assertPipe(pipe, value),
+		})
+		this.#pipe = pipe
+	}
+
+	override value(value: LiteralValue): ArgumentValue<LiteralValue, LiteralValue> {
+		return super.value(assertPipe(this.#pipe, value))
+	}
+}
+
 if (import.meta.vitest) {
 	const { expect, expectTypeOf, it } = import.meta.vitest
 
@@ -264,6 +312,60 @@ if (import.meta.vitest) {
 		definition.label = 'Changed'
 		expect(configured.optional).toBe(true)
 		expect(configured.describe().label).toBe('Configured')
+	})
+
+	it('preserves literal Argument optionality and metadata', () => {
+		const implicit = Argument.literal()
+		const required = Argument.literal({ optional: false })
+		const optional = Argument.literal({ optional: true, label: 'Expected value' })
+		const definition: InbuiltArgumentDefinition<LiteralValue, LiteralValue, boolean> = {
+			optional: Boolean('configured'),
+			label: 'Configured',
+		}
+		const configured = Argument.literal(definition)
+
+		expectTypeOf<typeof implicit>().toEqualTypeOf<Argument<LiteralValue, LiteralValue, false>>()
+		expectTypeOf<typeof required.optional>().toEqualTypeOf<false>()
+		expectTypeOf<typeof optional.optional>().toEqualTypeOf<true>()
+		expectTypeOf<typeof configured.optional>().toEqualTypeOf<boolean>()
+		expectTypeOf<typeof optional.valueType>().toEqualTypeOf<LiteralValue>()
+		expect([implicit.optional, required.optional, optional.optional]).toEqual([false, false, true])
+		expect(optional.describe()).toEqual({
+			type: 'literal',
+			optional: true,
+			label: 'Expected value',
+			kind: { type: 'primitive' },
+		})
+		definition.optional = false
+		definition.label = 'Changed'
+		expect(configured.optional).toBe(true)
+		expect(configured.describe().label).toBe('Configured')
+	})
+
+	it('describes and restores literal values through native union validation', async () => {
+		const { Language } = await import('./languages.js')
+		const language = Language.from({ types: {}, codecs: {} })
+		for (const argument of [Argument.literal(), Argument.literal({ optional: true })]) {
+			for (const value of ['hello', '', 2, 0, -0, -2, 3.5, Number.MAX_VALUE, true, false, null]) {
+				const bound = argument.value(value)
+				expect(bound.value).toBe(value)
+				expect(bound.describe()).toBe(value)
+				expect(argument.restore(value, language)).toBe(value)
+			}
+		}
+	})
+
+	it('rejects invalid literals before binding and during restoration, even when optional', async () => {
+		const { Language } = await import('./languages.js')
+		const { ValidationError } = await import('./validators.js')
+		const language = Language.from({ types: {}, codecs: {} })
+		for (const argument of [Argument.literal(), Argument.literal({ optional: true })]) {
+			for (const value of [undefined, NaN, Infinity, -Infinity, [], {}, new Date(0), 1n]) {
+				const forged = value as unknown as LiteralValue
+				expect(() => argument.value(forged)).toThrow(ValidationError)
+				expect(() => argument.restore(forged, language)).toThrow(ValidationError)
+			}
+		}
 	})
 
 	it('preserves number and boolean factory optionality', async () => {
