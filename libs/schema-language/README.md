@@ -1,6 +1,6 @@
 # @gorchestra/schema-language
 
-`@gorchestra/schema-language` is the private ESM package for shared Gorchestra Types, Rules, and codecs. It builds on the generic [`@gorchestra/schema`](../schema/README.md) framework and exports a `language` singleton with inferred factories `s`. The concrete catalog contains `string`, `number`, `list`, `tuple`, and `object`, with a `min` Use available on strings and lists. It provides no protocol, reference, child-request, acquisition, or envelope validation catalog.
+`@gorchestra/schema-language` is the private ESM package for shared Gorchestra Types, Rules, and codecs. It builds on the generic [`@gorchestra/schema`](../schema/README.md) framework and exports a `language` singleton with inferred factories `s`. The concrete catalog contains `string`, `number`, `boolean`, `null`, `list`, `tuple`, and `object`, with a `min` Use available on strings and lists. It provides no protocol, reference, child-request, acquisition, or envelope validation catalog.
 
 ## Authoring and validation
 
@@ -9,16 +9,18 @@ import { language, s } from '@gorchestra/schema-language'
 
 const schema = s.object({
 	name: s.string().min(2, 'Name is too short'),
+	active: s.boolean(),
+	empty: s.null(),
 	tags: s.list(s.string()).min(1),
 	location: s.tuple([s.string(), s.number()] as const),
 })
 
-schema.assert({ name: 'Ada', tags: ['math'], location: ['London', 37] })
+schema.assert({ name: 'Ada', active: true, empty: null, tags: ['math'], location: ['London', 37] })
 const restored = language.restore(schema.describe())
-await restored.assertAsync({ name: 'Ada', tags: ['math'], location: ['London', 37] })
+await restored.assertAsync({ name: 'Ada', active: true, empty: null, tags: ['math'], location: ['London', 37] })
 ```
 
-Primitive string validation accepts strings without implicit trimming; number validation accepts finite numbers. Composite validation preserves successful child transformations and returns fresh ordinary containers without mutating submitted values. Object returns only declared fields; List and Tuple return only validated indexed items. Extra properties and symbols are dropped, and source prototypes, property attributes, and frozen/sealed/non-extensible state are not copied. Declared accessors are read once per input snapshot. List and Tuple validate every position, including holes as undefined, and materialize successful child outputs as own elements. Tuple validates exact length. No extra-property preservation option is currently exposed.
+Primitive string validation accepts strings without implicit trimming; number validation accepts finite numbers. `s.boolean(message?)` accepts only primitive booleans, and `s.null(message?)` accepts only null, not undefined. Both are synchronous, have no Rules, and preserve accepted values without coercion. Composite validation preserves successful child transformations and returns fresh ordinary containers without mutating submitted values. Object returns only declared fields; List and Tuple return only validated indexed items. Extra properties and symbols are dropped, and source prototypes, property attributes, and frozen/sealed/non-extensible state are not copied. Declared accessors are read once per input snapshot. List and Tuple validate every position, including holes as undefined, and materialize successful child outputs as own elements. Tuple validates exact length. No extra-property preservation option is currently exposed.
 
 Validation results are `{ valid: true, value }` or `{ valid: false, error: ValidationError }`; inspect `error.errors` for structured `path` and `messages` entries. Composite failures retain complete nested paths and execute later children even after an earlier returned failure. A child failure remains invalid even when its diagnostic list is empty. Thrown exceptions and rejected promises remain exceptions, not returned validation failures.
 
@@ -36,4 +38,4 @@ The Language registers explicit `json` and `devalue` codecs. Select a codec with
 
 JSON uses native stringify/parse behavior and rejects a root undefined. It omits undefined object fields and represents undefined array positions as null, so it is not suitable for preserving explicitly supplied undefined Arguments. Devalue preserves supported richer values, including undefined object fields and array positions. Codec failures propagate.
 
-See the [catalog integration tests](src/index.integration.test.ts), [Type implementations and tests](src/types/), and [codec implementations and tests](src/codecs/) for concrete examples and runtime contracts. Standalone contracts use the framework's `Schema.from({ type, validator, arguments })` factory with a Validator and bound ArgumentValues; there is no positional Schema constructor API.
+The [catalog wiring test](src/index.ts) checks only Type/factory and codec registration. Concrete behavior belongs to the [Type implementations and in-source tests](src/types/), [shared Rules and in-source tests](src/types/__rules/), and [codec implementations and tests](src/codecs/); framework behavior belongs to `@gorchestra/schema`. Standalone contracts use the framework's `Schema.from({ type, validator, arguments })` factory with a Validator and bound ArgumentValues; there is no positional Schema constructor API.
