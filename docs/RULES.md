@@ -12,6 +12,8 @@ Package-owned implementation and tests import their own package's modules throug
 
 ## Module boundaries and exports
 
+Lower-level building blocks must not depend on higher-level abstractions, including through generic constraints or type extraction.
+
 A module encapsulates its functionality and exposes only declarations actually needed by another module or an established public package contract. Keep variables, functions, types, and classes file-local by default; do not export them eagerly for hypothetical future use.
 
 Keep implementation helpers out of module entry points and package facades. When multiple files need a helper, place it in the owning module's shared implementation file and import it directly. Companion tests alone do not justify widening the module entry point or package facade.
@@ -25,6 +27,8 @@ Use JavaScript `#` fields and methods for private class state and behavior; do n
 ## Type and behavior checks
 
 Use ordinary project TypeScript checking to enforce authored type contracts, plus behavior-focused runtime tests for observable behavior. Do not create dedicated compilation-only test files or negative-compile harnesses (for example, `node.type.test.ts`). When removing compilation-only scaffolding, preserve every meaningful runtime test it contains by moving it to the owning module's runtime tests. Do not weaken production types or runtime validation to remove test scaffolding.
+
+Test-only fixture modules use `<module>.fixtures.test.ts`, making their non-production role explicit. Pure test files may import fixtures at the top level. Implementation files must keep fixture value imports dynamic and inside their guarded `if (import.meta.vitest)` test block; reference fixture types there with inline `import('./module.fixtures.test.js').TypeName` rather than top-level imports. Never import fixtures from package facades or unguarded production code. Keep fixture modules in ordinary TypeScript checking, but exclude `**/*.fixtures.test.ts` from test-suite discovery so helpers are not collected as empty suites.
 
 ## Validation boundaries
 

@@ -1,21 +1,29 @@
-import { Language, Type } from '@gorchestra/schema'
-import type { Schema, Validator } from '@gorchestra/schema'
+import type { TypeAuthoring } from '@gorchestra/schema'
+import { Type } from '@gorchestra/schema'
 
-export const numberType = Type.from<() => Schema<number>>({
+import { errMessage } from '../shared/arguments'
+
+type Rules = Record<never, never>
+
+export const numberType = Type.from<TypeAuthoring<number, [err?: string], false, Rules>>({
 	label: 'Number',
-	compile: (): Validator<number> => (value) =>
-		typeof value === 'number' && Number.isFinite(value)
-			? { valid: true, value }
-			: { valid: false, errors: [{ path: [], messages: ['Must be a finite number'] }] },
+	arguments: [errMessage],
+	async: false,
+	compile:
+		(err = 'is not a number') =>
+		(value, ctx) =>
+			typeof value === 'number' && Number.isFinite(value)
+				? ctx.valid(value)
+				: ctx.invalid([{ path: [], messages: [err] }]),
 })
 
 if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
+	const use = numberType.use('number')
+
 	it('accepts finite numbers and rejects non-numbers and infinities', () => {
-		const number = Language.from({ types: { number: numberType }, codecs: {} })
-			.compile()
-			.number()
+		const number = use()
 		expect(number.validate(4)).toEqual({ valid: true, value: 4 })
 		expect(number.validate(Infinity)).toMatchObject({ valid: false })
 		expect(number.validate('4')).toMatchObject({ valid: false })

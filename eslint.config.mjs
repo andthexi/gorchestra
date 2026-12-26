@@ -27,11 +27,7 @@ export default defineConfig([
 		files: typedFiles,
 		rules: typedRules,
 		settings: {
-			'import-x/resolver-next': [
-				createTypeScriptImportResolver({
-					project: ['tsconfig.json', 'libs/*/tsconfig.json', 'libs/*/*/tsconfig.json'],
-				}),
-			],
+			'import-x/resolver-next': [createTypeScriptImportResolver({ project: ['tsconfig.json'] })],
 		},
 		languageOptions: {
 			parserOptions: {

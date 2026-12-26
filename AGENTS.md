@@ -30,7 +30,8 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 ### Domain map
 
 - **Core** is the deprecated Portfolio-level orchestration package in `libs/core`, documented in `docs/core`; neither subtree is authorized for changes in this effort.
-- **Schema** is the reusable authored validation framework in `libs/schema`; `libs/schema-language` owns the separate shared Gorchestra Types and Rules. Successful validator outputs are authoritative, and composite Types propagate child outputs. Both are documented in `docs/schema`.
+- **Schema** is the reusable authored validation building block in `libs/schema`, documented in `docs/schema`. Successful validator outputs are authoritative, and composite Types propagate child outputs.
+- **Schema language** is the higher-level shared Gorchestra Type and Rule catalog in `libs/schema-language`; its package README owns its usage and status.
 - **Nodes** is the reusable package boundary for authored executable Nodes and explicit Source/Package acquisition, bootstrapped in `libs/nodes` and documented in `docs/nodes`; its package README records implementation status.
 - **Engine** owns Calls, Rounds, the Store contract and execution lifecycle in `libs/engine`; its package guidance records implementation status and unimplemented lifecycle boundaries.
 - **Consumers** are application layers that consume Core and provide user experience, authentication, authorization, and deployment-specific runtime concerns.
@@ -85,7 +86,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 ## Child DOX Index
 
 - `docs/AGENTS.md` — documentation contracts, context docs, ADR rules, and documentation child index.
-- `docs/schema/AGENTS.md` — generic Schema framework, separate common-language owners, and qualifying ADRs; start at [context](docs/schema/CONTEXT.md). Package tests: `pnpm --filter @gorchestra/schema test` and `pnpm --filter @gorchestra/schema-language test`.
+- `docs/schema/AGENTS.md` — generic Schema building block and qualifying ADRs; start at [context](docs/schema/CONTEXT.md). Package tests: `pnpm --filter @gorchestra/schema test`.
 - `docs/RULES.md` — canonical project-wide source-module and testing conventions.
 - `libs/AGENTS.md` — workspace package contracts and package child index.
 - `docs/nodes/AGENTS.md` — accepted Nodes language and architectural decisions at `libs/nodes`; start at [context](docs/nodes/CONTEXT.md) and relevant [ADRs](docs/nodes/adr/).
