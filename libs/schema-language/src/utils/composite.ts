@@ -9,8 +9,6 @@ import type {
 } from '@gorchestra/schema'
 import { Argument } from '@gorchestra/schema'
 
-export const errMessage = Argument.string({ optional: true, label: 'Error' })
-
 export type ChildSchema =
 	| Schema<unknown, Record<never, never>, false>
 	| Schema<unknown, Record<never, never>, true>
@@ -52,4 +50,54 @@ export function collectChildren<Value, Mode extends boolean>(
 	return ctx.map<void, ValidationResult<Value>>(progress, () =>
 		failed ? ctx.invalid(errors) : ctx.valid(createValue(values)),
 	)
+}
+
+if (import.meta.vitest) {
+	const { expect, it } = import.meta.vitest
+	const { ValidationContext } = await import('@gorchestra/schema')
+	const { stringType } = await import('../types/string/index.js')
+	const { numberType } = await import('../types/number/index.js')
+	const string = stringType.use('string')()
+	const number = numberType.use('number')()
+
+	it('constructs a parent from ordered validated child outputs', () => {
+		const result = collectChildren(
+			new ValidationContext(false),
+			[
+				{ schema: string, value: 'Ada', path: ['name'] },
+				{ schema: number, value: 37, path: ['age'] },
+			],
+			([name, age]) => ({ name, age }),
+		)
+		expect(result).toEqual({ valid: true, value: { name: 'Ada', age: 37 } })
+	})
+
+	it('prefixes and collects failed child paths without constructing a parent', () => {
+		const result = collectChildren(
+			new ValidationContext(false),
+			[
+				{ schema: string, value: 37, path: ['name'] },
+				{ schema: number, value: 'Ada', path: ['age'] },
+			],
+			() => {
+				throw new Error('Failed children cannot construct a parent')
+			},
+		)
+		expect(result).toMatchObject({
+			valid: false,
+			error: {
+				errors: [
+					{ path: ['name'], messages: ['is not a string'] },
+					{ path: ['age'], messages: ['is not a number'] },
+				],
+			},
+		})
+	})
+
+	it('constructs an empty parent when no children are declared', () => {
+		expect(collectChildren(new ValidationContext(false), [], (values) => values)).toEqual({
+			valid: true,
+			value: [],
+		})
+	})
 }

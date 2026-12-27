@@ -51,3 +51,51 @@ export const catchValidationError = <I, O>(pipeFn: PipeFn<I, O>) =>
 			return validationErrorToPipeError(error, value)
 		}
 	})
+
+if (import.meta.vitest) {
+	const { expect, it } = import.meta.vitest
+
+	it('returns the authoritative successful pipe output', () => {
+		const value = { text: 'raw' }
+		expect(assertPipe(v.any<typeof value>(), value)).toBe(value)
+		expect(
+			assertPipe(
+				catchValidationError<number, string>((value) => String(value)),
+				42,
+			),
+		).toBe('42')
+	})
+
+	it('converts native diagnostics into grouped Schema errors with string paths', () => {
+		let thrown: unknown
+		try {
+			assertPipe(v.array(v.string()), [42])
+		} catch (error) {
+			thrown = error
+		}
+		expect(thrown).toBeInstanceOf(ValidationError)
+		if (!(thrown instanceof ValidationError)) throw new Error('Expected a Schema error')
+		expect(thrown.errors[0]?.path).toEqual(['0'])
+		expect(thrown.errors[0]?.messages).not.toHaveLength(0)
+	})
+
+	it('bridges thrown and returned Schema errors without losing paths or messages', () => {
+		const failure = new ValidationError([{ path: ['field', 0], messages: ['first', 'second'] }])
+		for (const map of [
+			() => failure,
+			() => {
+				throw failure
+			},
+		]) {
+			let thrown: unknown
+			try {
+				assertPipe(catchValidationError(map), 'input')
+			} catch (error) {
+				thrown = error
+			}
+			expect(thrown).toBeInstanceOf(ValidationError)
+			if (!(thrown instanceof ValidationError)) throw new Error('Expected a bridged Schema error')
+			expect(thrown.errors).toEqual([{ path: ['field', '0'], messages: ['first', 'second'] }])
+		}
+	})
+}

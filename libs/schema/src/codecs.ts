@@ -12,13 +12,12 @@ if (import.meta.vitest) {
 	const { it, expect } = import.meta.vitest
 
 	it('retains the supplied encode and decode callbacks', () => {
-		const encode = (value: unknown): string => JSON.stringify(value) ?? 'undefined'
-		const decode = (encoded: string): unknown => (encoded === 'undefined' ? undefined : JSON.parse(encoded))
+		const encode = (value: unknown) => 'encoded:' + String(value)
+		const decode = (encoded: string) => ({ encoded })
 		const codec = new Codec({ encode, decode })
-
-		expect(codec.encode({ name: 'Ada' })).toBe('{"name":"Ada"}')
-		expect(codec.decode('{"name":"Ada"}')).toEqual({ name: 'Ada' })
-		expect(codec.encode(undefined)).toBe('undefined')
-		expect(codec.decode('undefined')).toBeUndefined()
+		expect(codec.encode).toBe(encode)
+		expect(codec.decode).toBe(decode)
+		expect(codec.encode('value')).toBe('encoded:value')
+		expect(codec.decode('encoded:value')).toEqual({ encoded: 'encoded:value' })
 	})
 }

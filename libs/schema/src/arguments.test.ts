@@ -4,6 +4,8 @@ import { expect, expectTypeOf, it } from 'vitest'
 import { MaybeList, MaybeSchema } from './arguments.fixtures.test.js'
 import { Argument } from './arguments.js'
 import type { ArgumentLanguage } from './arguments.js'
+import { ArgumentValue } from './argumentValues.js'
+import { Guarantee } from './guarantees.js'
 import { Language } from './languages.js'
 import type { Schema, SchemaDescription, SchemaFactory } from './schemas.js'
 import { Type } from './types.js'
@@ -11,6 +13,7 @@ import { assertPipe } from './utils.js'
 import { ValidationError } from './validators.js'
 
 const childType = Type.from<SchemaFactory<string, [], false>>({
+	guarantee: Guarantee.none(),
 	arguments: [],
 	async: false,
 	compile: () => (value, ctx) => ctx.valid(String(value)),
@@ -90,6 +93,7 @@ it('rejects invalid containers before invoking child Schema restoration', () => 
 it('propagates Language restoration failures without retrying', () => {
 	const failure = new Error('Schema restoration failed')
 	const broken = Type.from<SchemaFactory<string, [], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -123,7 +127,8 @@ it('forwards the same Language through custom Arguments and composites', () => {
 				optional: true,
 				metadata: {},
 				kind: { type: 'primitive' },
-				describe: (value) => (value === undefined ? undefined : value.describe()),
+				bind: (value) =>
+					new ArgumentValue(value, (bound) => (bound === undefined ? undefined : bound.describe())),
 				restore: (value, language) => {
 					if (value === undefined) return undefined
 					received.push(language)
@@ -172,13 +177,14 @@ it('propagates Language restoration failures through custom Arguments without re
 				optional: false,
 				metadata: {},
 				kind: { type: 'primitive' },
-				describe: (value) => value.describe(),
+				bind: (value) => new ArgumentValue(value, (bound) => bound.describe()),
 				restore: (value, language) => language.restore(value) as typeof child,
 			})
 		}
 	}
 	const failure = new Error('Schema restoration failed')
 	const broken = Type.from<SchemaFactory<string, [], false>>({
+		guarantee: Guarantee.none(),
 		arguments: [],
 		async: false,
 		compile: () => {
@@ -212,7 +218,7 @@ it('supports custom primitive and single-child composite shapes', () => {
 				optional: false,
 				metadata: {},
 				kind: { type: 'primitive' },
-				describe: (value) => ({ encoded: value }),
+				bind: (value) => new ArgumentValue(value, (bound) => ({ encoded: bound })),
 				restore: (value) => assertPipe(v.object({ encoded: v.string() }), value).encoded,
 			})
 		}
@@ -224,7 +230,8 @@ it('supports custom primitive and single-child composite shapes', () => {
 				optional: false,
 				metadata: { label: 'Wrapped' },
 				kind: { type: 'composite', argument },
-				describe: (value) => ({ payload: argument.value(value.text).describe() }),
+				bind: (value) =>
+					new ArgumentValue(value, (bound) => ({ payload: argument.value(bound.text).describe() })),
 				restore: (value, language) => ({
 					text: argument.restore(
 						assertPipe(v.object({ payload: v.object({ encoded: v.string() }) }), value).payload,
@@ -261,21 +268,27 @@ it('describes a present optional child and preserves undefined', () => {
 	expect(argument.value(undefined).describe()).toBeUndefined()
 })
 
-it('describes each list item without replacing the raw value', () => {
+it('binds list items into a new container while preserving child identities', () => {
 	const values = [child, child]
 	const bound = Argument.list(Argument.schema<string>()).value(values)
 
-	expect(bound.value).toBe(values)
+	expect(bound.value).toEqual(values)
+	expect(bound.value).not.toBe(values)
+	expect(bound.value[0]).toBe(child)
+	expect(bound.value[1]).toBe(child)
 	expect(bound.describe()).toEqual([{ type: 'child' }, { type: 'child' }])
 	expect(values[0]).toBe(child)
 })
 
-it('describes record values while preserving keys and optional undefined entries', () => {
+it('binds record values into a new container preserving keys, children, and undefined', () => {
 	const values = { present: child, missing: undefined }
 	const bound = Argument.record(new MaybeSchema<string>(true)).value(values)
 	const description = bound.describe()
 
-	expect(bound.value).toBe(values)
+	expect(bound.value).toEqual(values)
+	expect(bound.value).not.toBe(values)
+	expect(bound.value.present).toBe(child)
+	expect(Object.hasOwn(bound.value, 'missing')).toBe(true)
 	expect(description).toEqual({ present: { type: 'child' }, missing: undefined })
 	expect(description).toHaveProperty('missing')
 	expect(values.present).toBe(child)
@@ -317,4 +330,23 @@ it('describes primitive and recursive argument descriptors', () => {
 			kind: { type: 'composite', argument: { type: 'number', optional: false, kind: { type: 'primitive' } } },
 		},
 	])
+})
+
+it('preserves nested description and restoration diagnostics as Schema errors', () => {
+	const language = new ObservedLanguage()
+	const argument = Argument.list(Argument.record(Argument.number()))
+	const malformed = [{ child: 'bad' }] as unknown as readonly Record<string, number>[]
+	for (const operation of [() => argument.value(malformed).describe(), () => argument.restore(malformed, language)]) {
+		expect(operation).toThrow(ValidationError)
+		expect(operation).toThrow(
+			expect.objectContaining({
+				errors: [
+					{
+						path: ['0', 'child'],
+						messages: expect.arrayContaining([expect.stringContaining('number')]) as unknown,
+					},
+				],
+			}),
+		)
+	}
 })

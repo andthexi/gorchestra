@@ -1,6 +1,7 @@
 import { v } from 'valleyed'
 
 import { Argument } from './arguments.js'
+import { ArgumentValue } from './argumentValues.js'
 import type { Acceptance } from './guarantees.js'
 import type { Schema, SchemaDescription } from './schemas.js'
 import { assertPipe } from './utils.js'
@@ -13,7 +14,7 @@ export class MaybeString extends Argument<string | undefined, string | undefined
 			optional: true,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) => assertPipe(v.optional(v.string()), value),
+			bind: (value) => new ArgumentValue(value, (bound) => assertPipe(v.optional(v.string()), bound)),
 			restore: (value) => assertPipe(v.optional(v.string()), value),
 		})
 	}
@@ -30,7 +31,7 @@ export class MaybeSchema<
 			optional,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) => (value === undefined ? undefined : value.describe()),
+			bind: (value) => new ArgumentValue(value, (bound) => (bound === undefined ? undefined : bound.describe())),
 			restore: (value, language) =>
 				value === undefined
 					? undefined
@@ -50,8 +51,13 @@ export class MaybeList<Value, Description, Optional extends boolean = false> ext
 			optional: true,
 			metadata,
 			kind: { type: 'composite', argument },
-			describe: (value) =>
-				assertPipe(v.optional(v.array(v.any<Value>().pipe((item) => argument.value(item).describe()))), value),
+			bind: (value) =>
+				new ArgumentValue<readonly Value[] | undefined, readonly Description[] | undefined>(value, (bound) =>
+					assertPipe(
+						v.optional(v.array(v.any<Value>().pipe((item) => argument.value(item).describe()))),
+						bound,
+					),
+				),
 			restore: (value, language) =>
 				assertPipe(
 					v.optional(v.array(v.any<Description>().pipe((item) => argument.restore(item, language)))),

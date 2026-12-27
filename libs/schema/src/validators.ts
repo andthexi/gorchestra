@@ -38,12 +38,12 @@ export type ValidatorFn<Value, Async extends boolean> = <Mode extends boolean>(
 export class Validator<Value, Args extends unknown[], Async extends boolean, Subject = unknown> {
 	readonly #compile: (...args: Args) => ValidatorFn<Value, Async>
 	readonly #async: Async
-	readonly #guarantee: Guarantee<ProofCompiler<Args, Subject>> | undefined
+	readonly #guarantee: Guarantee<ProofCompiler<Args, Subject>>
 
 	constructor(
 		compile: (...args: Args) => ValidatorFn<Value, Async>,
 		async: Async,
-		guarantee?: Guarantee<ProofCompiler<Args, Subject>>,
+		guarantee: Guarantee<ProofCompiler<Args, Subject>>,
 	) {
 		this.#compile = compile
 		this.#async = async
@@ -54,7 +54,7 @@ export class Validator<Value, Args extends unknown[], Async extends boolean, Sub
 		return this.#async
 	}
 
-	get guarantee(): Guarantee<ProofCompiler<Args, Subject>> | undefined {
+	get guarantee(): Guarantee<ProofCompiler<Args, Subject>> {
 		return this.#guarantee
 	}
 

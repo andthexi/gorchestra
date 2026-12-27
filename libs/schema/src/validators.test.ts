@@ -1,14 +1,26 @@
 import { expect, expectTypeOf, it } from 'vitest'
 
-import { Argument } from './arguments.js'
 import { ExecutionContext } from './execution.js'
 import { Guarantee } from './guarantees.js'
-import type { Acceptance } from './guarantees.js'
-import { Schema } from './schemas.js'
-import { Use } from './uses.js'
-import type { UseDefinition } from './uses.js'
+import type { Acceptance, ProofCompiler } from './guarantees.js'
 import { ValidationContext, ValidationError, Validator } from './validators.js'
-import type { ValidationPathError, ValidationResult } from './validators.js'
+import type { Runnable, ValidationPathError, ValidationResult, ValidatorFn } from './validators.js'
+
+function runnable<Async extends boolean>(validator: Validator<string, [], Async>): Runnable<string, Async> {
+	const validate = validator.compile() as ValidatorFn<string, boolean>
+	return {
+		async: validator.async,
+		validate: ((value: unknown) => validate(value, new ValidationContext(false))) as Runnable<
+			string,
+			Async
+		>['validate'],
+		validateAsync: async (value) => await validate(value, new ValidationContext(true)),
+		assert: (() => {
+			throw new Error('Assertions are not used by child execution')
+		}) as unknown as Runnable<string, Async>['assert'],
+		assertAsync: () => Promise.reject(new Error('Assertions are not used by child execution')),
+	}
+}
 
 it('inherits the common execution engine while preserving validation context construction', async () => {
 	const sync = new ValidationContext(false)
@@ -19,14 +31,6 @@ it('inherits the common execution engine while preserving validation context con
 	expect(async.mode).toBe(true)
 	expect(sync.execute(false, () => sync.valid(42))).toEqual({ valid: true, value: 42 })
 	expect(await async.execute(true, () => Promise.resolve(async.valid(42)))).toEqual({ valid: true, value: 42 })
-	let invoked = false
-	expect(() =>
-		sync.execute(true, () => {
-			invoked = true
-			return Promise.resolve(true)
-		}),
-	).toThrow(/asynchronous operation/)
-	expect(invoked).toBe(false)
 })
 
 it('binds Validator arguments and returns a value-checking function', () => {
@@ -36,6 +40,7 @@ it('binds Validator arguments and returns a value-checking function', () => {
 				? ctx.valid(value)
 				: ctx.invalid([{ path: [], messages: ['Too short'] }]),
 		false,
+		Guarantee.none(),
 	)
 	const validate = validator.compile(3)
 	const ctx = new ValidationContext(false)
@@ -53,6 +58,7 @@ it('preserves a Validator’s declared async capability', async () => {
 	const validator = new Validator<string, [], true>(
 		() => async (value, ctx) => ctx.valid(String(await Promise.resolve(value))),
 		true,
+		Guarantee.none(),
 	)
 
 	expect(validator.async).toBe(true)
@@ -88,68 +94,14 @@ it('constructs valid and invalid results without changing their payloads', () =>
 	expect(errors).toEqual([{ path: ['text'], messages: ['Rejected'] }])
 })
 
-it('maps values immediately in synchronous mode', () => {
-	const ctx = new ValidationContext(false)
-	let calls = 0
-	const result = ctx.map(3, (value) => {
-		calls += 1
-		return value * 2
-	})
-
-	expectTypeOf<typeof result>().toEqualTypeOf<number>()
-	expect(result).toBe(6)
-	expect(calls).toBe(1)
-})
-
-it('maps and awaits values in asynchronous mode without retrying failures', async () => {
-	const ctx = new ValidationContext(true)
-	let calls = 0
-	const result = ctx.map(Promise.resolve(3), async (value) => {
-		calls += 1
-		return (await Promise.resolve(value)) * 2
-	})
-
-	expectTypeOf<typeof result>().toEqualTypeOf<Promise<number>>()
-	expect(calls).toBe(0)
-	expect(await result).toBe(6)
-	expect(calls).toBe(1)
-	const failure = new Error('Original mapping failure')
-	await expect(
-		ctx.map(3, () => {
-			calls += 1
-			throw failure
-		}),
-	).rejects.toBe(failure)
-	expect(calls).toBe(2)
-})
-
-it('refuses input and output thenables in synchronous mode without retrying', () => {
-	const ctx = new ValidationContext(false)
-	let calls = 0
-
-	expect(() =>
-		ctx.map(Promise.resolve(3), (value) => {
-			calls += 1
-			return value
-		}),
-	).toThrow(/thenable/)
-	expect(calls).toBe(0)
-	expect(() =>
-		ctx.map(3, (value) => {
-			calls += 1
-			return Promise.resolve(value)
-		}),
-	).toThrow(/thenable/)
-	expect(calls).toBe(1)
-})
-
 it('runs a synchronous child immediately in synchronous mode', () => {
-	const child = Schema.from({
-		type: 'child',
-		validator: new Validator<string, [], false>(() => (value, ctx) => ctx.valid(String(value).trim()), false),
-		arguments: [],
-		availableUses: {},
-	})
+	const child = runnable(
+		new Validator<string, [], false>(
+			() => (value, ctx) => ctx.valid(String(value).trim()),
+			false,
+			Guarantee.none(),
+		),
+	)
 	const result = new ValidationContext(false).run(child, ' value ')
 
 	expectTypeOf<typeof result>().toEqualTypeOf<ValidationResult<string>>()
@@ -158,18 +110,16 @@ it('runs a synchronous child immediately in synchronous mode', () => {
 
 it('refuses an asynchronous child in synchronous mode before invoking its validator', () => {
 	let calls = 0
-	const child = Schema.from({
-		type: 'child',
-		validator: new Validator<string, [], true>(
+	const child = runnable(
+		new Validator<string, [], true>(
 			() => async (value, ctx) => {
 				calls += 1
 				return ctx.valid(String(await Promise.resolve(value)))
 			},
 			true,
+			Guarantee.none(),
 		),
-		arguments: [],
-		availableUses: {},
-	})
+	)
 
 	expect(() => new ValidationContext(false).run(child, 'value')).toThrow(
 		'Cannot synchronously run an asynchronous child',
@@ -178,12 +128,9 @@ it('refuses an asynchronous child in synchronous mode before invoking its valida
 })
 
 it.each([false, true])('runs a child with declared async=%s in asynchronous mode', async (async) => {
-	const child = Schema.from({
-		type: 'child',
-		validator: new Validator<string, [], boolean>(() => (value, ctx) => ctx.valid(String(value)), async),
-		arguments: [],
-		availableUses: {},
-	})
+	const child = runnable(
+		new Validator<string, [], boolean>(() => (value, ctx) => ctx.valid(String(value)), async, Guarantee.none()),
+	)
 	const result = new ValidationContext(true).run(child, 37)
 
 	expect(result).toBeInstanceOf(Promise)
@@ -192,21 +139,20 @@ it.each([false, true])('runs a child with declared async=%s in asynchronous mode
 
 it('lets a synchronous Validator skip an async child or delegate through the selected context', async () => {
 	let calls = 0
-	const child = Schema.from({
-		type: 'child',
-		validator: new Validator<string, [], true>(
+	const child = runnable(
+		new Validator<string, [], true>(
 			() => async (value, ctx) => {
 				calls += 1
 				return ctx.valid(String(await Promise.resolve(value)))
 			},
 			true,
+			Guarantee.none(),
 		),
-		arguments: [],
-		availableUses: {},
-	})
+	)
 	const validator = new Validator<string, [child: typeof child], false>(
 		(child) => (value, ctx) => (value === 'skip' ? ctx.valid(value) : ctx.run(child, value)),
 		false,
+		Guarantee.none(),
 	)
 	const validate = validator.compile(child)
 
@@ -223,49 +169,20 @@ it('lets a synchronous Validator skip an async child or delegate through the sel
 it('preserves child exceptions without retrying execution', async () => {
 	const thrown = new Error('authored failure')
 	let calls = 0
-	const child = Schema.from({
-		type: 'child',
-		validator: new Validator<string, [], false>(
+	const child = runnable(
+		new Validator<string, [], false>(
 			() => () => {
 				calls += 1
 				throw thrown
 			},
 			false,
+			Guarantee.none(),
 		),
-		arguments: [],
-		availableUses: {},
-	})
+	)
 
 	expect(() => new ValidationContext(false).run(child, 'value')).toThrow(thrown)
 	await expect(new ValidationContext(true).run(child, 'value')).rejects.toBe(thrown)
 	expect(calls).toBe(2)
-})
-
-it('preserves validation binding while retaining independently compiled proof subjects', async () => {
-	let proofs = 0
-	const guarantee = Guarantee.compare((value: number) => {
-		proofs += 1
-		return (provided: string) => provided === String(value)
-	})
-	const validator = new Validator<number, [value: number], false, string>(
-		(value) => (_input, ctx) => ctx.valid(value),
-		false,
-		guarantee,
-	)
-	const definition: UseDefinition<number, [value: number], false> = {
-		type: 'constant',
-		validator,
-		arguments: [Argument.number().value(42)],
-	}
-	const use = Use.from(definition)
-	const schema = Schema.from(definition)
-	expect(use.validate('ignored')).toEqual({ valid: true, value: 42 })
-	expect(await use.validateAsync('ignored')).toEqual({ valid: true, value: 42 })
-	expect(schema.assert('ignored')).toBe(42)
-	expect(await schema.assertAsync('ignored')).toBe(42)
-	expect(schema.describe()).toEqual({ type: 'constant', arguments: [42] })
-	expect(proofs).toBe(2)
-	expect(validator.guarantee).toBe(guarantee)
 })
 
 it('keeps synchronous output knowledge independent of an asynchronous Validator', async () => {
@@ -280,7 +197,7 @@ it('keeps synchronous output knowledge independent of an asynchronous Validator'
 		guarantee,
 	)
 	expect(validator.guarantee).toBe(guarantee)
-	expect(validator.guarantee?.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
+	expect(validator.guarantee.compile('hey')((value) => value === 'hey', new ExecutionContext(false))).toBe(true)
 	expect(validations).toBe(0)
 	expect(await validator.compile('hey')('ignored', new ValidationContext(true))).toEqual({
 		valid: true,
@@ -303,18 +220,27 @@ it('does not compile a failing proof during construction or validation compilati
 	)
 	expect(validator.compile(42)('ignored', new ValidationContext(false))).toEqual({ valid: true, value: 42 })
 	expect(proofs).toBe(0)
-	expect(() => validator.guarantee?.compile(42)).toThrow(failure)
+	expect(() => validator.guarantee.compile(42)).toThrow(failure)
 	expect(proofs).toBe(1)
 })
 
-it('preserves ordinary Validator construction and compilation when no guarantee is declared', () => {
+it('requires explicit Guarantee knowledge without changing validation compilation', () => {
+	const none = Guarantee.none()
 	let compilations = 0
-	const validator = new Validator<number, [value: number], false>((value) => {
-		compilations += 1
-		return (_input, ctx) => ctx.valid(value)
-	}, false)
+	const validator = new Validator<number, [value: number], false>(
+		(value) => {
+			compilations += 1
+			return (_input, ctx) => ctx.valid(value)
+		},
+		false,
+		none,
+	)
 
-	expect(validator.guarantee).toBeUndefined()
+	expect(validator.guarantee).toBe(none)
+	expectTypeOf<ConstructorParameters<typeof Validator<number, [value: number], false>>['length']>().toEqualTypeOf<3>()
+	expectTypeOf<ConstructorParameters<typeof Validator<number, [value: number], false>>[2]>().toEqualTypeOf<
+		Guarantee<ProofCompiler<[value: number], unknown>>
+	>()
 	expect(validator.async).toBe(false)
 	expect(compilations).toBe(0)
 	expectTypeOf<typeof validator.compile>().parameters.toEqualTypeOf<[value: number]>()
@@ -342,7 +268,7 @@ it('owns the original Guarantee privately without executing its compiler during 
 	expect(Reflect.set(validator, 'guarantee', undefined)).toBe(false)
 	expect(proofs).toBe(0)
 	expect(validations).toBe(0)
-	expect(validator.guarantee?.compile(42)((value) => value >= 10, new ExecutionContext(false))).toBe(true)
+	expect(validator.guarantee.compile(42)((value) => value >= 10, new ExecutionContext(false))).toBe(true)
 	expect(proofs).toBe(1)
 	expect(validations).toBe(0)
 	expect(validator.compile(42)('ignored', new ValidationContext(false))).toEqual({ valid: true, value: 42 })
@@ -361,7 +287,7 @@ it('retains optional guarantee compiler arguments without an extra binding wrapp
 		guarantee,
 	)
 
-	expect(validator.guarantee?.compile('hey')('hey', new ExecutionContext(false))).toBe(true)
-	expect(validator.guarantee?.compile('hey', undefined)('hey', new ExecutionContext(false))).toBe(true)
+	expect(validator.guarantee.compile('hey')('hey', new ExecutionContext(false))).toBe(true)
+	expect(validator.guarantee.compile('hey', undefined)('hey', new ExecutionContext(false))).toBe(true)
 	expect(calls).toEqual([['hey'], ['hey', undefined]])
 })

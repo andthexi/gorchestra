@@ -1,19 +1,19 @@
-import { Argument, Rule } from '@gorchestra/schema'
 import type { RuleAuthoring } from '@gorchestra/schema'
+import { Argument, Guarantee, Rule } from '@gorchestra/schema'
 
-import { errMessage } from '../shared/arguments'
-import { lengthyType } from '../shared/arrays'
+import { lengthyType } from '../../utils/arrays'
+import { errMessage } from '../__arguments'
 
-type Args = [min: number, err?: string]
-
-type Authoring = <Value extends string | readonly unknown[]>(
-	...args: Args
-) => ReturnType<RuleAuthoring<Value, Args, false>>
-
-export const minimumLength = Rule.from<Authoring>({
+export const minimumLengthRule = Rule.from<
+	<Value extends string | readonly unknown[]>(
+		min: number,
+		err?: string,
+	) => ReturnType<RuleAuthoring<Value, [min: number, err?: string], false>>
+>({
 	label: 'Minimum length',
-	arguments: [Argument.number({ label: 'Minimum' }), errMessage],
 	async: false,
+	arguments: [Argument.number({ label: 'Minimum' }), errMessage],
+	guarantee: Guarantee.none(),
 	compile: (min: number, err?: string) => (value, ctx) => {
 		if (typeof value !== 'string' && !Array.isArray(value))
 			return ctx.invalid([{ path: [], messages: ['must be a string or an array'] }])
@@ -27,7 +27,7 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates string and list lengths with optional custom messages', () => {
-		const min = minimumLength.use('min')
+		const min = minimumLengthRule.use('min')
 		expect(min(3).validate('text')).toEqual({ valid: true, value: 'text' })
 		expect(min(2).validate('x')).toMatchObject({
 			valid: false,

@@ -3,10 +3,10 @@ import { v } from 'valleyed'
 import { ArgumentValue } from './argumentValues.js'
 import type { Acceptance } from './guarantees.js'
 import type { Language } from './languages.js'
-import { Schema } from './schemas.js'
 import type { SchemaDescription } from './schemas.js'
-import { assertPipe, catchValidationError } from './utils.js'
+import { Schema } from './schemas.js'
 import type { Metadata } from './utils.js'
+import { assertPipe, catchValidationError } from './utils.js'
 
 export type ArgumentDescription = Metadata & {
 	type: string
@@ -17,31 +17,19 @@ export type ArgumentDescription = Metadata & {
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export type ArgumentLanguage = Language<{}, {}>
 
-type ArgumentDefinition<Value, Description, Optional extends boolean> = {
-	type: string
-	optional: Optional
-	metadata: Metadata
-	kind: { type: 'primitive' } | { type: 'composite'; argument: { describe(): ArgumentDescription } }
-	describe: (value: Value) => Description
-	restore: (value: Description, language: ArgumentLanguage) => Value
-}
-
-type InbuiltArgumentFields<Value, Description, Optional extends boolean> = Metadata &
-	Omit<ArgumentDefinition<Value, Description, Optional>, 'type' | 'kind' | 'metadata' | 'describe' | 'restore'>
-
-type InbuiltArgumentDefinition<Value, Description, Optional extends boolean> =
-	| InbuiltArgumentFields<Value, Description, Optional>
-	| ([Optional] extends [false]
-			? Omit<InbuiltArgumentFields<Value, Description, Optional>, 'optional'> &
-					Partial<Pick<InbuiltArgumentFields<Value, Description, Optional>, 'optional'>>
-			: never)
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export class Argument<Value, Description = any, Optional extends boolean = false> {
 	declare readonly valueType: Value
-	readonly #definition: ArgumentDefinition<Value, Description, Optional>
+	readonly #definition
 
-	protected constructor(definition: ArgumentDefinition<Value, Description, Optional>) {
+	protected constructor(definition: {
+		type: string
+		optional: Optional
+		metadata: Metadata
+		kind: { type: 'primitive' } | { type: 'composite'; argument: { describe(): ArgumentDescription } }
+		bind: (value: Value) => ArgumentValue<Value, Description>
+		restore: (value: Description, language: ArgumentLanguage) => Value
+	}) {
 		this.#definition = {
 			...definition,
 			metadata: { ...definition.metadata },
@@ -49,13 +37,13 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 		}
 	}
 
-	static string(definition?: InbuiltArgumentDefinition<string, string, false>): Argument<string, string, false>
+	static string(definition?: Metadata & { optional?: false }): Argument<string, string, false>
 	static string<Optional extends boolean>(
-		definition: InbuiltArgumentDefinition<string, string, Optional>,
+		definition: Metadata &
+			({ optional: Optional } | ([Optional] extends [false] ? { optional?: Optional } : never)),
 	): Argument<string, string, Optional>
 	static string(
-		definition:
-			InbuiltArgumentDefinition<string, string, boolean> | InbuiltArgumentDefinition<string, string, false> = {},
+		definition: (Metadata & { optional?: boolean }) | (Metadata & { optional?: false }) = {},
 	): Argument<string, string, boolean> {
 		const { optional = false, ...metadata } = definition
 		return new Argument<string, string, boolean>({
@@ -63,18 +51,18 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) => assertPipe(v.string(), value),
+			bind: (value) => new ArgumentValue(value, (bound) => assertPipe(v.string(), bound)),
 			restore: (value) => assertPipe(v.string(), value),
 		})
 	}
 
-	static number(definition?: InbuiltArgumentDefinition<number, number, false>): Argument<number, number, false>
+	static number(definition?: Metadata & { optional?: false }): Argument<number, number, false>
 	static number<Optional extends boolean>(
-		definition: InbuiltArgumentDefinition<number, number, Optional>,
+		definition: Metadata &
+			({ optional: Optional } | ([Optional] extends [false] ? { optional?: Optional } : never)),
 	): Argument<number, number, Optional>
 	static number(
-		definition:
-			InbuiltArgumentDefinition<number, number, boolean> | InbuiltArgumentDefinition<number, number, false> = {},
+		definition: (Metadata & { optional?: boolean }) | (Metadata & { optional?: false }) = {},
 	): Argument<number, number, boolean> {
 		const { optional = false, ...metadata } = definition
 		return new Argument<number, number, boolean>({
@@ -82,19 +70,18 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) => assertPipe(v.number(), value),
+			bind: (value) => new ArgumentValue(value, (bound) => assertPipe(v.number(), bound)),
 			restore: (value) => assertPipe(v.number(), value),
 		})
 	}
 
-	static boolean(definition?: InbuiltArgumentDefinition<boolean, boolean, false>): Argument<boolean, boolean, false>
+	static boolean(definition?: Metadata & { optional?: false }): Argument<boolean, boolean, false>
 	static boolean<Optional extends boolean>(
-		definition: InbuiltArgumentDefinition<boolean, boolean, Optional>,
+		definition: Metadata &
+			({ optional: Optional } | ([Optional] extends [false] ? { optional?: Optional } : never)),
 	): Argument<boolean, boolean, Optional>
 	static boolean(
-		definition:
-			| InbuiltArgumentDefinition<boolean, boolean, boolean>
-			| InbuiltArgumentDefinition<boolean, boolean, false> = {},
+		definition: (Metadata & { optional?: boolean }) | (Metadata & { optional?: false }) = {},
 	): Argument<boolean, boolean, boolean> {
 		const { optional = false, ...metadata } = definition
 		return new Argument<boolean, boolean, boolean>({
@@ -102,24 +89,52 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) => assertPipe(v.boolean(), value),
+			bind: (value) => new ArgumentValue(value, (bound) => assertPipe(v.boolean(), bound)),
 			restore: (value) => assertPipe(v.boolean(), value),
 		})
 	}
 
+	static literal(
+		definition?: Metadata & { optional?: false },
+	): Argument<string | number | boolean | null, string | number | boolean | null, false>
+	static literal<Optional extends boolean>(
+		definition: Metadata &
+			({ optional: Optional } | ([Optional] extends [false] ? { optional?: Optional } : never)),
+	): Argument<string | number | boolean | null, string | number | boolean | null, Optional>
+	static literal(
+		definition: (Metadata & { optional?: boolean }) | (Metadata & { optional?: false }) = {},
+	): Argument<string | number | boolean | null, string | number | boolean | null, boolean> {
+		const { optional = false, ...metadata } = definition
+
+		const pipe = v.or([
+			v.string(),
+			v.number().pipe(v.custom<number>((value) => Number.isFinite(value), 'must be finite')),
+			v.boolean(),
+			v.null(),
+		])
+
+		return new Argument<string | number | boolean | null, string | number | boolean | null, boolean>({
+			type: 'literal',
+			optional,
+			metadata,
+			kind: { type: 'primitive' },
+			bind: (value) => new ArgumentValue(value, (bound) => assertPipe(pipe, bound)),
+			restore: (value) => assertPipe(pipe, value),
+		})
+	}
+
 	static schema<Value = unknown, Async extends boolean = false>(
-		definition?: InbuiltArgumentDefinition<Schema<Value, Record<never, never>, Async>, SchemaDescription, false>,
+		definition?: Metadata & { optional?: false },
 	): Argument<Schema<Value, Record<never, never>, Async>, SchemaDescription, false>
 	static schema<Value = unknown, Async extends boolean = false>(
-		definition: InbuiltArgumentDefinition<Schema<Value, Record<never, never>, Async>, SchemaDescription, true>,
+		definition: Metadata & { optional: true },
 	): Argument<Schema<Value, Record<never, never>, Async>, SchemaDescription, true>
 	static schema<Value = unknown, Async extends boolean = false, Optional extends boolean = boolean>(
-		definition: InbuiltArgumentDefinition<Schema<Value, Record<never, never>, Async>, SchemaDescription, Optional>,
+		definition: Metadata &
+			({ optional: Optional } | ([Optional] extends [false] ? { optional?: Optional } : never)),
 	): Argument<Schema<Value, Record<never, never>, Async>, SchemaDescription, Optional>
 	static schema<Value = unknown, Async extends boolean = false>(
-		definition:
-			| InbuiltArgumentDefinition<Schema<Value, Record<never, never>, Async>, SchemaDescription, boolean>
-			| InbuiltArgumentDefinition<Schema<Value, Record<never, never>, Async>, SchemaDescription, false> = {},
+		definition: (Metadata & { optional?: boolean }) | (Metadata & { optional?: false }) = {},
 	): Argument<Schema<Value, Record<never, never>, Async>, SchemaDescription, boolean> {
 		const { optional = false, ...metadata } = definition
 		return new Argument<Schema<Value, Record<never, never>, Async>, SchemaDescription, boolean>({
@@ -127,11 +142,13 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'primitive' },
-			describe: (value) =>
-				assertPipe(
-					v.instanceOf(Schema as unknown as new () => Schema<unknown, Record<never, never>, boolean>),
-					value,
-				).describe(),
+			bind: (value) =>
+				new ArgumentValue(value, (bound) =>
+					assertPipe(
+						v.instanceOf(Schema as unknown as new () => Schema<unknown, Record<never, never>, boolean>),
+						bound,
+					).describe(),
+				),
 			restore: (value, language) =>
 				language.restore(value) as Schema<Value, Record<never, never>, Async, Acceptance<unknown>>,
 		})
@@ -139,17 +156,16 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 
 	static record<Value, Description, ChildOptional extends boolean>(
 		argument: Argument<Value, Description, ChildOptional>,
-		definition?: InbuiltArgumentDefinition<Record<string, Value>, Record<string, Description>, false>,
+		definition?: Metadata & { optional?: false },
 	): Argument<Record<string, Value>, Record<string, Description>, false>
 	static record<Value, Description, ChildOptional extends boolean, Optional extends boolean>(
 		argument: Argument<Value, Description, ChildOptional>,
-		definition: InbuiltArgumentDefinition<Record<string, Value>, Record<string, Description>, Optional>,
+		definition: Metadata &
+			({ optional: Optional } | ([Optional] extends [false] ? { optional?: Optional } : never)),
 	): Argument<Record<string, Value>, Record<string, Description>, Optional>
 	static record<Value, Description, ChildOptional extends boolean>(
 		argument: Argument<Value, Description, ChildOptional>,
-		definition:
-			| InbuiltArgumentDefinition<Record<string, Value>, Record<string, Description>, boolean>
-			| InbuiltArgumentDefinition<Record<string, Value>, Record<string, Description>, false> = {},
+		definition: (Metadata & { optional?: boolean }) | (Metadata & { optional?: false }) = {},
 	): Argument<Record<string, Value>, Record<string, Description>, boolean> {
 		const { optional = false, ...metadata } = definition
 		return new Argument<Record<string, Value>, Record<string, Description>, boolean>({
@@ -157,38 +173,29 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'composite', argument },
-			describe: (value) =>
-				assertPipe(
-					v.record(
-						v.string(),
-						catchValidationError((value: Value) => argument.value(value).describe()),
-					),
-					value,
-				),
-			restore: (value, restoreSchema) =>
-				assertPipe(
-					v.record(
-						v.string(),
-						catchValidationError((value: Description) => argument.restore(value, restoreSchema)),
-					),
-					value,
-				),
+			bind: (value) => {
+				const children = mapArgumentRecord(value, (child) => argument.value(child))
+				return new ArgumentValue<Record<string, Value>, Record<string, Description>>(
+					Object.fromEntries(Object.entries(children).map(([key, child]) => [key, child.value])),
+					() => mapArgumentRecord(children, (child) => child.describe()),
+				)
+			},
+			restore: (value, language) => mapArgumentRecord(value, (child) => argument.restore(child, language)),
 		})
 	}
 
 	static list<Value, Description, ChildOptional extends boolean>(
 		argument: Argument<Value, Description, ChildOptional>,
-		definition?: InbuiltArgumentDefinition<readonly Value[], readonly Description[], false>,
+		definition?: Metadata & { optional?: false },
 	): Argument<readonly Value[], readonly Description[], false>
 	static list<Value, Description, ChildOptional extends boolean, Optional extends boolean>(
 		argument: Argument<Value, Description, ChildOptional>,
-		definition: InbuiltArgumentDefinition<readonly Value[], readonly Description[], Optional>,
+		definition: Metadata &
+			({ optional: Optional } | ([Optional] extends [false] ? { optional?: Optional } : never)),
 	): Argument<readonly Value[], readonly Description[], Optional>
 	static list<Value, Description, ChildOptional extends boolean>(
 		argument: Argument<Value, Description, ChildOptional>,
-		definition:
-			| InbuiltArgumentDefinition<readonly Value[], readonly Description[], boolean>
-			| InbuiltArgumentDefinition<readonly Value[], readonly Description[], false> = {},
+		definition: (Metadata & { optional?: boolean }) | (Metadata & { optional?: false }) = {},
 	): Argument<readonly Value[], readonly Description[], boolean> {
 		const { optional = false, ...metadata } = definition
 		return new Argument<readonly Value[], readonly Description[], boolean>({
@@ -196,13 +203,14 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 			optional,
 			metadata,
 			kind: { type: 'composite', argument },
-			describe: (value) =>
-				assertPipe(v.array(catchValidationError((value: Value) => argument.value(value).describe())), value),
-			restore: (value, restoreSchema) =>
-				assertPipe(
-					v.array(catchValidationError((value: Description) => argument.restore(value, restoreSchema))),
-					value,
-				),
+			bind: (value) => {
+				const children = mapArgumentArray(value, (child: Value) => argument.value(child))
+				return new ArgumentValue<readonly Value[], readonly Description[]>(
+					children.map((c) => c.value),
+					() => mapArgumentArray(children, (child) => child.describe()),
+				)
+			},
+			restore: (value, language) => mapArgumentArray(value, (child) => argument.restore(child, language)),
 		})
 	}
 
@@ -211,7 +219,7 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 	}
 
 	value(value: Value): ArgumentValue<Value, Description> {
-		return new ArgumentValue(value, (value) => this.#definition.describe(value))
+		return this.#definition.bind(value)
 	}
 
 	restore(describedValue: Description, language: ArgumentLanguage): Value {
@@ -231,8 +239,16 @@ export class Argument<Value, Description = any, Optional extends boolean = false
 	}
 }
 
+const mapArgumentRecord = <Value, Output>(value: Record<string, Value>, mapValue: (value: Value) => Output) =>
+	assertPipe(v.record(v.string(), catchValidationError(mapValue)), value)
+
+const mapArgumentArray = <Value, Output>(value: readonly Value[], mapValue: (value: Value) => Output) =>
+	assertPipe(v.array(catchValidationError(mapValue)), value)
+
 if (import.meta.vitest) {
+	const { Guarantee } = await import('./guarantees.js')
 	const { expect, expectTypeOf, it } = import.meta.vitest
+	type LiteralValue = ReturnType<typeof Argument.literal>['valueType']
 
 	it('preserves string argument optionality and metadata', () => {
 		const implicit = Argument.string()
@@ -266,6 +282,62 @@ if (import.meta.vitest) {
 		expect(configured.describe().label).toBe('Configured')
 	})
 
+	it('preserves literal Argument optionality and metadata', () => {
+		const implicit = Argument.literal()
+		const required = Argument.literal({ optional: false })
+		const optional = Argument.literal({ optional: true, label: 'Expected value' })
+		const definition: Metadata & { optional: boolean } = {
+			optional: Boolean('configured'),
+			label: 'Configured',
+		}
+		const configured = Argument.literal(definition)
+
+		expectTypeOf<typeof implicit>().toEqualTypeOf<Argument<LiteralValue, LiteralValue, false>>()
+		expectTypeOf<typeof required.optional>().toEqualTypeOf<false>()
+		expectTypeOf<typeof optional.optional>().toEqualTypeOf<true>()
+		expectTypeOf<typeof configured.optional>().toEqualTypeOf<boolean>()
+		expectTypeOf<typeof optional.valueType>().toEqualTypeOf<LiteralValue>()
+		expect([implicit.optional, required.optional, optional.optional]).toEqual([false, false, true])
+		expect(optional.describe()).toEqual({
+			type: 'literal',
+			optional: true,
+			label: 'Expected value',
+			kind: { type: 'primitive' },
+		})
+		definition.optional = false
+		definition.label = 'Changed'
+		expect(configured.optional).toBe(true)
+		expect(configured.describe().label).toBe('Configured')
+	})
+
+	it('describes and restores literal values through native union validation', async () => {
+		const { Language } = await import('./languages.js')
+		const language = Language.from({ types: {}, codecs: {} })
+		for (const argument of [Argument.literal(), Argument.literal({ optional: true })]) {
+			for (const value of ['hello', '', 2, 0, -0, -2, 3.5, Number.MAX_VALUE, true, false, null]) {
+				const bound = argument.value(value)
+				expect(bound.value).toBe(value)
+				expect(bound.describe()).toBe(value)
+				expect(argument.restore(value, language)).toBe(value)
+			}
+		}
+	})
+
+	it('keeps literal binding lazy but validates descriptions and restoration', async () => {
+		const { Language } = await import('./languages.js')
+		const { ValidationError } = await import('./validators.js')
+		const language = Language.from({ types: {}, codecs: {} })
+		for (const argument of [Argument.literal(), Argument.literal({ optional: true })]) {
+			for (const value of [undefined, NaN, Infinity, -Infinity, [], {}, new Date(0), 1n]) {
+				const forged = value as unknown as LiteralValue
+				const bound = argument.value(forged)
+				expect(bound.value).toBe(value)
+				expect(() => bound.describe()).toThrow(ValidationError)
+				expect(() => argument.restore(forged, language)).toThrow(ValidationError)
+			}
+		}
+	})
+
 	it('preserves number and boolean factory optionality', async () => {
 		const { Language } = await import('./languages.js')
 		const language = Language.from({ types: {}, codecs: {} })
@@ -275,7 +347,7 @@ if (import.meta.vitest) {
 		const truth = Argument.boolean()
 		const truthRequired = Argument.boolean({ optional: false })
 		const truthOptional = Argument.boolean({ optional: true, label: 'Truth' })
-		const definition: InbuiltArgumentDefinition<number, number, boolean> = { optional: Boolean('configured') }
+		const definition: Metadata & { optional: boolean } = { optional: Boolean('configured') }
 		const configured = Argument.number(definition)
 
 		expectTypeOf<typeof numeric>().toEqualTypeOf<Argument<number, number, false>>()
@@ -300,7 +372,11 @@ if (import.meta.vitest) {
 		const { Validator } = await import('./validators.js')
 		const child = Schema.from({
 			type: 'child',
-			validator: new Validator<string, [], false>(() => (value, ctx) => ctx.valid(String(value)), false),
+			validator: new Validator<string, [], false>(
+				() => (value, ctx) => ctx.valid(String(value)),
+				false,
+				Guarantee.none(),
+			),
 			arguments: [],
 			availableUses: {},
 		})
@@ -308,11 +384,7 @@ if (import.meta.vitest) {
 		const required = Argument.schema<string>({ optional: false })
 		const optional = Argument.schema<string>({ optional: true, label: 'Schema' })
 		const asyncOptional = Argument.schema<string, true>({ optional: true })
-		const definition: InbuiltArgumentDefinition<
-			Schema<string, Record<never, never>, false>,
-			SchemaDescription,
-			boolean
-		> = { optional: Boolean('configured') }
+		const definition: Metadata & { optional: boolean } = { optional: Boolean('configured') }
 		const configured = Argument.schema<string>(definition)
 		const items = Argument.list(optional)
 		const requiredItems = Argument.list(optional, { optional: false })
