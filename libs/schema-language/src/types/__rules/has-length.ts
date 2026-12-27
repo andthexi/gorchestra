@@ -4,7 +4,7 @@ import { Argument, Guarantee, Rule } from '@gorchestra/schema'
 import { lengthyType } from '../../utils/arrays'
 import { errMessage } from '../__arguments'
 
-export const hasLength = Rule.from<
+export const hasLengthRule = Rule.from<
 	<Value extends string | readonly unknown[]>(
 		length: number,
 		err?: string,
@@ -34,14 +34,14 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('accepts strings and lists with the exact length', () => {
-		const has = hasLength.use('has')
+		const has = hasLengthRule.use('has')
 		expect(has(3).validate('abc')).toEqual({ valid: true, value: 'abc' })
 		expect(has(2).validate(['one', 'two'])).toEqual({ valid: true, value: ['one', 'two'] })
 		expect(has(0).validate([])).toEqual({ valid: true, value: [] })
 	})
 
 	it('rejects shorter or longer values with default or custom messages', () => {
-		const has = hasLength.use('has')
+		const has = hasLengthRule.use('has')
 		expect(has(2).validate('a')).toMatchObject({
 			valid: false,
 			error: { errors: [{ path: [], messages: ['must contain exactly 2 characters'] }] },

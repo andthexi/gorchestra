@@ -18,7 +18,7 @@ const schema = s.object({
 	nullableName: s.nullable(s.string()),
 	nullishName: s.nullish(s.string()),
 	tags: s.list(s.string()).min(1),
-	location: s.tuple([s.string(), s.number()] as const),
+	location: s.tuple([s.string(), s.number().gte(0).int()] as const),
 })
 
 schema.assert({
@@ -54,7 +54,7 @@ schema.assert({
 | `tuple(elements)`               | An array matching the declared positional contracts and exact length.                                                    |
 | `object(fields)`                | A non-null, non-array object whose declared fields satisfy their contracts.                                              |
 
-Is and In preserve matching inputs; positive and negative zero compare equal. `min(minimum, message?)`, `max(maximum, message?)`, and `has(length, message?)` are available on strings and lists; they require lengths of at least `minimum`, at most `maximum`, and exactly `length`, respectively.
+Is and In preserve matching inputs; positive and negative zero compare equal. `min(minimum, message?)`, `max(maximum, message?)`, and `has(length, message?)` are available on strings and lists; they require lengths of at least `minimum`, at most `maximum`, and exactly `length`, respectively. Number supports `gt(threshold, message?)`, `gte(threshold, message?)`, `lt(threshold, message?)`, and `lte(threshold, message?)`. `int(message?)` accepts finite integer-valued numbers using `Number.isInteger`.
 
 All concrete Types and Rules currently declare `Guarantee.none()`, so this catalog supplies no proof knowledge for compatibility comparisons. See the [Schema framework documentation](../schema/README.md) for Guarantee semantics.
 

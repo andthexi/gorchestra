@@ -4,7 +4,7 @@ import { Argument, Guarantee, Rule } from '@gorchestra/schema'
 import { lengthyType } from '../../utils/arrays'
 import { errMessage } from '../__arguments'
 
-export const minimumLength = Rule.from<
+export const minimumLengthRule = Rule.from<
 	<Value extends string | readonly unknown[]>(
 		min: number,
 		err?: string,
@@ -27,7 +27,7 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('validates string and list lengths with optional custom messages', () => {
-		const min = minimumLength.use('min')
+		const min = minimumLengthRule.use('min')
 		expect(min(3).validate('text')).toEqual({ valid: true, value: 'text' })
 		expect(min(2).validate('x')).toMatchObject({
 			valid: false,

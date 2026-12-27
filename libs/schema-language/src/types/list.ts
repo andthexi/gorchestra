@@ -4,28 +4,23 @@ import { Argument, Guarantee, Type } from '@gorchestra/schema'
 import type { ArrayDescriptors } from '../utils/arrays.js'
 import { arrayIndexValue } from '../utils/arrays.js'
 import { collectChildren } from '../utils/composite.js'
-import { hasLength } from './__rules/has-length.js'
-import { maximumLength } from './__rules/maximum-length.js'
-import { minimumLength } from './__rules/minimum-length.js'
+import { hasLengthRule } from './__rules/has-length.js'
+import { maximumLengthRule } from './__rules/maximum-length.js'
+import { minimumLengthRule } from './__rules/minimum-length.js'
+
+const rules = { min: minimumLengthRule, max: maximumLengthRule, has: hasLengthRule }
 
 export const listType = Type.composite<
 	<Value, Async extends boolean>(
 		element: SchemaInstance<Value, Record<never, never>, Async>,
-	) => ReturnType<
-		TypeAuthoring<
-			Value[],
-			[element: typeof element],
-			Async,
-			{ min: typeof minimumLength; max: typeof maximumLength; has: typeof hasLength }
-		>
-	>
+	) => ReturnType<TypeAuthoring<Value[], [element: typeof element], Async, typeof rules>>
 >(
 	{
 		label: 'List',
 		async: false,
 		arguments: [Argument.schema<unknown, boolean>({ label: 'Element schema' })],
 		guarantee: Guarantee.none(),
-		rules: { min: minimumLength, max: maximumLength, has: hasLength },
+		rules,
 		compile:
 			<Value, Async extends boolean>(element: SchemaInstance<Value, Record<never, never>, Async>) =>
 			(value, execution) => {

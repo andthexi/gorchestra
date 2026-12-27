@@ -2,23 +2,18 @@ import type { TypeAuthoring } from '@gorchestra/schema'
 import { Guarantee, Type } from '@gorchestra/schema'
 
 import { errMessage } from '../__arguments'
-import { hasLength } from '../__rules/has-length'
-import { maximumLength } from '../__rules/maximum-length'
-import { minimumLength } from '../__rules/minimum-length'
+import { hasLengthRule } from '../__rules/has-length'
+import { maximumLengthRule } from '../__rules/maximum-length'
+import { minimumLengthRule } from '../__rules/minimum-length'
 
-export const stringType = Type.from<
-	TypeAuthoring<
-		string,
-		[err?: string],
-		false,
-		{ min: typeof minimumLength; max: typeof maximumLength; has: typeof hasLength }
-	>
->({
+const rules = { min: minimumLengthRule, max: maximumLengthRule, has: hasLengthRule }
+
+export const stringType = Type.from<TypeAuthoring<string, [err?: string], false, typeof rules>>({
 	label: 'String',
 	async: false,
 	arguments: [errMessage],
 	guarantee: Guarantee.none(),
-	rules: { min: minimumLength, max: maximumLength, has: hasLength },
+	rules,
 	compile:
 		(err = 'is not a string') =>
 		(value, ctx) =>

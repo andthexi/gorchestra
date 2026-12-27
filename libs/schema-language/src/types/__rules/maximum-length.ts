@@ -4,7 +4,7 @@ import { Argument, Guarantee, Rule } from '@gorchestra/schema'
 import { lengthyType } from '../../utils/arrays'
 import { errMessage } from '../__arguments'
 
-export const maximumLength = Rule.from<
+export const maximumLengthRule = Rule.from<
 	<Value extends string | readonly unknown[]>(
 		maximum: number,
 		err?: string,
@@ -27,14 +27,14 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('accepts strings and lists at or below the maximum length', () => {
-		const max = maximumLength.use('max')
+		const max = maximumLengthRule.use('max')
 		expect(max(3).validate('abc')).toEqual({ valid: true, value: 'abc' })
 		expect(max(2).validate(['one', 'two'])).toEqual({ valid: true, value: ['one', 'two'] })
 		expect(max(0).validate('')).toEqual({ valid: true, value: '' })
 	})
 
 	it('rejects strings and lists above the maximum with default or custom messages', () => {
-		const max = maximumLength.use('max')
+		const max = maximumLengthRule.use('max')
 		expect(max(2).validate('abc')).toMatchObject({
 			valid: false,
 			error: { errors: [{ path: [], messages: ['must contain 2 or fewer characters'] }] },
