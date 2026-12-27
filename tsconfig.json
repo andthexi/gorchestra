@@ -22,6 +22,7 @@
 		{ "path": "./libs/nodes" },
 		{ "path": "./libs/engine" },
 		{ "path": "./libs/schema" },
+		{ "path": "./libs/guarantee" },
 		{ "path": "./libs/schema-language" },
 		{ "path": "./libs/sources/inmemory" }
 	]

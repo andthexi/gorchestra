@@ -37,6 +37,7 @@ The `libs/` tree contains workspace packages that implement Gorchestra source su
 
 - `libs/core/AGENTS.md` — the deprecated Core package, documented in `docs/core`; excluded from this cleanup, with existing quality-gate coverage retained.
 - `libs/schema/AGENTS.md` — the generic author-authored Schema framework with authoritative validator outputs, documented in [Schema context](../docs/schema/CONTEXT.md); test with `pnpm --filter @gorchestra/schema test`.
+- `libs/guarantee/AGENTS.md` — experimental domain/effect/Guarantee design (`@gorchestra/guarantee`), documented in its [package README](guarantee/README.md); test with `pnpm --filter @gorchestra/guarantee test`.
 - `libs/schema-language/AGENTS.md` — higher-level shared Gorchestra Types and Rules (`@gorchestra/schema-language`), documented in its [package README](schema-language/README.md); test with `pnpm --filter @gorchestra/schema-language test`.
 - `libs/nodes/AGENTS.md` — the Nodes authoring and shared Source-contract package, documented in `docs/nodes`; runtime module tests and ordinary TypeScript checking.
 - `libs/engine/AGENTS.md` — Engine Store/lifecycle package; same-process transactions, fenced checkpoints, continuous consumers, pause/resume, child joins and retained-history recovery.

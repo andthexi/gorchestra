@@ -31,6 +31,7 @@ This root AGENTS.md is the project-wide DOX rail: it gives repo-wide instruction
 
 - **Core** is the deprecated Portfolio-level orchestration package in `libs/core`, documented in `docs/core`; neither subtree is authorized for changes in this effort.
 - **Schema** is the reusable authored validation building block in `libs/schema`, documented in `docs/schema`. Successful validator outputs are authoritative, and composite Types propagate child outputs.
+- **Guarantee** is the experimental set-theoretic comparison package in `libs/guarantee`; its package README owns implemented domain/effect contracts and unimplemented integration boundaries.
 - **Schema language** is the higher-level shared Gorchestra Type and Rule catalog in `libs/schema-language`; its package README owns its usage and status.
 - **Nodes** is the reusable package boundary for authored executable Nodes and explicit Source/Package acquisition, bootstrapped in `libs/nodes` and documented in `docs/nodes`; its package README records implementation status.
 - **Engine** owns Calls, Rounds, the Store contract and execution lifecycle in `libs/engine`; its package guidance records implementation status and unimplemented lifecycle boundaries.
