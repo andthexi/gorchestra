@@ -1,5 +1,5 @@
 import type { SchemaValue, TypeAuthoring, ValidatorFn } from '@gorchestra/schema'
-import { Argument, Type } from '@gorchestra/schema'
+import { Argument, Guarantee, Type } from '@gorchestra/schema'
 
 import type { ChildSchema } from '../utils/composite.js'
 import { childArgument, collectChildren } from '../utils/composite.js'
@@ -33,7 +33,7 @@ export const objectType = Type.composite<
 	{
 		label: 'Object',
 		async: false,
-		rules: {},
+		guarantee: Guarantee.none(),
 		arguments: [Argument.record(childArgument, { label: 'Field schemas' })],
 		compile:
 			<const Fields extends Record<string, ChildSchema>>(

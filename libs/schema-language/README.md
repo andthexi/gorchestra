@@ -42,7 +42,9 @@ schema.assert({
 | `tuple(elements)`        | An array matching the declared positional contracts and exact length.                                                |
 | `object(fields)`         | A non-null, non-array object whose declared fields satisfy their contracts.                                          |
 
-Is and In preserve matching inputs; positive and negative zero compare equal. `min(minimum, message?)` is available on strings and lists and requires a length of at least `minimum`.
+Is and In preserve matching inputs; positive and negative zero compare equal. `min(minimum, message?)`, `max(maximum, message?)`, and `has(length, message?)` are available on strings and lists; they require lengths of at least `minimum`, at most `maximum`, and exactly `length`, respectively.
+
+All concrete Types and Rules currently declare `Guarantee.none()`, so this catalog supplies no proof knowledge for compatibility comparisons. See the [Schema framework documentation](../schema/README.md) for Guarantee semantics.
 
 Object, List, and Tuple return fresh ordinary containers of validated fields/items. Object projects only declared fields; arrays contain only validated indexed items. Extras, symbols, source prototypes, property attributes, and frozen/sealed/non-extensible state are not copied. Declared accessors are read once per input snapshot; array holes are validated as `undefined`. No preservation option is exposed.
 

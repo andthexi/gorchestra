@@ -1,5 +1,5 @@
 import type { RuleAuthoring } from '@gorchestra/schema'
-import { Argument, Rule } from '@gorchestra/schema'
+import { Argument, Guarantee, Rule } from '@gorchestra/schema'
 
 import { lengthyType } from '../../utils/arrays'
 import { errMessage } from '../__arguments'
@@ -11,8 +11,9 @@ export const minimumLength = Rule.from<
 	) => ReturnType<RuleAuthoring<Value, [min: number, err?: string], false>>
 >({
 	label: 'Minimum length',
-	arguments: [Argument.number({ label: 'Minimum' }), errMessage],
 	async: false,
+	arguments: [Argument.number({ label: 'Minimum' }), errMessage],
+	guarantee: Guarantee.none(),
 	compile: (min: number, err?: string) => (value, ctx) => {
 		if (typeof value !== 'string' && !Array.isArray(value))
 			return ctx.invalid([{ path: [], messages: ['must be a string or an array'] }])

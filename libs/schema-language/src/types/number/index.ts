@@ -1,12 +1,13 @@
 import type { TypeAuthoring } from '@gorchestra/schema'
-import { Type } from '@gorchestra/schema'
+import { Guarantee, Type } from '@gorchestra/schema'
 
 import { errMessage } from '../__arguments'
 
 export const numberType = Type.from<TypeAuthoring<number, [err?: string], false, Record<never, never>>>({
 	label: 'Number',
-	arguments: [errMessage],
 	async: false,
+	guarantee: Guarantee.none(),
+	arguments: [errMessage],
 	compile:
 		(err = 'is not a number') =>
 		(value, ctx) =>

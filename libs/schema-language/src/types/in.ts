@@ -1,5 +1,5 @@
 import type { TypeAuthoring } from '@gorchestra/schema'
-import { Type } from '@gorchestra/schema'
+import { Guarantee, Type } from '@gorchestra/schema'
 
 import type { LiteralValue } from './__arguments.js'
 import { errMessage, literalValues } from './__arguments.js'
@@ -11,8 +11,9 @@ export const inType = Type.from<
 	) => ReturnType<TypeAuthoring<Values[number], [values: Values, err?: string], false, Record<never, never>>>
 >({
 	label: 'In',
-	arguments: [literalValues, errMessage],
 	async: false,
+	guarantee: Guarantee.none(),
+	arguments: [literalValues, errMessage],
 	compile:
 		<const Values extends readonly LiteralValue[]>(values: Values, err = 'is not an allowed value') =>
 		(value, ctx) =>

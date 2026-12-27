@@ -1,5 +1,5 @@
 import type { SchemaValue, TypeAuthoring } from '@gorchestra/schema'
-import { Argument, Type } from '@gorchestra/schema'
+import { Argument, Guarantee, Type } from '@gorchestra/schema'
 
 import type { ArrayDescriptors } from '../utils/arrays.js'
 import { arrayIndexValue } from '../utils/arrays.js'
@@ -35,6 +35,7 @@ export const tupleType = Type.composite<
 	{
 		label: 'Tuple',
 		async: false,
+		guarantee: Guarantee.none(),
 		arguments: [Argument.list(childArgument, { label: 'Element schemas' })],
 		compile:
 			<const Elements extends readonly ChildSchema[]>(elements: Elements) =>

@@ -1,12 +1,13 @@
 import type { TypeAuthoring } from '@gorchestra/schema'
-import { Type } from '@gorchestra/schema'
+import { Guarantee, Type } from '@gorchestra/schema'
 
 import { errMessage } from './__arguments.js'
 
 export const booleanType = Type.from<TypeAuthoring<boolean, [err?: string], false, Record<never, never>>>({
 	label: 'Boolean',
-	arguments: [errMessage],
 	async: false,
+	guarantee: Guarantee.none(),
+	arguments: [errMessage],
 	compile:
 		(err = 'is not a boolean') =>
 		(value, ctx) =>
