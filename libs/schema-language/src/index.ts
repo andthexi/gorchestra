@@ -4,6 +4,7 @@ import { devalueCodec } from './codecs/devalue.js'
 import { jsonCodec } from './codecs/json.js'
 import { booleanType } from './types/boolean.js'
 import { defaultType } from './types/default.js'
+import { discriminateType } from './types/discriminate.js'
 import { inType } from './types/in.js'
 import { isType } from './types/is.js'
 import { listType } from './types/list'
@@ -30,6 +31,7 @@ export const language = Language.from({
 		nullish: nullishType,
 		default: defaultType,
 		record: recordType,
+		discriminate: discriminateType,
 		is: isType,
 		in: inType,
 		list: listType,
@@ -58,6 +60,7 @@ if (import.meta.vitest) {
 			'nullish',
 			'default',
 			'record',
+			'discriminate',
 			'is',
 			'in',
 			'list',
@@ -74,6 +77,7 @@ if (import.meta.vitest) {
 			nullish: nullishType.describe(),
 			default: defaultType.describe(),
 			record: recordType.describe(),
+			discriminate: discriminateType.describe(),
 			is: isType.describe(),
 			in: inType.describe(),
 			list: listType.describe(),

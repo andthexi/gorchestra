@@ -38,6 +38,18 @@ schema.assert({
 })
 ```
 
+Discriminate selects one Schema using an object’s discriminant:
+
+```ts
+const event = s.discriminate('kind', {
+	person: s.object({ kind: s.is('person'), name: s.string() }),
+	score: s.object({ kind: s.is('score'), points: s.number() }),
+})
+
+event.assert({ kind: 'person', name: 'Ada' })
+event.assert({ kind: 'score', points: 98 })
+```
+
 ## Types and Rules
 
 | Factory                          | Concrete validation                                                                                                      |
@@ -51,6 +63,7 @@ schema.assert({
 | `nullish(schema)`                | Accepts `null`, `undefined`, or validates with the child schema; the output type includes both sentinels.                |
 | `default(schema, defaultValue)`  | Uses a string, finite number, boolean, or null default only when input is `undefined`, then validates it with the child. |
 | `record(keySchema, valueSchema)` | Validates own enumerable string keys and values, applies validated key outputs, and rejects key collisions.              |
+| `discriminate(key, schemas)`     | Requires an own string discriminant matching an own Schema entry, then validates the whole object with that Schema.      |
 | `is(expected, message?)`         | One string, number, boolean, or null constant, compared with `===`; infers its singleton Value.                          |
 | `in(values, message?)`           | Any listed constant, compared with `===`; infers the member union. An empty list always fails and has Value `never`.     |
 | `list(element)`                  | An array whose indexed items satisfy the element contract.                                                               |
@@ -62,6 +75,8 @@ Is and In preserve matching inputs; positive and negative zero compare equal. `m
 All concrete Types and Rules currently declare `Guarantee.none()`, so this catalog supplies no proof knowledge for compatibility comparisons. See the [Schema framework documentation](../schema/README.md) for Guarantee semantics.
 
 Object, List, Record, and Tuple return fresh ordinary containers of validated fields/items. Object projects only declared fields; Record validates each own enumerable string-keyed entry; arrays contain only validated indexed items. Extras, symbols, source prototypes, property attributes, and frozen/sealed/non-extensible state are not copied. Declared accessors are read once per input snapshot; array holes are validated as `undefined`. No preservation option is exposed.
+
+Discriminate rejects null, arrays, and other non-objects. The discriminant must be an own property; inherited properties do not select a variant. Its value must be a string, without coercion, naming an own entry in the Schema record. Missing, non-string, or unknown discriminants produce diagnostics at `[key]`. Only the selected Schema runs; its output and diagnostic paths are preserved, with no additional projection or discriminant reinsertion. The output type is the union of registered Schema outputs. The Type is async when any registered Schema is async, even if a particular input selects a sync variant. An empty Schema record accepts no inputs.
 
 ## Codecs
 
