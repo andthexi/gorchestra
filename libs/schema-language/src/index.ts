@@ -3,6 +3,7 @@ import { Language } from '@gorchestra/schema'
 import { devalueCodec } from './codecs/devalue.js'
 import { jsonCodec } from './codecs/json.js'
 import { booleanType } from './types/boolean.js'
+import { defaultType } from './types/default.js'
 import { inType } from './types/in.js'
 import { isType } from './types/is.js'
 import { listType } from './types/list'
@@ -26,6 +27,7 @@ export const language = Language.from({
 		optional: optionalType,
 		nullable: nullableType,
 		nullish: nullishType,
+		default: defaultType,
 		is: isType,
 		in: inType,
 		list: listType,
@@ -52,6 +54,7 @@ if (import.meta.vitest) {
 			'optional',
 			'nullable',
 			'nullish',
+			'default',
 			'is',
 			'in',
 			'list',
@@ -66,6 +69,7 @@ if (import.meta.vitest) {
 			optional: optionalType.describe(),
 			nullable: nullableType.describe(),
 			nullish: nullishType.describe(),
+			default: defaultType.describe(),
 			is: isType.describe(),
 			in: inType.describe(),
 			list: listType.describe(),

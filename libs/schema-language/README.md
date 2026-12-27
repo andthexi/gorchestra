@@ -14,6 +14,7 @@ const schema = s.object({
 	active: s.boolean(),
 	empty: s.null(),
 	optionalName: s.optional(s.string()),
+	defaultName: s.default(s.string(), 'Ada'),
 	nullableName: s.nullable(s.string()),
 	nullishName: s.nullish(s.string()),
 	tags: s.list(s.string()).min(1),
@@ -27,6 +28,7 @@ schema.assert({
 	active: true,
 	empty: null,
 	optionalName: undefined,
+	defaultName: undefined,
 	nullableName: null,
 	nullishName: 'Ada',
 	tags: ['math'],
@@ -36,20 +38,21 @@ schema.assert({
 
 ## Types and Rules
 
-| Factory                  | Concrete validation                                                                                                  |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `string(message?)`       | Primitive strings, without implicit trimming.                                                                        |
-| `number(message?)`       | Finite primitive numbers, without coercion.                                                                          |
-| `boolean(message?)`      | Primitive `true` or `false`.                                                                                         |
-| `null(message?)`         | Only `null`, not `undefined`.                                                                                        |
-| `optional(schema)`       | Accepts `undefined` or validates with the child schema; the output type includes `undefined`.                        |
-| `nullable(schema)`       | Accepts `null` or validates with the child schema; the output type includes `null`.                                  |
-| `nullish(schema)`        | Accepts `null`, `undefined`, or validates with the child schema; the output type includes both sentinels.            |
-| `is(expected, message?)` | One string, number, boolean, or null constant, compared with `===`; infers its singleton Value.                      |
-| `in(values, message?)`   | Any listed constant, compared with `===`; infers the member union. An empty list always fails and has Value `never`. |
-| `list(element)`          | An array whose indexed items satisfy the element contract.                                                           |
-| `tuple(elements)`        | An array matching the declared positional contracts and exact length.                                                |
-| `object(fields)`         | A non-null, non-array object whose declared fields satisfy their contracts.                                          |
+| Factory                         | Concrete validation                                                                                                      |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `string(message?)`              | Primitive strings, without implicit trimming.                                                                            |
+| `number(message?)`              | Finite primitive numbers, without coercion.                                                                              |
+| `boolean(message?)`             | Primitive `true` or `false`.                                                                                             |
+| `null(message?)`                | Only `null`, not `undefined`.                                                                                            |
+| `optional(schema)`              | Accepts `undefined` or validates with the child schema; the output type includes `undefined`.                            |
+| `nullable(schema)`              | Accepts `null` or validates with the child schema; the output type includes `null`.                                      |
+| `nullish(schema)`               | Accepts `null`, `undefined`, or validates with the child schema; the output type includes both sentinels.                |
+| `default(schema, defaultValue)` | Uses a string, finite number, boolean, or null default only when input is `undefined`, then validates it with the child. |
+| `is(expected, message?)`        | One string, number, boolean, or null constant, compared with `===`; infers its singleton Value.                          |
+| `in(values, message?)`          | Any listed constant, compared with `===`; infers the member union. An empty list always fails and has Value `never`.     |
+| `list(element)`                 | An array whose indexed items satisfy the element contract.                                                               |
+| `tuple(elements)`               | An array matching the declared positional contracts and exact length.                                                    |
+| `object(fields)`                | A non-null, non-array object whose declared fields satisfy their contracts.                                              |
 
 Is and In preserve matching inputs; positive and negative zero compare equal. `min(minimum, message?)`, `max(maximum, message?)`, and `has(length, message?)` are available on strings and lists; they require lengths of at least `minimum`, at most `maximum`, and exactly `length`, respectively.
 
