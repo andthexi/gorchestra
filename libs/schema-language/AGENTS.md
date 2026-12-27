@@ -17,7 +17,6 @@
 ## Tests
 
 - Definition tests stay in guarded `import.meta.vitest` blocks in their owning Type, Rule, or codec module. Composite value tests use real catalog Types as children; array reading and child-collection variations belong to their `utils/` modules.
-- `src/index.ts` owns one wiring test for Type/factory and codec registration, not a second validation suite.
 
 ## Verification
 

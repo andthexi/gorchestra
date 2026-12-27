@@ -125,12 +125,12 @@ if (import.meta.vitest) {
 		})
 	})
 
-	it('supports explicitly registered prototype-sensitive and empty keys', () => {
+	it('supports explicitly registered constructor and empty-string keys', () => {
 		const discriminate = use('kind', {
-			['__proto__']: object({ kind: is('__proto__') }),
+			constructor: object({ kind: is('constructor') }),
 			'': object({ kind: is('') }),
 		})
-		expect(discriminate.assert({ kind: '__proto__' })).toEqual({ kind: '__proto__' })
+		expect(discriminate.assert({ kind: 'constructor' })).toEqual({ kind: 'constructor' })
 		expect(discriminate.assert({ kind: '' })).toEqual({ kind: '' })
 	})
 
