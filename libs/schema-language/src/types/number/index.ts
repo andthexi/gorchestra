@@ -6,8 +6,8 @@ import { errMessage } from '../__arguments'
 export const numberType = Type.from<TypeAuthoring<number, [err?: string], false, Record<never, never>>>({
 	label: 'Number',
 	async: false,
-	guarantee: Guarantee.none(),
 	arguments: [errMessage],
+	guarantee: Guarantee.none(),
 	compile:
 		(err = 'is not a number') =>
 		(value, ctx) =>

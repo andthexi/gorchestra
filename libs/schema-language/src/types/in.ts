@@ -12,8 +12,8 @@ export const inType = Type.from<
 >({
 	label: 'In',
 	async: false,
-	guarantee: Guarantee.none(),
 	arguments: [literalValues, errMessage],
+	guarantee: Guarantee.none(),
 	compile:
 		<const Values extends readonly LiteralValue[]>(values: Values, err = 'is not an allowed value') =>
 		(value, ctx) =>

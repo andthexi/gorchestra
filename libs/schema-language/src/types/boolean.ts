@@ -6,8 +6,8 @@ import { errMessage } from './__arguments.js'
 export const booleanType = Type.from<TypeAuthoring<boolean, [err?: string], false, Record<never, never>>>({
 	label: 'Boolean',
 	async: false,
-	guarantee: Guarantee.none(),
 	arguments: [errMessage],
+	guarantee: Guarantee.none(),
 	compile:
 		(err = 'is not a boolean') =>
 		(value, ctx) =>

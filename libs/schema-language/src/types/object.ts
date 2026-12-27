@@ -33,8 +33,8 @@ export const objectType = Type.composite<
 	{
 		label: 'Object',
 		async: false,
-		guarantee: Guarantee.none(),
 		arguments: [Argument.record(childArgument, { label: 'Field schemas' })],
+		guarantee: Guarantee.none(),
 		compile:
 			<const Fields extends Record<string, ChildSchema>>(
 				fields: Fields,

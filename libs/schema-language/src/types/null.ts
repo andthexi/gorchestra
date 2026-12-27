@@ -6,8 +6,8 @@ import { errMessage } from './__arguments.js'
 export const nullType = Type.from<TypeAuthoring<null, [err?: string], false, Record<never, never>>>({
 	label: 'Null',
 	async: false,
-	guarantee: Guarantee.none(),
 	arguments: [errMessage],
+	guarantee: Guarantee.none(),
 	compile:
 		(err = 'is not null') =>
 		(value, ctx) =>

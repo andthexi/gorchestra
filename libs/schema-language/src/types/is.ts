@@ -12,8 +12,8 @@ export const isType = Type.from<
 >({
 	label: 'Is',
 	async: false,
-	guarantee: Guarantee.none(),
 	arguments: [literalValue, errMessage],
+	guarantee: Guarantee.none(),
 	compile:
 		<const Value extends LiteralValue>(expected: Value, err = 'is not the expected value') =>
 		(value, ctx) =>

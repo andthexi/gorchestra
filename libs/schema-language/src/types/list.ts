@@ -23,8 +23,8 @@ export const listType = Type.composite<
 	{
 		label: 'List',
 		async: false,
-		guarantee: Guarantee.none(),
 		arguments: [Argument.schema<unknown, boolean>({ label: 'Element schema' })],
+		guarantee: Guarantee.none(),
 		rules: { min: minimumLength, max: maximumLength, has: hasLength },
 		compile:
 			<Value, Async extends boolean>(element: SchemaInstance<Value, Record<never, never>, Async>) =>

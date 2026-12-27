@@ -16,8 +16,8 @@ export const stringType = Type.from<
 >({
 	label: 'String',
 	async: false,
-	guarantee: Guarantee.none(),
 	arguments: [errMessage],
+	guarantee: Guarantee.none(),
 	rules: { min: minimumLength, max: maximumLength, has: hasLength },
 	compile:
 		(err = 'is not a string') =>

@@ -13,6 +13,9 @@ const schema = s.object({
 	role: s.in(['reader', 'writer']),
 	active: s.boolean(),
 	empty: s.null(),
+	optionalName: s.optional(s.string()),
+	nullableName: s.nullable(s.string()),
+	nullishName: s.nullish(s.string()),
 	tags: s.list(s.string()).min(1),
 	location: s.tuple([s.string(), s.number()] as const),
 })
@@ -23,6 +26,9 @@ schema.assert({
 	role: 'reader',
 	active: true,
 	empty: null,
+	optionalName: undefined,
+	nullableName: null,
+	nullishName: 'Ada',
 	tags: ['math'],
 	location: ['London', 37],
 })
@@ -36,6 +42,9 @@ schema.assert({
 | `number(message?)`       | Finite primitive numbers, without coercion.                                                                          |
 | `boolean(message?)`      | Primitive `true` or `false`.                                                                                         |
 | `null(message?)`         | Only `null`, not `undefined`.                                                                                        |
+| `optional(schema)`       | Accepts `undefined` or validates with the child schema; the output type includes `undefined`.                        |
+| `nullable(schema)`       | Accepts `null` or validates with the child schema; the output type includes `null`.                                  |
+| `nullish(schema)`        | Accepts `null`, `undefined`, or validates with the child schema; the output type includes both sentinels.            |
 | `is(expected, message?)` | One string, number, boolean, or null constant, compared with `===`; infers its singleton Value.                      |
 | `in(values, message?)`   | Any listed constant, compared with `===`; infers the member union. An empty list always fails and has Value `never`. |
 | `list(element)`          | An array whose indexed items satisfy the element contract.                                                           |

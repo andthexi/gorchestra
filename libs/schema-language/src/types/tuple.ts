@@ -35,8 +35,8 @@ export const tupleType = Type.composite<
 	{
 		label: 'Tuple',
 		async: false,
-		guarantee: Guarantee.none(),
 		arguments: [Argument.list(childArgument, { label: 'Element schemas' })],
+		guarantee: Guarantee.none(),
 		compile:
 			<const Elements extends readonly ChildSchema[]>(elements: Elements) =>
 			(value, execution) => {

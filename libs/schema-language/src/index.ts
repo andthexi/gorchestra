@@ -7,8 +7,11 @@ import { inType } from './types/in.js'
 import { isType } from './types/is.js'
 import { listType } from './types/list'
 import { nullType } from './types/null.js'
+import { nullableType } from './types/nullable.js'
+import { nullishType } from './types/nullish.js'
 import { numberType } from './types/number'
 import { objectType } from './types/object'
+import { optionalType } from './types/optional.js'
 import { stringType } from './types/string'
 import { tupleType } from './types/tuple'
 
@@ -20,6 +23,9 @@ export const language = Language.from({
 		number: numberType,
 		boolean: booleanType,
 		null: nullType,
+		optional: optionalType,
+		nullable: nullableType,
+		nullish: nullishType,
 		is: isType,
 		in: inType,
 		list: listType,
@@ -38,12 +44,28 @@ if (import.meta.vitest) {
 	const { expect, it } = import.meta.vitest
 
 	it('wires the concrete Type factories and codecs', () => {
-		expect(Object.keys(s)).toEqual(['string', 'number', 'boolean', 'null', 'is', 'in', 'list', 'tuple', 'object'])
+		expect(Object.keys(s)).toEqual([
+			'string',
+			'number',
+			'boolean',
+			'null',
+			'optional',
+			'nullable',
+			'nullish',
+			'is',
+			'in',
+			'list',
+			'tuple',
+			'object',
+		])
 		expect(language.describe().types).toEqual({
 			string: stringType.describe(),
 			number: numberType.describe(),
 			boolean: booleanType.describe(),
 			null: nullType.describe(),
+			optional: optionalType.describe(),
+			nullable: nullableType.describe(),
+			nullish: nullishType.describe(),
 			is: isType.describe(),
 			in: inType.describe(),
 			list: listType.describe(),
