@@ -50,6 +50,24 @@ event.assert({ kind: 'person', name: 'Ada' })
 event.assert({ kind: 'score', points: 98 })
 ```
 
+Or tries alternatives when no discriminant is available:
+
+```ts
+const nameOrScores = s.or([s.object({ name: s.string() }), s.list(s.number())])
+
+nameOrScores.assert({ name: 'Ada' })
+nameOrScores.assert([98, 87])
+
+const result = nameOrScores.validate({ name: 42 })
+if (!result.valid) {
+	console.log(result.error.errors)
+	// [
+	//   { path: ['$or', 0, 'name'], messages: ['is not a string'] },
+	//   { path: ['$or', 1], messages: ['is not an array'] },
+	// ]
+}
+```
+
 ## Types and Rules
 
 | Factory                          | Concrete validation                                                                                                      |
@@ -64,6 +82,7 @@ event.assert({ kind: 'score', points: 98 })
 | `default(schema, defaultValue)`  | Uses a string, finite number, boolean, or null default only when input is `undefined`, then validates it with the child. |
 | `record(keySchema, valueSchema)` | Validates own enumerable string keys and values, applies validated key outputs, and rejects key collisions.              |
 | `discriminate(key, schemas)`     | Requires an own string discriminant matching an own Schema entry, then validates the whole object with that Schema.      |
+| `or(schemas)`                    | Tries Schemas in array order and returns the first successful output; all failures retain branch-prefixed diagnostics.   |
 | `is(expected, message?)`         | One string, number, boolean, or null constant, compared with `===`; infers its singleton Value.                          |
 | `in(values, message?)`           | Any listed constant, compared with `===`; infers the member union. An empty list always fails and has Value `never`.     |
 | `list(element)`                  | An array whose indexed items satisfy the element contract.                                                               |
@@ -77,6 +96,10 @@ All concrete Types and Rules currently declare `Guarantee.none()`, so this catal
 Object, List, Record, and Tuple return fresh ordinary containers of validated fields/items. Object projects only declared fields; Record validates each own enumerable string-keyed entry; arrays contain only validated indexed items. Extras, symbols, source prototypes, property attributes, and frozen/sealed/non-extensible state are not copied. Declared accessors are read once per input snapshot; array holes are validated as `undefined`. No preservation option is exposed.
 
 Discriminate rejects null, arrays, and other non-objects. The discriminant must be an own property; inherited properties do not select a variant. Its value must be a string, without coercion, naming an own entry in the Schema record. Missing, non-string, or unknown discriminants produce diagnostics at `[key]`. Only the selected Schema runs; its output and diagnostic paths are preserved, with no additional projection or discriminant reinsertion. The output type is the union of registered Schema outputs. The Type is async when any registered Schema is async, even if a particular input selects a sync variant. An empty Schema record accepts no inputs.
+
+Or validates each alternative against the original input, not another alternative’s intermediate output. The first success returns its authoritative output, discards earlier diagnostics, and prevents later alternatives from running. Returned failures advance to the next alternative; thrown exceptions and rejections propagate instead. Output inference is the union of child Schema outputs, and async capability accounts for all alternatives, including those a particular input may not reach. An empty array has Value `never` and fails with a root `does not match any schema` diagnostic.
+
+When every alternative fails, Or prefixes each diagnostic with `['$or', branchIndex, ...childPath]`. Branch indexes are zero-based; errors stay in branch order, and identical child paths from different branches do not merge. A branch returning failure without diagnostics receives `['$or', branchIndex]` with `does not match this schema`. Parent composites add their normal field/index prefixes, and nested Or Types add further `$or`/index pairs. These synthetic segments describe validation branches, not literal object properties or array positions; the existing Schema error shape remains unchanged.
 
 ## Codecs
 
