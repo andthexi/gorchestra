@@ -17,6 +17,7 @@ const schema = s.object({
 	defaultName: s.default(s.string(), 'Ada'),
 	nullableName: s.nullable(s.string()),
 	nullishName: s.nullish(s.string()),
+	scores: s.record(s.string(), s.number()),
 	tags: s.list(s.string()).min(1),
 	location: s.tuple([s.string(), s.number().gte(0).int()] as const),
 })
@@ -31,6 +32,7 @@ schema.assert({
 	defaultName: undefined,
 	nullableName: null,
 	nullishName: 'Ada',
+	scores: { math: 98 },
 	tags: ['math'],
 	location: ['London', 37],
 })
@@ -38,27 +40,28 @@ schema.assert({
 
 ## Types and Rules
 
-| Factory                         | Concrete validation                                                                                                      |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `string(message?)`              | Primitive strings, without implicit trimming.                                                                            |
-| `number(message?)`              | Finite primitive numbers, without coercion.                                                                              |
-| `boolean(message?)`             | Primitive `true` or `false`.                                                                                             |
-| `null(message?)`                | Only `null`, not `undefined`.                                                                                            |
-| `optional(schema)`              | Accepts `undefined` or validates with the child schema; the output type includes `undefined`.                            |
-| `nullable(schema)`              | Accepts `null` or validates with the child schema; the output type includes `null`.                                      |
-| `nullish(schema)`               | Accepts `null`, `undefined`, or validates with the child schema; the output type includes both sentinels.                |
-| `default(schema, defaultValue)` | Uses a string, finite number, boolean, or null default only when input is `undefined`, then validates it with the child. |
-| `is(expected, message?)`        | One string, number, boolean, or null constant, compared with `===`; infers its singleton Value.                          |
-| `in(values, message?)`          | Any listed constant, compared with `===`; infers the member union. An empty list always fails and has Value `never`.     |
-| `list(element)`                 | An array whose indexed items satisfy the element contract.                                                               |
-| `tuple(elements)`               | An array matching the declared positional contracts and exact length.                                                    |
-| `object(fields)`                | A non-null, non-array object whose declared fields satisfy their contracts.                                              |
+| Factory                          | Concrete validation                                                                                                      |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `string(message?)`               | Primitive strings, without implicit trimming.                                                                            |
+| `number(message?)`               | Finite primitive numbers, without coercion.                                                                              |
+| `boolean(message?)`              | Primitive `true` or `false`.                                                                                             |
+| `null(message?)`                 | Only `null`, not `undefined`.                                                                                            |
+| `optional(schema)`               | Accepts `undefined` or validates with the child schema; the output type includes `undefined`.                            |
+| `nullable(schema)`               | Accepts `null` or validates with the child schema; the output type includes `null`.                                      |
+| `nullish(schema)`                | Accepts `null`, `undefined`, or validates with the child schema; the output type includes both sentinels.                |
+| `default(schema, defaultValue)`  | Uses a string, finite number, boolean, or null default only when input is `undefined`, then validates it with the child. |
+| `record(keySchema, valueSchema)` | Validates own enumerable string keys and values, applies validated key outputs, and rejects key collisions.              |
+| `is(expected, message?)`         | One string, number, boolean, or null constant, compared with `===`; infers its singleton Value.                          |
+| `in(values, message?)`           | Any listed constant, compared with `===`; infers the member union. An empty list always fails and has Value `never`.     |
+| `list(element)`                  | An array whose indexed items satisfy the element contract.                                                               |
+| `tuple(elements)`                | An array matching the declared positional contracts and exact length.                                                    |
+| `object(fields)`                 | A non-null, non-array object whose declared fields satisfy their contracts.                                              |
 
 Is and In preserve matching inputs; positive and negative zero compare equal. `min(minimum, message?)`, `max(maximum, message?)`, and `has(length, message?)` are available on strings and lists; they require lengths of at least `minimum`, at most `maximum`, and exactly `length`, respectively. Number supports `gt(threshold, message?)`, `gte(threshold, message?)`, `lt(threshold, message?)`, and `lte(threshold, message?)`. `int(message?)` accepts finite integer-valued numbers using `Number.isInteger`.
 
 All concrete Types and Rules currently declare `Guarantee.none()`, so this catalog supplies no proof knowledge for compatibility comparisons. See the [Schema framework documentation](../schema/README.md) for Guarantee semantics.
 
-Object, List, and Tuple return fresh ordinary containers of validated fields/items. Object projects only declared fields; arrays contain only validated indexed items. Extras, symbols, source prototypes, property attributes, and frozen/sealed/non-extensible state are not copied. Declared accessors are read once per input snapshot; array holes are validated as `undefined`. No preservation option is exposed.
+Object, List, Record, and Tuple return fresh ordinary containers of validated fields/items. Object projects only declared fields; Record validates each own enumerable string-keyed entry; arrays contain only validated indexed items. Extras, symbols, source prototypes, property attributes, and frozen/sealed/non-extensible state are not copied. Declared accessors are read once per input snapshot; array holes are validated as `undefined`. No preservation option is exposed.
 
 ## Codecs
 

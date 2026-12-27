@@ -13,6 +13,7 @@ import { nullishType } from './types/nullish.js'
 import { numberType } from './types/number'
 import { objectType } from './types/object'
 import { optionalType } from './types/optional.js'
+import { recordType } from './types/record.js'
 import { stringType } from './types/string'
 import { tupleType } from './types/tuple'
 
@@ -28,6 +29,7 @@ export const language = Language.from({
 		nullable: nullableType,
 		nullish: nullishType,
 		default: defaultType,
+		record: recordType,
 		is: isType,
 		in: inType,
 		list: listType,
@@ -55,6 +57,7 @@ if (import.meta.vitest) {
 			'nullable',
 			'nullish',
 			'default',
+			'record',
 			'is',
 			'in',
 			'list',
@@ -70,6 +73,7 @@ if (import.meta.vitest) {
 			nullable: nullableType.describe(),
 			nullish: nullishType.describe(),
 			default: defaultType.describe(),
+			record: recordType.describe(),
 			is: isType.describe(),
 			in: inType.describe(),
 			list: listType.describe(),
