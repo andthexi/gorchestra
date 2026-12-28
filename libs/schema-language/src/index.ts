@@ -16,9 +16,10 @@ import { numberType } from './types/number'
 import { objectType } from './types/object'
 import { optionalType } from './types/optional.js'
 import { orType } from './types/or.js'
-import { recordType } from './types/record.js'
+import { recordType } from './types/record/index.js'
 import { stringType } from './types/string'
 import { tupleType } from './types/tuple'
+import { unknownType } from './types/unknown.js'
 
 export type Schema<Value = unknown> = SchemaInstance<Value, Record<never, never>, boolean, Acceptance<unknown>>
 export type SyncSchema<Value = unknown> = SchemaInstance<Value, Record<never, never>, false, Acceptance<unknown>>
@@ -30,6 +31,7 @@ export const language = Language.from({
 		number: numberType,
 		boolean: booleanType,
 		null: nullType,
+		unknown: unknownType,
 		optional: optionalType,
 		nullable: nullableType,
 		nullish: nullishType,
@@ -60,6 +62,7 @@ if (import.meta.vitest) {
 			'number',
 			'boolean',
 			'null',
+			'unknown',
 			'optional',
 			'nullable',
 			'nullish',
@@ -78,6 +81,7 @@ if (import.meta.vitest) {
 			number: numberType.describe(),
 			boolean: booleanType.describe(),
 			null: nullType.describe(),
+			unknown: unknownType.describe(),
 			optional: optionalType.describe(),
 			nullable: nullableType.describe(),
 			nullish: nullishType.describe(),

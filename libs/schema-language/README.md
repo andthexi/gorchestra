@@ -91,6 +91,7 @@ if (!result.valid) {
 | `number(message?)`               | Finite primitive numbers, without coercion.                                                                              |
 | `boolean(message?)`              | Primitive `true` or `false`.                                                                                             |
 | `null(message?)`                 | Only `null`, not `undefined`.                                                                                            |
+| `unknown()`                      | Any JavaScript value, returned unchanged with Value `unknown`.                                                           |
 | `optional(schema)`               | Accepts `undefined` or validates with the child schema; the output type includes `undefined`.                            |
 | `nullable(schema)`               | Accepts `null` or validates with the child schema; the output type includes `null`.                                      |
 | `nullish(schema)`                | Accepts `null`, `undefined`, or validates with the child schema; the output type includes both sentinels.                |
@@ -105,6 +106,8 @@ if (!result.valid) {
 | `object(fields)`                 | A non-null, non-array object whose declared fields satisfy their contracts.                                              |
 
 Is and In preserve matching inputs; positive and negative zero compare equal. `min(minimum, message?)`, `max(maximum, message?)`, and `has(length, message?)` are available on strings and lists; they require lengths of at least `minimum`, at most `maximum`, and exactly `length`, respectively. Number supports `gt(threshold, message?)`, `gte(threshold, message?)`, `lt(threshold, message?)`, and `lte(threshold, message?)`. `int(message?)` accepts finite integer-valued numbers using `Number.isInteger`.
+
+Record also exposes `.nonEmpty()`. It requires at least one own enumerable string-keyed entry in the validated Record output and otherwise reports `must not be empty`. Entries whose value is undefined count; inherited, symbol-only and non-enumerable properties do not. The Rule preserves the Record value type and returned value. Object does not expose this Rule.
 
 All concrete Types and Rules currently declare `Guarantee.none()`, so this catalog supplies no proof knowledge for compatibility comparisons. See the [Schema framework documentation](../schema/README.md) for Guarantee semantics.
 
