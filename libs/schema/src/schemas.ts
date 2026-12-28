@@ -46,7 +46,18 @@ export type SchemaChain<
 > = Schema<Value, Factories, Async, Subject> & {
 	[Name in keyof Factories]: (
 		...args: Parameters<Factories[Name]>
-	) => SchemaChain<Value, Omit<Factories, Name>, MergeAsync<Async, ReturnType<Factories[Name]>['async']>, Subject>
+	) => SchemaChain<
+		Value,
+		Omit<Factories, Name>,
+		[Async] extends [true]
+			? true
+			: [ReturnType<Factories[Name]>['async']] extends [true]
+				? true
+				: [Async | ReturnType<Factories[Name]>['async']] extends [false]
+					? false
+					: boolean,
+		Subject
+	>
 }
 
 export class Schema<Value, Factories extends UseFactories<Value>, Async extends boolean, Subject = never> extends Use<
@@ -60,7 +71,7 @@ export class Schema<Value, Factories extends UseFactories<Value>, Async extends 
 		base: UseInstance<Value, Subject>,
 		state: { availableUses: Factories; uses: readonly UseInstance<Value, never>[]; async: Async },
 	) {
-		super(state.uses.length === 0 ? base : Schema.withoutGuarantee(base))
+		super(state.uses.length === 0 ? base : Schema.withoutProofKnowledge(base))
 		this.#state = { ...state, validate: (value, ctx) => this.#run(value, ctx) }
 		const available: Readonly<UseFactories<Value>> = state.availableUses
 		for (const [name, factory] of Object.entries(available)) {
@@ -118,7 +129,18 @@ export class Schema<Value, Factories extends UseFactories<Value>, Async extends 
 	chain<Name extends keyof Factories & string, OtherAsync extends boolean>(
 		name: Name,
 		use: Use<Value, OtherAsync, never>,
-	): SchemaChain<Value, Omit<Factories, Name>, MergeAsync<Async, OtherAsync>, Subject> {
+	): SchemaChain<
+		Value,
+		Omit<Factories, Name>,
+		[Async] extends [true]
+			? true
+			: [OtherAsync] extends [true]
+				? true
+				: [Async | OtherAsync] extends [false]
+					? false
+					: boolean,
+		Subject
+	> {
 		if (!Object.hasOwn(this.#state.availableUses, name)) throw new Error(`Use ${name} is not available`)
 		if (use.type !== name) throw new Error(`Use ${use.type} does not match ${name}`)
 		const availableUses = { ...this.#state.availableUses }

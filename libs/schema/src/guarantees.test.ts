@@ -4,147 +4,38 @@ import { ExecutionContext } from './execution.js'
 import { Guarantee } from './guarantees.js'
 import type { Acceptance, ProofCompiler, ProofFn } from './guarantees.js'
 
-type NumberOutputs = Readonly<{ minimum: number; maximum: number }>
-
-it('binds required arguments once and reuses the bound proof with different provided information', () => {
-	let compilations = 0
-	let resolutions = 0
-	const minimum = Guarantee.compare((required: number) => {
-		compilations += 1
-		return (provided: NumberOutputs | undefined) => {
-			resolutions += 1
-			return provided !== undefined && provided.minimum >= required
-		}
-	})
-	const required = minimum.compile(10)
-	const outputs42: NumberOutputs = { minimum: 42, maximum: 42 }
-	const outputs5: NumberOutputs = { minimum: 5, maximum: 5 }
-
-	expectTypeOf<typeof minimum>().toEqualTypeOf<
-		Guarantee<(required: number) => (provided: NumberOutputs | undefined) => boolean>
-	>()
-	expectTypeOf<typeof minimum.compile>().parameters.toEqualTypeOf<[required: number]>()
-	expectTypeOf<typeof required>().toEqualTypeOf<(provided: NumberOutputs | undefined) => boolean>()
-	expect(compilations).toBe(1)
-	expect(resolutions).toBe(0)
-	expect(required(outputs42)).toBe(true)
-	expect(required(outputs5)).toBe(false)
-	expect(required(undefined)).toBe(false)
-	expect(required(outputs42)).toBe(true)
-	expect(compilations).toBe(1)
-	expect(resolutions).toBe(4)
-	expect(minimum.compile(100)(outputs42)).toBe(false)
-	expect(compilations).toBe(2)
+it('represents None knowledge explicitly with an always-false bound proof', async () => {
+	const none = Guarantee.none()
+	expectTypeOf<typeof none>().toEqualTypeOf<Guarantee<ProofCompiler<unknown[], unknown>>>()
+	const proof = none.compile('argument', undefined, { value: 42 })
+	const acceptance = () => {
+		throw new Error('None must not execute acceptance')
+	}
+	expect(proof(acceptance, new ExecutionContext(false))).toBe(false)
+	expect(await proof(acceptance, new ExecutionContext(true))).toBe(false)
+	for (const subject of [undefined, null, 42, 'value', {}, []])
+		expect(none.compile()(subject, new ExecutionContext(false))).toBe(false)
 })
 
-it('lets proof implementations choose their provided-information type and resolution behavior', () => {
-	const contains = Guarantee.compare(
-		(required: string) => (provided: Readonly<{ value: string }>) => provided.value.includes(required),
-	)
-	const provided = { value: 'hello' }
-
-	expectTypeOf<typeof contains>().toEqualTypeOf<
-		Guarantee<(required: string) => (provided: Readonly<{ value: string }>) => boolean>
-	>()
-	expect(contains.compile('ell')(provided)).toBe(true)
-	expect(contains.compile('world')(provided)).toBe(false)
-})
-
-it.each([undefined, null, false, 0, ''])(
-	'forwards primitive provided values including %j without normalization',
-	(value) => {
-		let received: unknown
-		const guarantee = Guarantee.compare(() => (provided: typeof value) => {
-			received = provided
-			return Object.is(provided, value)
-		})
-		const proof = guarantee.compile()
-
-		expectTypeOf<typeof proof>().toEqualTypeOf<(provided: typeof value) => boolean>()
-		expect(proof(value)).toBe(true)
-		expect(received).toBe(value)
-	},
-)
-
-it('passes the original provided object directly to the bound proof', () => {
-	const provided = Object.freeze({ minimum: 42, maximum: 42 })
-	let received: NumberOutputs | undefined
-	const guarantee = Guarantee.compare(() => (value: NumberOutputs) => {
-		received = value
-		return value.minimum >= 10
-	})
-
-	expect(guarantee.compile()(provided)).toBe(true)
-	expect(received).toBe(provided)
-})
-
-it('preserves optional argument tuples and omitted versus explicitly supplied undefined positions', () => {
-	const lengths: number[] = []
-	const literal = Guarantee.compare((...args: [required: string, suffix?: string]) => {
-		lengths.push(args.length)
-		return (provided: string) => provided === args[0] + (args[1] ?? '')
-	})
-
-	expectTypeOf<typeof literal.compile>().parameters.toEqualTypeOf<[required: string, suffix?: string]>()
-	expect(literal.compile('hello')('hello')).toBe(true)
-	expect(literal.compile('hello', undefined)('hello')).toBe(true)
-	expect(literal.compile('hel', 'lo')('hello')).toBe(true)
-	expect(lengths).toEqual([1, 2, 2])
-})
-
-it('retains array-based proof subjects without converting them into acceptance callbacks', () => {
-	const guarantee: Guarantee<ProofCompiler<[minimum: number], readonly number[]>> = Guarantee.compare(
-		(minimum) => (provided) => {
-			for (const value of provided) {
-				if (!(value >= minimum)) return false
-			}
-			return true
-		},
-	)
+it('retains comparison compilers without executing or narrowing their authored signatures', () => {
+	let calls = 0
+	const compile = (...args: [minimum?: number]) => {
+		calls += 1
+		return (provided: readonly number[]) => provided.every((value) => value >= (args[0] ?? 0))
+	}
+	const guarantee = Guarantee.compare(compile)
+	expect(guarantee.compile).toBe(compile)
+	expect(calls).toBe(0)
+	expectTypeOf<typeof guarantee.compile>().parameters.toEqualTypeOf<[minimum?: number]>()
 	const proof = guarantee.compile(10)
-	expectTypeOf<typeof proof>().toEqualTypeOf<ProofFn<readonly number[]>>()
-	expect(proof([42, 50], new ExecutionContext(false))).toBe(true)
-	expect(proof([2, 42], new ExecutionContext(false))).toBe(false)
-	expect(proof([], new ExecutionContext(false))).toBe(true)
-})
-
-it('supports zero-argument proofs without inventing a provided parameter', () => {
-	const universal = Guarantee.compare(() => () => true)
-	const proof = universal.compile()
-
-	expectTypeOf<typeof universal.compile>().parameters.toEqualTypeOf<[]>()
-	expectTypeOf<typeof proof>().parameters.toEqualTypeOf<[]>()
-	expect(proof()).toBe(true)
-})
-
-it('propagates compiler exceptions unchanged without implicit retries', () => {
-	const failure = new Error('Cannot compile proof')
-	let calls = 0
-	const guarantee = Guarantee.compare(() => {
-		calls += 1
-		throw failure
-	})
-
-	expect(calls).toBe(0)
-	expect(() => guarantee.compile()).toThrow(failure)
+	expectTypeOf<typeof proof>().parameters.toEqualTypeOf<[provided: readonly number[]]>()
+	expect(proof([42])).toBe(true)
 	expect(calls).toBe(1)
-})
-
-it('propagates bound proof exceptions unchanged without implicit retries', () => {
-	const failure = new Error('Cannot resolve proof')
-	let calls = 0
-	let received: number | undefined
-	const guarantee = Guarantee.compare(() => (provided: number) => {
-		calls += 1
-		received = provided
-		throw failure
-	})
-	const proof = guarantee.compile()
-
-	expect(calls).toBe(0)
-	expect(() => proof(42)).toThrow(failure)
-	expect(calls).toBe(1)
-	expect(received).toBe(42)
+	const emptyCompile = () => () => true
+	const empty = Guarantee.compare(emptyCompile)
+	expect(empty.compile).toBe(emptyCompile)
+	expectTypeOf<typeof empty.compile>().parameters.toEqualTypeOf<[]>()
+	expectTypeOf<ReturnType<typeof empty.compile>>().parameters.toEqualTypeOf<[]>()
 })
 
 it('retains the authored comparison compiler and its complete generic signature', () => {

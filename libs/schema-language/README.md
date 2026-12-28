@@ -1,56 +1,123 @@
 # @gorchestra/schema-language
 
-`@gorchestra/schema-language` is the private ESM package for shared Gorchestra Types, Rules, and codecs. It uses the generic [`@gorchestra/schema`](../schema/README.md) framework internally and exports a `language` singleton with inferred factories `s`, plus explicit validation consumer types. It does not forward framework constructors. The concrete catalog contains `string`, `number`, `list`, `tuple`, and `object`, with a `min` Use available on strings, lists, and tuples. It provides no protocol, reference, child-request, acquisition, or envelope validation catalog.
+`@gorchestra/schema-language` is the private ESM package for concrete Gorchestra Types, Rules, and codecs. `language` registers the catalog, and `s` provides its factories. The reusable API is documented by [`@gorchestra/schema`](../schema/README.md).
 
 ## Consumer types
 
-`Schema<Value>` is the default async-safe view accepting synchronous, asynchronous and indeterminate native Schemas. It exposes the universal `validateAsync`, `assertAsync` and `guaranteeAsync` entry points without making synchronous methods callable; its `async` property need not be true. `SyncSchema<Value>` is the explicit known-synchronous view with synchronous entry points, and every SyncSchema is assignable to Schema.
+The runtime facade exports only `language` and `s`, not framework constructors. `Schema<Value>` is the async-safe native consumer view, while `SyncSchema<Value>` is the known-sync view and assigns to it. These views retain the same instances; concrete factories keep their own inference. `SchemaValue`, `ValidationResult`, `ValidationError` and `ValidationPathError` are explicitly available as types.
+
+`Schema<Value>` callers use the universal async entry points; its widened capability does not make synchronous methods callable. The [Schema framework](../schema/README.md) owns execution and validation semantics.
 
 ```ts
 import { s } from '@gorchestra/schema-language'
 import type { Schema, SyncSchema } from '@gorchestra/schema-language'
 
-const text: SyncSchema<string> = s.string().min(2)
+const text: SyncSchema<string> = s.string()
 const input: Schema<string> = text
 await input.assertAsync('Ada')
 ```
 
-These are type-only views of the same instances, not wrappers. Concrete factory results retain their value, capability and available-Rule inference. An explicitly widened Schema reference has boolean capability; it does not recover a lost literal. Consumers that accept either capability should use Schema and await the async entry points regardless of the supplied Schema's actual capability.
-
-`SchemaValue<Instance>` extracts the authoritative successful value. `ValidationResult<Value>`, `ValidationError` and `ValidationPathError` are exported as types for the existing result and error contracts; no additional error representation or runtime constructor is introduced.
-
-## Authoring and validation
+## Usage
 
 ```ts
-import { language, s } from '@gorchestra/schema-language'
+import { s } from '@gorchestra/schema-language'
 
 const schema = s.object({
 	name: s.string().min(2, 'Name is too short'),
+	kind: s.is('person'),
+	role: s.in(['reader', 'writer']),
+	active: s.boolean(),
+	empty: s.null(),
+	optionalName: s.optional(s.string()),
+	defaultName: s.default(s.string(), 'Ada'),
+	nullableName: s.nullable(s.string()),
+	nullishName: s.nullish(s.string()),
+	scores: s.record(s.string(), s.number()),
 	tags: s.list(s.string()).min(1),
-	location: s.tuple([s.string(), s.number()] as const),
+	location: s.tuple([s.string(), s.number().gte(0).int()] as const),
 })
 
-schema.assert({ name: 'Ada', tags: ['math'], location: ['London', 37] })
-const restored = language.restore(schema.describe())
-await restored.assertAsync({ name: 'Ada', tags: ['math'], location: ['London', 37] })
+schema.assert({
+	name: 'Ada',
+	kind: 'person',
+	role: 'reader',
+	active: true,
+	empty: null,
+	optionalName: undefined,
+	defaultName: undefined,
+	nullableName: null,
+	nullishName: 'Ada',
+	scores: { math: 98 },
+	tags: ['math'],
+	location: ['London', 37],
+})
 ```
 
-Primitive string validation accepts strings without implicit trimming; number validation accepts finite numbers. Composite validation preserves successful child transformations and returns new containers without mutating submitted values. Object preserves prototypes, extra own properties, and property descriptors. List and Tuple validate every position, including holes as undefined, and materialize successful child outputs as own elements. Tuple validates exact length.
+Discriminate selects one Schema using an object’s discriminant:
 
-Validation results are `{ valid: true, value }` or `{ valid: false, error: ValidationError }`; inspect `error.errors` for structured `path` and `messages` entries. Composite failures retain complete nested paths and execute later children even after an earlier returned failure. A child failure remains invalid even when its diagnostic list is empty. Thrown exceptions and rejected promises remain exceptions, not returned validation failures.
+```ts
+const event = s.discriminate('kind', {
+	person: s.object({ kind: s.is('person'), name: s.string() }),
+	score: s.object({ kind: s.is('score'), points: s.number() }),
+})
 
-`validate` and `assert` are synchronous and available only for known synchronous contracts. `validateAsync` and `assertAsync` support either capability. This package's composite authoring explicitly declares each bound validator's capability from its child contracts; the generic framework does not infer it from Arguments. All-sync composites stay immediate, known async children make composites async, and indeterminate object/tuple shapes retain boolean capability. Metadata copies and Language reconstruction preserve that declaration policy.
+event.assert({ kind: 'person', name: 'Ada' })
+event.assert({ kind: 'score', points: 98 })
+```
 
-`min(minimum, message?)` is available once per authored branch. Chaining returns a new Schema with `min` removed from availability; the original branch remains reusable. Repeated Uses are rejected during reconstruction. The message Argument owns supplied-value acceptance; omission and supplied arguments remain distinct in descriptions.
+Or tries alternatives when no discriminant is available:
 
-## Descriptions and codecs
+```ts
+const nameOrScores = s.or([s.object({ name: s.string() }), s.list(s.number())])
 
-Schema descriptions are reconstruction recipes with a bound `type`, supplied `arguments`, ordered `uses`, and explicit metadata. Empty argument/use arrays are omitted. Type definitions still describe their available Rule registry under `rules`; that is separate from authored Schema `uses`.
+nameOrScores.assert({ name: 'Ada' })
+nameOrScores.assert([98, 87])
 
-`language.restore(description)` accepts a `SchemaDescription` and reconstructs registered Types, child Schemas, Uses, and metadata without running value validators. A restored handle has indeterminate static capability, so use its async execution methods. Decoder results are unknown: validate transported payload shapes before supplying typed descriptions to restoration.
+const result = nameOrScores.validate({ name: 42 })
+if (!result.valid) {
+	console.log(result.error.errors)
+	// [
+	//   { path: ['$or', 0, 'name'], messages: ['is not a string'] },
+	//   { path: ['$or', 1], messages: ['is not an array'] },
+	// ]
+}
+```
 
-The Language registers explicit `json` and `devalue` codecs. Select a codec with `language.encode(value, codecName)`; `language.decode(encoding)` routes by the recorded key and returns unknown. Encoding and decoding never happen implicitly during construction, description, restoration, or validation.
+## Types and Rules
 
-JSON uses native stringify/parse behavior and rejects a root undefined. It omits undefined object fields and represents undefined array positions as null, so it is not suitable for preserving explicitly supplied undefined Arguments. Devalue preserves supported richer values, including undefined object fields and array positions. Codec failures propagate.
+| Factory                          | Concrete validation                                                                                                      |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `string(message?)`               | Primitive strings, without implicit trimming.                                                                            |
+| `number(message?)`               | Finite primitive numbers, without coercion.                                                                              |
+| `boolean(message?)`              | Primitive `true` or `false`.                                                                                             |
+| `null(message?)`                 | Only `null`, not `undefined`.                                                                                            |
+| `optional(schema)`               | Accepts `undefined` or validates with the child schema; the output type includes `undefined`.                            |
+| `nullable(schema)`               | Accepts `null` or validates with the child schema; the output type includes `null`.                                      |
+| `nullish(schema)`                | Accepts `null`, `undefined`, or validates with the child schema; the output type includes both sentinels.                |
+| `default(schema, defaultValue)`  | Uses a string, finite number, boolean, or null default only when input is `undefined`, then validates it with the child. |
+| `record(keySchema, valueSchema)` | Validates own enumerable string keys and values, applies validated key outputs, and rejects key collisions.              |
+| `discriminate(key, schemas)`     | Requires an own string discriminant matching an own Schema entry, then validates the whole object with that Schema.      |
+| `or(schemas)`                    | Tries Schemas in array order and returns the first successful output; all failures retain branch-prefixed diagnostics.   |
+| `is(expected, message?)`         | One string, number, boolean, or null constant, compared with `===`; infers its singleton Value.                          |
+| `in(values, message?)`           | Any listed constant, compared with `===`; infers the member union. An empty list always fails and has Value `never`.     |
+| `list(element)`                  | An array whose indexed items satisfy the element contract.                                                               |
+| `tuple(elements)`                | An array matching the declared positional contracts and exact length.                                                    |
+| `object(fields)`                 | A non-null, non-array object whose declared fields satisfy their contracts.                                              |
 
-See the [catalog integration tests](src/index.integration.test.ts), [Type implementations and tests](src/types/), and [codec implementations and tests](src/codecs/) for concrete examples and runtime contracts.
+Is and In preserve matching inputs; positive and negative zero compare equal. `min(minimum, message?)`, `max(maximum, message?)`, and `has(length, message?)` are available on strings and lists; they require lengths of at least `minimum`, at most `maximum`, and exactly `length`, respectively. Number supports `gt(threshold, message?)`, `gte(threshold, message?)`, `lt(threshold, message?)`, and `lte(threshold, message?)`. `int(message?)` accepts finite integer-valued numbers using `Number.isInteger`.
+
+All concrete Types and Rules currently declare `Guarantee.none()`, so this catalog supplies no proof knowledge for compatibility comparisons. See the [Schema framework documentation](../schema/README.md) for Guarantee semantics.
+
+Object, List, Record, and Tuple return fresh ordinary containers of validated fields/items. Object projects only declared fields; Record validates each own enumerable string-keyed entry; arrays contain only validated indexed items. Extras, symbols, source prototypes, property attributes, and frozen/sealed/non-extensible state are not copied. Declared accessors are read once per input snapshot; array holes are validated as `undefined`. No preservation option is exposed.
+
+Discriminate rejects null, arrays, and other non-objects. The discriminant must be an own property; inherited properties do not select a variant. Its value must be a string, without coercion, naming an own entry in the Schema record. Missing, non-string, or unknown discriminants produce diagnostics at `[key]`. Only the selected Schema runs; its output and diagnostic paths are preserved, with no additional projection or discriminant reinsertion. The output type is the union of registered Schema outputs. The Type is async when any registered Schema is async, even if a particular input selects a sync variant. An empty Schema record accepts no inputs. Variant records use [Schema Argument binding](../schema/README.md#arguments-and-reconstruction); the current binding does not preserve literal `__proto__` entries, so they cannot select a variant. Explicit `constructor` and empty-string entries are supported.
+
+Or validates each alternative against the original input, not another alternative’s intermediate output. The first success returns its authoritative output, discards earlier diagnostics, and prevents later alternatives from running. Returned failures advance to the next alternative; thrown exceptions and rejections propagate instead. Output inference is the union of child Schema outputs, and async capability accounts for all alternatives, including those a particular input may not reach. An empty array has Value `never` and fails with a root `does not match any schema` diagnostic.
+
+When every alternative fails, Or prefixes each diagnostic with `['$or', branchIndex, ...childPath]`. Branch indexes are zero-based; errors stay in branch order, and identical child paths from different branches do not merge. A branch returning failure without diagnostics receives `['$or', branchIndex]` with `does not match this schema`. Parent composites add their normal field/index prefixes, and nested Or Types add further `$or`/index pairs. These synthetic segments describe validation branches, not literal object properties or array positions; the existing Schema error shape remains unchanged.
+
+## Codecs
+
+The catalog registers [`json`](src/codecs/json.ts) and [`devalue`](src/codecs/devalue.ts). JSON uses native stringify/parse behavior: it rejects a root `undefined`, omits undefined object fields, and encodes undefined array positions as null. Devalue preserves supported richer values, including undefined fields and sparse array positions.
+
+For execution methods, capability, metadata, Argument binding, descriptions/restoration, and codec selection, see the [Schema framework documentation](../schema/README.md).

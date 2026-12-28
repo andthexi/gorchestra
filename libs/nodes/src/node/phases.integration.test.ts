@@ -1,5 +1,5 @@
 import { language, s } from '@gorchestra/schema-language'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
 import { Node } from './index.js'
 
@@ -15,12 +15,20 @@ it('passes host-decoded codec data into Node boundaries without implicit seriali
 		status: 'success',
 		input: undefined,
 	})
+	const output = s.object({ name: s.string() })
+	const validation = vi.spyOn(output, 'validateAsync')
 	const objectNode = Node.from({
-		output: s.object({ name: s.string() }),
+		output,
 		run: () => ({ status: 'success', value: { name: 'Ada' } }),
 	})
 	const richer = language.decode(
 		language.encode({ status: 'success', value: { name: 'Ada', extra: 12n } }, 'devalue'),
 	)
-	expect(await objectNode.settle(richer)).toEqual({ status: 'success', value: { name: 'Ada', extra: 12n } })
+	const settled = await objectNode.settle(richer)
+	const call = validation.mock.results[0]
+	if (call?.type !== 'return') throw new Error('Expected validation return')
+	const native = await call.value
+	if (!native.valid || settled.status !== 'success') throw new Error('Expected successful settlement')
+	expect(settled.value).toBe(native.value)
+	expect(validation).toHaveBeenCalledExactlyOnceWith({ name: 'Ada', extra: 12n })
 })

@@ -24,6 +24,14 @@ export class Guarantee<Authoring extends (...args: never) => (...subject: never)
 		return new Guarantee(compile)
 	}
 
+	static none(): Guarantee<ProofCompiler<unknown[], unknown>> {
+		return Guarantee.compare(
+			(..._args: unknown[]) =>
+				() =>
+					false,
+		)
+	}
+
 	static finite<Args extends unknown[], Value>(
 		domain: (...args: Args) => readonly Value[],
 	): Guarantee<ProofCompiler<Args, Acceptance<Value>>> {
