@@ -1,8 +1,6 @@
-import { s } from '@gorchestra/schema-language'
-
 import type { Node } from '../nodes/index.js'
 import type { NodeReference, PinnedNodeReference } from '../types.js'
-import { nodeReferenceSchema, pinnedNodeReferenceSchema } from '../types.js'
+import { nodeReferenceOrPinnedSchema, pinnedNodeReferenceSchema } from '../types.js'
 import type { ResolutionError } from './errors.js'
 import type { Source } from './source.js'
 import { SourceWrapper } from './source.js'
@@ -22,7 +20,7 @@ export class NodeResolver {
 	}
 
 	async resolve(reference: NodeReference | PinnedNodeReference): Promise<ResolutionResult> {
-		const referenceValidation = s.or([nodeReferenceSchema, pinnedNodeReferenceSchema]).validate(reference)
+		const referenceValidation = nodeReferenceOrPinnedSchema.validate(reference)
 		if (!referenceValidation.valid)
 			return { status: 'failure', error: { code: 'validation', errors: [...referenceValidation.error.errors] } }
 		reference = referenceValidation.value
@@ -152,7 +150,7 @@ if (import.meta.vitest) {
 		Object.setPrototypeOf(sources, { inherited: source })
 		const resolver = new NodeResolver({ sources })
 		const invalidReference = { ...reference, source: '' }
-		const expected = s.or([nodeReferenceSchema, pinnedNodeReferenceSchema]).validate(invalidReference)
+		const expected = nodeReferenceOrPinnedSchema.validate(invalidReference)
 		if (expected.valid) throw new Error('Expected reference validation failure')
 		const invalid = await resolver.resolve(invalidReference)
 		if (invalid.status !== 'failure' || invalid.error.code !== 'validation')

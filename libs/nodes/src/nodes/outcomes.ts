@@ -3,7 +3,7 @@ import { s } from '@gorchestra/schema-language'
 
 import { resolutionErrorSchema } from '../resolution/errors.js'
 import type { IsSchema } from '../types.js'
-import { nodeReferenceSchema, pinnedNodeReferenceSchema, validationErrorSchema } from '../types.js'
+import { nodeReferenceOrPinnedSchema, validationErrorSchema } from '../types.js'
 import { childRequestSchema } from './types.js'
 
 export const pauseSchema = s.discriminate('type', {
@@ -34,14 +34,14 @@ export const failureErrorSchema = s.discriminate('code', {
 		failures: s.list(
 			s.object({
 				key: s.string(),
-				node: s.or([nodeReferenceSchema, pinnedNodeReferenceSchema]),
+				node: nodeReferenceOrPinnedSchema,
 				cause: resolutionErrorSchema,
 			}),
 		),
 	}),
 	resolution: s.object({
 		code: s.is('resolution'),
-		node: s.or([nodeReferenceSchema, pinnedNodeReferenceSchema]),
+		node: nodeReferenceOrPinnedSchema,
 		cause: resolutionErrorSchema,
 	}),
 	interrupted: s.object({ code: s.is('interruped') }),

@@ -56,7 +56,7 @@ const echo = Node.from({
 
 ## Current limits
 
-The wrappers are prototype methods, not bound instance functions; detached private-state phases are not established. Host transitions, claim/concurrency guards and persistence/recovery are not implemented by these wrappers.
+Lifecycle methods are bound once in the Node constructor and support detached calls. Host transitions, claim/concurrency guards and persistence/recovery are not implemented by these wrappers.
 
 ## Verification
 

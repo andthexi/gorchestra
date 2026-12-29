@@ -2,7 +2,7 @@ import type { Schema, SchemaDescription, SchemaValue, SyncSchema } from '@gorche
 import { s } from '@gorchestra/schema-language'
 
 import type { NodeReference, PinnedNodeReference, Result } from '../types.js'
-import { nodeReferenceSchema, pinnedNodeReferenceSchema } from '../types.js'
+import { nodeReferenceOrPinnedSchema } from '../types.js'
 import type { TerminalNodeOutcome } from './outcomes.js'
 
 export type ContractDefinition = {
@@ -25,7 +25,7 @@ export type ChildRequest = {
 	contract: ContractDefinition
 }
 export const childRequestSchema = s.object({
-	node: s.or([nodeReferenceSchema, pinnedNodeReferenceSchema]),
+	node: nodeReferenceOrPinnedSchema,
 	input: s.optional(s.unknown()),
 	contract: s.object({
 		input: s.optional(s.unknown<SchemaDescription>()), // TODO: update to actual schema of schema description

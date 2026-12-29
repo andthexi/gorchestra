@@ -644,6 +644,23 @@ if (import.meta.vitest) {
 		})
 	})
 
+	it('retains exact pins when fulfilling child-call requests', async () => {
+		const node = Node.from({ run: () => ({ status: 'success' }) })
+		const context = await createFulfillContext(node)
+		const pin = { source: 'local', package: 'pkg', node: 'entry', version: 'v1' }
+		const raw = {
+			status: 'pause',
+			pause: { type: 'call', children: { tool: { node: pin, contract: {} } } },
+		}
+		Reflect.set(context, 'execute', raw)
+		const fulfilled = await node.fulfill(context)
+		if (fulfilled.status !== 'pause' || fulfilled.pause.type !== 'call')
+			throw new Error('Expected fulfilled child call')
+		expect(fulfilled.pause.children.tool?.node).toStrictEqual(pin)
+		expect(context.execute).toBe(raw)
+		expect(raw.pause.children.tool.node).toBe(pin)
+	})
+
 	it('rejects malformed outcomes and unsupported pause data', async () => {
 		const node = Node.from({ run: () => ({ status: 'success' }) })
 		const context = await createFulfillContext(node)
