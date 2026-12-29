@@ -1,15 +1,18 @@
-import type { ValidationPathError } from '@gorchestra/schema-language'
+import type { SchemaValue } from '@gorchestra/schema-language'
+import { s } from '@gorchestra/schema-language'
 
-import type { Node } from '../node/index.js'
+import type { Node } from '../nodes/index.js'
 import type { NodeReference, PinnedNodeReference } from '../types.js'
-import { nodeReferenceSchema, pinnedNodeReferenceSchema } from '../types.js'
+import { nodeReferenceSchema, pinnedNodeReferenceSchema, validationErrorSchema } from '../types.js'
 import type { Source } from './source.js'
 import { SourceWrapper } from './source.js'
 
-export type ResolutionError =
-	| { code: 'validation'; messages: ReadonlyArray<ValidationPathError> }
-	| { code: 'not-found'; target: 'source' | 'package' | 'version' | 'node' }
-	| { code: 'acquisition'; message: string }
+export const resolutionErrorSchema = s.discriminate('code', {
+	validation: validationErrorSchema,
+	'not-found': s.object({ code: s.is('not-found'), target: s.in(['source', 'package', 'version', 'node']) }),
+	acquisition: s.object({ code: s.is('acquisition'), message: s.string() }),
+})
+export type ResolutionError = SchemaValue<typeof resolutionErrorSchema>
 
 export type LoadResult = { status: 'success'; node: Node } | { status: 'failure'; error: ResolutionError }
 export type ResolutionResult =
@@ -25,16 +28,20 @@ export class NodeResolver {
 		this.#sources = config.sources
 	}
 
-	async resolve(reference: NodeReference): Promise<ResolutionResult> {
-		const referenceValidation = nodeReferenceSchema.validate(reference)
+	async resolve(reference: NodeReference | PinnedNodeReference): Promise<ResolutionResult> {
+		const referenceValidation = s.or([nodeReferenceSchema, pinnedNodeReferenceSchema]).validate(reference)
 		if (!referenceValidation.valid)
-			return { status: 'failure', error: { code: 'validation', messages: referenceValidation.error.errors } }
+			return { status: 'failure', error: { code: 'validation', errors: [...referenceValidation.error.errors] } }
 		reference = referenceValidation.value
 
 		const source = Object.hasOwn(this.#sources, reference.source) ? this.#sources[reference.source] : undefined
 		if (!source) return { status: 'failure', error: { code: 'not-found', target: 'source' } }
 
-		const selectionResult = await this.#wrapper.getVersion(source, reference.package, reference.selector)
+		const selectionResult = await this.#wrapper.getVersion(
+			source,
+			reference.package,
+			'version' in reference ? reference.version : reference.selector,
+		)
 		if (selectionResult.status === 'failure')
 			return { status: 'failure', error: { code: 'acquisition', message: selectionResult.error } }
 		if (selectionResult.status === 'not-found')
@@ -56,7 +63,7 @@ export class NodeResolver {
 	async load(reference: PinnedNodeReference): Promise<LoadResult> {
 		const referenceValidation = pinnedNodeReferenceSchema.validate(reference)
 		if (!referenceValidation.valid)
-			return { status: 'failure', error: { code: 'validation', messages: referenceValidation.error.errors } }
+			return { status: 'failure', error: { code: 'validation', errors: [...referenceValidation.error.errors] } }
 		reference = referenceValidation.value
 
 		const source = Object.hasOwn(this.#sources, reference.source) ? this.#sources[reference.source] : undefined
@@ -100,7 +107,7 @@ export class NodeResolver {
 
 if (import.meta.vitest) {
 	const { expect, it, vi } = import.meta.vitest
-	const { Node } = await import('../node/index.js')
+	const { Node } = await import('../nodes/index.js')
 	const createSource = (node: Node) => ({
 		getVersion: vi.fn<Source['getVersion']>(() =>
 			Promise.resolve({ status: 'success', value: { version: 'v1', description: '' } }),
@@ -154,7 +161,7 @@ if (import.meta.vitest) {
 		const invalid = await resolver.resolve({ ...reference, source: '' })
 		if (invalid.status !== 'failure' || invalid.error.code !== 'validation')
 			throw new Error('Expected reference rejection')
-		expect(invalid.error.messages).toMatchObject([{ path: ['source'] }])
+		expect(invalid.error.errors).toMatchObject([{ path: ['source'] }])
 		expect(await resolver.load({ ...pin, version: '' })).toMatchObject({
 			status: 'failure',
 			error: { code: 'validation' },

@@ -5,14 +5,14 @@ export type ValidationPath = (string | number)[]
 export type ValidationPathError = Readonly<{ path: ValidationPath; messages: string[] }>
 
 export class ValidationError extends Error {
-	readonly #errors: ReadonlyArray<ValidationPathError>
+	readonly #errors: ValidationPathError[]
 
-	constructor(errors: ReadonlyArray<ValidationPathError>) {
+	constructor(errors: ValidationPathError[]) {
 		super('Validation failed')
 		this.#errors = errors
 	}
 
-	get errors(): ReadonlyArray<ValidationPathError> {
+	get errors(): ValidationPathError[] {
 		return this.#errors
 	}
 }
@@ -80,7 +80,7 @@ export class ValidationContext<Mode extends boolean> extends ExecutionContext<Mo
 		return { valid: true, value }
 	}
 
-	invalid(errors: ReadonlyArray<ValidationPathError>): Extract<ValidationResult<never>, { valid: false }> {
+	invalid(errors: ValidationPathError[]): Extract<ValidationResult<never>, { valid: false }> {
 		const byPath = new Map<string, ValidationPathError>()
 		for (const error of errors) {
 			const key = JSON.stringify(error.path)

@@ -1,7 +1,7 @@
 import type { SchemaValue, SyncSchema } from '@gorchestra/schema-language'
 import { s } from '@gorchestra/schema-language'
 
-import { Node } from '../node/index.js'
+import { Node } from '../nodes/index.js'
 import { nonblankStringSchema } from '../types.js'
 
 const sourceResultSchema = <T, const Targets extends readonly string[]>(

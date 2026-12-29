@@ -1,4 +1,4 @@
-import type { SyncSchema } from '@gorchestra/schema-language'
+import type { Schema, SchemaDescription, SyncSchema } from '@gorchestra/schema-language'
 import { s } from '@gorchestra/schema-language'
 
 export const nonblankStringSchema: SyncSchema<string> = s.string().min(1)
@@ -30,16 +30,37 @@ export const pinnedNodeReferenceSchema: SyncSchema<PinnedNodeReference> = s.obje
 	version: nonblankStringSchema,
 })
 
-
 export type ChildRequest = {
 	node: NodeReference | PinnedNodeReference
 	input?: unknown
+	contract: {
+		input?: SchemaDescription
+		output?: SchemaDescription
+		error?: SchemaDescription
+	}
 }
-const childRequestSchema: SyncSchema<ChildRequest> = s.object({
+export const childRequestSchema = s.object({
 	node: s.or([nodeReferenceSchema, pinnedNodeReferenceSchema]),
-	input: s.optional(s.unknown())
+	input: s.optional(s.unknown()),
+	contract: s.object({
+		input: s.optional(s.unknown<SchemaDescription>()), // TODO: update to actual schema of schema description
+		output: s.optional(s.unknown<SchemaDescription>()), // TODO: make keys of values that are undefined in objects optional
+		error: s.optional(s.unknown<SchemaDescription>()),
+	}),
+}) as SyncSchema<ChildRequest>
+
+export const validationErrorSchema = s.object({
+	code: s.is('validation'),
+	errors: s.list(
+		s.object({
+			path: s.list(s.or([s.string(), s.number().int()])),
+			messages: s.list(s.string()),
+		}),
+	),
 })
 
-export const childRequestsSchema: SyncSchema<Record<string, ChildRequest>> = s
-	.record(s.string(), childRequestSchema)
-	.nonEmpty()
+export type Result<Value, Error> = { ok: true; value: Value } | { ok: false; error: Error }
+
+export type MaybePromise<T> = T | Promise<T>
+
+export type IsSchema<Condition, TrueCase, FalseCase> = Condition extends Schema ? TrueCase : FalseCase

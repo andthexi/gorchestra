@@ -245,6 +245,9 @@ importers:
 
   libs/nodes:
     dependencies:
+      '@gorchestra/schema':
+        specifier: workspace:*
+        version: link:../schema
       '@gorchestra/schema-language':
         specifier: workspace:*
         version: link:../schema-language
