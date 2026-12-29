@@ -1,10 +1,11 @@
 import { Guarantee, Schema as SchemaInstance, Validator } from '@gorchestra/schema'
 import type { Schema, SchemaValue } from '@gorchestra/schema-language'
+import { language } from '@gorchestra/schema-language'
 
 import type { NodeResolver } from '../resolution/resolver.js'
 import type { Source } from '../resolution/source.js'
 import type { NodeReference, PinnedNodeReference } from '../types.js'
-import type { ChildRequest, ContractDefinitionSchema, ContractDefintions } from './types.js'
+import type { ChildRequest, ContractDefinition, ContractDefinitionSchema, ContractDefintions } from './types.js'
 
 type NodeContractDefinition = ContractDefintions<['input', 'output', 'error']>
 
@@ -31,6 +32,13 @@ export class NodeContract<
 			ContractDefinitionSchema<Definition, 'output'>,
 			ContractDefinitionSchema<Definition, 'error'>
 		>(resolver, definition)
+	}
+
+	static restore(resolver: NodeResolver, definition: ContractDefinition) {
+		const input = definition.input ? language.restore(definition.input) : undefined
+		const output = definition.output ? language.restore(definition.output) : undefined
+		const error = definition.error ? language.restore(definition.error) : undefined
+		return new NodeContract(resolver, { input, output, error })
 	}
 
 	schema(): Schema<PinnedNodeReference> {

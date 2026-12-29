@@ -19,6 +19,7 @@ import { orType } from './types/or.js'
 import { recordType } from './types/record/index.js'
 import { stringType } from './types/string'
 import { tupleType } from './types/tuple'
+import { undefinedType } from './types/undefined.js'
 import { unknownType } from './types/unknown.js'
 
 export type Schema<Value = unknown> = SchemaInstance<Value, Record<never, never>, boolean, Acceptance<unknown>>
@@ -37,6 +38,7 @@ export const language = Language.from({
 		number: numberType,
 		boolean: booleanType,
 		null: nullType,
+		undefined: undefinedType,
 		unknown: unknownType,
 		optional: optionalType,
 		nullable: nullableType,
@@ -68,6 +70,7 @@ if (import.meta.vitest) {
 			'number',
 			'boolean',
 			'null',
+			'undefined',
 			'unknown',
 			'optional',
 			'nullable',
@@ -87,6 +90,7 @@ if (import.meta.vitest) {
 			number: numberType.describe(),
 			boolean: booleanType.describe(),
 			null: nullType.describe(),
+			undefined: undefinedType.describe(),
 			unknown: unknownType.describe(),
 			optional: optionalType.describe(),
 			nullable: nullableType.describe(),
@@ -106,5 +110,31 @@ if (import.meta.vitest) {
 			codec: 'devalue',
 			value: devalueCodec.encode('catalog'),
 		})
+	})
+
+	it('restores the registered Undefined factory and its optional message', async () => {
+		for (const [schema, message] of [
+			[s.undefined(), 'is not undefined'],
+			[s.undefined('Expected undefined'), 'Expected undefined'],
+		] as const) {
+			const restored = language.restore(schema.describe())
+			expect(restored.describe()).toEqual(schema.describe())
+			expect(await restored.assertAsync(undefined)).toBeUndefined()
+			const rejected = await restored.validateAsync(null)
+			if (rejected.valid) throw new Error('Expected restored Undefined rejection')
+			expect(rejected.error.errors).toEqual([{ path: [], messages: [message] }])
+		}
+	})
+
+	it('composes the registered Undefined Schema in an outcome envelope', async () => {
+		const schema = s.object({ status: s.is('success'), value: s.undefined() })
+		expect(await schema.assertAsync({ status: 'success' })).toEqual({ status: 'success', value: undefined })
+		expect(await schema.assertAsync({ status: 'success', value: undefined })).toEqual({
+			status: 'success',
+			value: undefined,
+		})
+		const rejected = await schema.validateAsync({ status: 'success', value: 'concrete' })
+		if (rejected.valid) throw new Error('Expected envelope payload rejection')
+		expect(rejected.error.errors).toEqual([{ path: ['value'], messages: ['is not undefined'] }])
 	})
 }

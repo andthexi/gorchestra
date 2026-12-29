@@ -14,12 +14,12 @@ export const pauseSchema = s.discriminate('type', {
 type Pause = SchemaValue<typeof pauseSchema>
 
 export type NodeOutcome<Output, Error, Continuation> =
-	| IsSchema<Output, { status: 'success'; value: SchemaValue<Output> }, { status: 'success'; value?: never }>
-	| IsSchema<Error, { status: 'error'; error: SchemaValue<Error> }, { status: 'error'; error?: never }>
+	| IsSchema<Output, { status: 'success'; value: SchemaValue<Output> }, { status: 'success'; value?: undefined }>
+	| IsSchema<Error, { status: 'error'; error: SchemaValue<Error> }, { status: 'error'; error?: undefined }>
 	| IsSchema<
 			Continuation,
 			{ status: 'pause'; pause: Pause; continuation: SchemaValue<Continuation> },
-			{ status: 'pause'; pause: Pause; continuation?: never }
+			{ status: 'pause'; pause: Pause; continuation?: undefined }
 	  >
 
 export const failureErrorSchema = s.discriminate('code', {

@@ -28,6 +28,7 @@ const schema = s.object({
 	role: s.in(['reader', 'writer']),
 	active: s.boolean(),
 	empty: s.null(),
+	missing: s.undefined(),
 	optionalName: s.optional(s.string()),
 	defaultName: s.default(s.string(), 'Ada'),
 	nullableName: s.nullable(s.string()),
@@ -43,6 +44,7 @@ schema.assert({
 	role: 'reader',
 	active: true,
 	empty: null,
+	missing: undefined,
 	optionalName: undefined,
 	defaultName: undefined,
 	nullableName: null,
@@ -91,6 +93,7 @@ if (!result.valid) {
 | `number(message?)`               | Finite primitive numbers, without coercion.                                                                              |
 | `boolean(message?)`              | Primitive `true` or `false`.                                                                                             |
 | `null(message?)`                 | Only `null`, not `undefined`.                                                                                            |
+| `undefined(message?)`            | Only JavaScript `undefined`, returned unchanged; rejects `null` and all concrete values.                                 |
 | `unknown<Value = unknown>()`     | Any JavaScript value, returned unchanged. The generic sets an unchecked output type; it does not validate Value.         |
 | `optional(schema)`               | Accepts `undefined` or validates with the child schema; the output type includes `undefined`.                            |
 | `nullable(schema)`               | Accepts `null` or validates with the child schema; the output type includes `null`.                                      |

@@ -1,5 +1,6 @@
 import type { Schema, SchemaValue } from '@gorchestra/schema-language'
 
+import type { NodeResolver } from '../resolution/index.js'
 import type { LifecycleFailure, NodeOutcome } from './outcomes.js'
 import type { ChildLookup, ContractDefinition } from './types.js'
 
@@ -11,6 +12,7 @@ type LifecycleRequest = {
 // 1. Admit
 
 export type AdmitContext = {
+	readonly resolver: NodeResolver
 	readonly request: LifecycleRequest
 }
 
@@ -23,8 +25,7 @@ export type AdmitResult = AdmitSuccess | LifecycleFailure
 
 // 2. Prepare
 
-export type PrepareContext = {
-	readonly request: LifecycleRequest
+export type PrepareContext = AdmitContext & {
 	readonly admit: AdmitSuccess
 }
 
@@ -46,9 +47,7 @@ export type Turn<Continuation extends Schema | undefined = Schema | undefined> =
 export type ExecuteContext<
 	Input extends Schema | undefined = Schema | undefined,
 	Continuation extends Schema | undefined = Schema | undefined,
-> = {
-	readonly request: LifecycleRequest
-	readonly admit: AdmitSuccess
+> = PrepareContext & {
 	readonly prepare: PrepareSuccess<Input>
 	readonly turn: Turn<Continuation>
 	readonly getChildOutcome: ChildLookup
@@ -82,7 +81,7 @@ export type FulfillContext<
 	Output extends Schema | undefined = Schema | undefined,
 	Error extends Schema | undefined = Schema | undefined,
 	Continuation extends Schema | undefined = Schema | undefined,
-> = {
+> = Omit<ExecuteContext<Input, Continuation>, 'turn' | 'getChildOutcome'> & {
 	readonly request: LifecycleRequest
 	readonly admit: AdmitSuccess
 	readonly prepare: PrepareSuccess<Input>
@@ -108,16 +107,9 @@ export type AttestContext<
 	Output extends Schema | undefined = Schema | undefined,
 	Error extends Schema | undefined = Schema | undefined,
 	Continuation extends Schema | undefined = Schema | undefined,
-> = {
-	readonly request: LifecycleRequest
-	readonly admit: AdmitSuccess
-	readonly prepare: PrepareSuccess<Input>
-	readonly execute: ExecuteSuccess<Output, Error, Continuation>
+> = FulfillContext<Input, Output, Error, Continuation> & {
 	readonly fulfill: Extract<FulfillSuccess<Output, Error, Continuation>, { status: 'success' | 'error' }>
 }
 
-export type AttestResult<
-	Output extends Schema | undefined = Schema | undefined,
-	Error extends Schema | undefined = Schema | undefined,
-	Continuation extends Schema | undefined = Schema | undefined,
-> = Extract<NodeOutcome<Output, Error, Continuation>, { status: 'success' | 'error' }> | LifecycleFailure
+export type AttestResult =
+	{ status: 'success'; value?: unknown } | { status: 'error'; error?: unknown } | LifecycleFailure
