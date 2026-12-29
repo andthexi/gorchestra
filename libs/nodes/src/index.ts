@@ -1,24 +1,21 @@
-export type { JSONValue, ChildRequest, NodeReference, PinnedNodeReference } from './protocol/index.js'
 export { Node } from './node/index.js'
 export type {
-	NodeOutcome,
-	Pause,
-	PreparedNodeInput,
-	ExecutionContext,
-	HostExecutionContext,
-	FailureDetails,
-	NodeValidationFailure,
-	ValidationPathError,
-	ExecutionFailure,
 	ChildOutcome,
 	ChildOutcomeError,
+	ExecutionContext,
+	ExecutionFailure,
+	FailureDetails,
+	HostExecutionContext,
+	NodeOutcome,
+	NodeValidationFailure,
 	OutcomeContract,
+	Pause,
+	PreparedNodeInput,
+	RawNodeOutcome,
 	ReceivingError,
 	SettledNodeOutcome,
 	TerminalNodeOutcome,
-	RawNodeOutcome,
+	ValidationPathError
 } from './node/index.js'
-export { Source } from './source/index.js'
-export type { NodeMetadata, PackageMetadata, PackageVersionMetadata, SourceResult } from './source/index.js'
-export type { LoadResult, ResolutionError, ResolveResult } from './resolver/index.js'
-export { NodeResolver } from './resolver/index.js'
+export * from './resolution'
+export type { ChildRequest, NodeReference, PinnedNodeReference } from './types.js'

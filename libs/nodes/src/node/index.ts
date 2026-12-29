@@ -1,7 +1,5 @@
 import type { Schema, SchemaValue, ValidationPathError } from '@gorchestra/schema-language'
-import { PipeError, v } from 'valleyed'
 
-import { childRequestsPipe, nodeReferencePipe, pinnedNodeReferencePipe, strictObjectPipe } from '../protocol/shared.js'
 import type {
 	ChildOutcome,
 	ChildOutcomeError,
@@ -34,7 +32,7 @@ export type {
 	ReceivingError,
 	SettledNodeOutcome,
 	TerminalNodeOutcome,
-	ValidationPathError,
+	ValidationPathError
 } from './types.js'
 
 const unknownValuePipe = v.any<unknown>()

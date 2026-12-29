@@ -1,7 +1,7 @@
 import type { Schema, SchemaValue, ValidationPathError } from '@gorchestra/schema-language'
 
-import type { ChildRequest, NodeReference, PinnedNodeReference } from '../protocol/index.js'
-import type { ResolutionError } from '../resolver/index.js'
+import type { ResolutionError } from '../resolution/index.js'
+import type { ChildRequest, NodeReference, PinnedNodeReference } from '../types.js'
 
 export type { ChildRequest, ValidationPathError }
 export type Result<Value, Error> = { ok: true; value: Value } | { ok: false; error: Error }
