@@ -1,4 +1,4 @@
-import type { Schema, SchemaDescription, SyncSchema } from '@gorchestra/schema-language'
+import type { Schema, SyncSchema } from '@gorchestra/schema-language'
 import { s } from '@gorchestra/schema-language'
 
 export const nonblankStringSchema: SyncSchema<string> = s.string().min(1)
@@ -29,25 +29,6 @@ export const pinnedNodeReferenceSchema: SyncSchema<PinnedNodeReference> = s.obje
 	node: nonblankStringSchema,
 	version: nonblankStringSchema,
 })
-
-export type ChildRequest = {
-	node: NodeReference | PinnedNodeReference
-	input?: unknown
-	contract: {
-		input?: SchemaDescription
-		output?: SchemaDescription
-		error?: SchemaDescription
-	}
-}
-export const childRequestSchema = s.object({
-	node: s.or([nodeReferenceSchema, pinnedNodeReferenceSchema]),
-	input: s.optional(s.unknown()),
-	contract: s.object({
-		input: s.optional(s.unknown<SchemaDescription>()), // TODO: update to actual schema of schema description
-		output: s.optional(s.unknown<SchemaDescription>()), // TODO: make keys of values that are undefined in objects optional
-		error: s.optional(s.unknown<SchemaDescription>()),
-	}),
-}) as SyncSchema<ChildRequest>
 
 export const validationErrorSchema = s.object({
 	code: s.is('validation'),

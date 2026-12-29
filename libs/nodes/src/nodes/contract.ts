@@ -3,8 +3,8 @@ import type { Schema, SchemaValue } from '@gorchestra/schema-language'
 
 import type { NodeResolver } from '../resolution/resolver.js'
 import type { Source } from '../resolution/source.js'
-import type { ChildRequest, NodeReference, PinnedNodeReference } from '../types.js'
-import type { ContractDefinitionSchema, ContractDefintions } from './types.js'
+import type { NodeReference, PinnedNodeReference } from '../types.js'
+import type { ChildRequest, ContractDefinitionSchema, ContractDefintions } from './types.js'
 
 type NodeContractDefinition = ContractDefintions<['input', 'output', 'error']>
 

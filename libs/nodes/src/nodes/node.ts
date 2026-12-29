@@ -3,13 +3,18 @@ import { s } from '@gorchestra/schema-language'
 
 import type { IsSchema, MaybePromise } from '../types'
 import type {
-	ContractDefinitionSchema,
-	ContractDefintions,
-	ExecutionContext,
-	NodeOutcome,
-	PreparedNodeInput,
-} from './types'
-import { failureErrorSchema, pauseSchema } from './types'
+	ExecuteContext,
+	ExecuteResult,
+	ExecuteSuccess,
+	FulfillResult,
+	FulfillSuccess,
+	PrepareResult,
+	PrepareSuccess,
+	RunContext,
+} from './context.js'
+import type { NodeOutcome } from './outcomes'
+import { pauseSchema } from './outcomes'
+import type { ContractDefinitionSchema, ContractDefintions } from './types'
 
 type NodeDefinition<
 	Definition extends ContractDefintions<['input', 'output', 'error', 'continuation']> = ContractDefintions<
@@ -17,7 +22,7 @@ type NodeDefinition<
 	>,
 > = {
 	run: (
-		context: ExecutionContext<
+		context: RunContext<
 			ContractDefinitionSchema<Definition, 'input'>,
 			ContractDefinitionSchema<Definition, 'continuation'>
 		>,
@@ -44,9 +49,7 @@ export class Node<
 
 	private constructor(
 		definition: ContractDefintions<['input', 'output', 'error', 'continuation']> & {
-			run: (
-				context: ExecutionContext<Input, Continuation>,
-			) => MaybePromise<NodeOutcome<Output, Error, Continuation>>
+			run: (context: RunContext<Input, Continuation>) => MaybePromise<NodeOutcome<Output, Error, Continuation>>
 		},
 	) {
 		this.#input = definition.input as Input
@@ -69,30 +72,36 @@ export class Node<
 		>(definition)
 	}
 
-	async prepare(...args: IsSchema<Input, [input: unknown], [input?: undefined]>): Promise<PreparedNodeInput<Input>> {
+	async prepare(...args: IsSchema<Input, [input: unknown], [input?: undefined]>): Promise<PrepareResult<Input>> {
 		try {
-			if (this.#input === undefined) return { status: 'success' } as PreparedNodeInput<Input>
+			if (this.#input === undefined) return { status: 'success' } as PrepareSuccess<Input>
 			const result = await this.#input.validateAsync(args[0])
 			if (!result.valid)
 				return {
 					status: 'failure',
 					error: { code: 'validation', errors: result.error.errors },
 				}
-			return { status: 'success', input: result.value } as PreparedNodeInput<Input>
+			return { status: 'success', input: result.value } as PrepareSuccess<Input>
 		} catch {
 			return { status: 'failure', error: { code: 'execution', phase: 'prepare' } }
 		}
 	}
 
-	async execute(context: ExecutionContext<Input, Continuation>): Promise<NodeOutcome<Output, Error, Continuation>> {
+	async execute(context: ExecuteContext<Input, Continuation>): Promise<ExecuteResult<Output, Error, Continuation>> {
 		try {
-			return (await Reflect.apply(this.#run, this, [context])) as NodeOutcome<Output, Error, Continuation>
+			const runContext: RunContext<Input, Continuation> = {
+				getInput: () => context.prepare.input,
+				getTurn: () => context.turn,
+				getChildOutcome: <ChildInput, ChildOutput, ChildError>(key: string) =>
+					context.getChildOutcome<ChildInput, ChildOutput, ChildError>(key),
+			}
+			return (await Reflect.apply(this.#run, this, [runContext])) as ExecuteSuccess<Output, Error, Continuation>
 		} catch {
 			return { status: 'failure', error: { code: 'execution', phase: 'execute' } }
 		}
 	}
 
-	async settle(outcome: unknown): Promise<NodeOutcome<Output, Error, Continuation>> {
+	async fulfill(outcome: unknown): Promise<FulfillResult<Output, Error, Continuation>> {
 		try {
 			const result = await s
 				.discriminate('status', {
@@ -103,14 +112,13 @@ export class Node<
 						pause: pauseSchema,
 						...(this.#continuation ? { continuation: this.#continuation } : {}),
 					}),
-					failure: s.object({ status: s.is('failure'), error: failureErrorSchema }),
 				})
 				.validateAsync(outcome)
 
 			if (!result.valid) return { status: 'failure', error: { code: 'validation', errors: result.error.errors } }
-			return result.value as NodeOutcome<Output, Error, Continuation>
+			return result.value as FulfillSuccess<Output, Error, Continuation>
 		} catch {
-			return { status: 'failure', error: { code: 'execution', phase: 'settle' } }
+			return { status: 'failure', error: { code: 'execution', phase: 'fulfill' } }
 		}
 	}
 }
@@ -118,8 +126,10 @@ export class Node<
 if (import.meta.vitest) {
 	const { expect, expectTypeOf, it, vi } = import.meta.vitest
 	const createContext = <Value>(input: Value) => ({
-		getInput: () => input,
-		getTurn: () => ({ type: 'start' as const }),
+		request: { input },
+		admit: { status: 'success' as const, input },
+		prepare: { status: 'success' as const, input },
+		turn: { type: 'start' as const },
 		getChildOutcome: () => Promise.resolve({ ok: true as const, value: { status: 'pending' as const } }),
 	})
 
@@ -144,7 +154,7 @@ if (import.meta.vitest) {
 		if (prepared.status !== 'success') throw new Error('Expected preparation')
 		expect(prepared.input).toBe(12)
 		const raw = await node.execute(createContext(prepared.input))
-		expect(await node.settle(raw)).toEqual({ status: 'success', value: 12 })
+		expect(await node.fulfill(raw)).toEqual({ status: 'success', value: 12 })
 		expect(executions).toBe(1)
 	})
 
@@ -216,7 +226,7 @@ if (import.meta.vitest) {
 		}
 	})
 
-	it('requires an input argument even when the supplied Schema accepts undefined', async () => {
+	it('requires an input argument even when the supplied Schema admits undefined', async () => {
 		const input = s.optional(s.in([]))
 		const node = Node.from({ input, run: () => ({ status: 'success' }) })
 		expectTypeOf<Parameters<typeof node.prepare>>().toEqualTypeOf<[input: unknown]>()
@@ -227,23 +237,61 @@ if (import.meta.vitest) {
 		expect(Object.hasOwn(explicit, 'input')).toBe(true)
 	})
 
-	it('forwards the execution context and preserves raw outcome identity', async () => {
-		const context = createContext(undefined)
+	it('builds the narrow run view from prepared input, direct turn and scoped child lookup', async () => {
+		const input = s.string()
+		const continuation = s.string()
+		const child = { ok: true as const, value: { status: 'pending' as const } }
+		const keys: string[] = []
+		const context: ExecuteContext<typeof input, typeof continuation> = {
+			request: { input: 'raw' },
+			admit: { status: 'success', input: 'admitted' },
+			prepare: { status: 'success', input: 'prepared' },
+			turn: { type: 'resume', continuation: 'previous' },
+			getChildOutcome: function (this: typeof context, key) {
+				expect(this).toBe(context)
+				keys.push(key)
+				return Promise.resolve(child)
+			},
+		}
 		const outcome = { status: 'success' as const, value: 'raw' }
 		let executions = 0
 		const node = Node.from({
+			input,
 			output: s.string(),
-			run: (supplied) => {
-				expect(supplied).toBe(context)
-				expect(supplied.getTurn()).toEqual({ type: 'start' })
+			continuation,
+			run: async (supplied) => {
+				expectTypeOf(supplied).toEqualTypeOf<RunContext<typeof input, typeof continuation>>()
+				expectTypeOf(supplied.getInput()).toEqualTypeOf<string>()
+				expect(supplied.getInput()).toBe('prepared')
+				expect(supplied.getTurn()).toBe(context.turn)
+				expect(Object.keys(supplied)).toEqual(['getInput', 'getTurn', 'getChildOutcome'])
+				expect(await supplied.getChildOutcome<undefined, undefined, undefined>('tool')).toBe(child)
 				executions += 1
-				return Promise.resolve(outcome)
+				return outcome
 			},
 		})
 		const operation = node.execute(context)
 		expect(operation).toBeInstanceOf(Promise)
 		expect(await operation).toBe(outcome)
+		expect(keys).toEqual(['tool'])
 		expect(executions).toBe(1)
+	})
+
+	it('preserves scoped lookup failures in the run view', async () => {
+		const failure = { ok: false as const, error: { type: 'claim-lost' as const } }
+		const context = createContext(undefined)
+		const node = Node.from({
+			run: async (supplied) => {
+				expect(await supplied.getChildOutcome<undefined, undefined, undefined>('tool')).toBe(failure)
+				return { status: 'success' }
+			},
+		})
+		expect(
+			await node.execute({
+				...context,
+				getChildOutcome: () => Promise.resolve(failure),
+			}),
+		).toEqual({ status: 'success' })
 	})
 
 	it('classifies authored throws and rejections as execution failures', async () => {
@@ -262,7 +310,7 @@ if (import.meta.vitest) {
 		}
 	})
 
-	it('uses authoritative output, domain-error and continuation projections at settlement', async () => {
+	it('uses authoritative output, domain-error and continuation projections at fulfillment', async () => {
 		const payload = s.object({ text: s.default(s.string(), 'projected') })
 		const validation = vi.spyOn(payload, 'validateAsync')
 		const synchronous = vi.spyOn(payload, 'validate')
@@ -273,21 +321,21 @@ if (import.meta.vitest) {
 			run: () => ({ status: 'success', value: { text: 'authored' } }),
 		})
 		const raw = { status: 'success', value: {} }
-		const operation = node.settle(raw)
+		const operation = node.fulfill(raw)
 		expect(operation).toBeInstanceOf(Promise)
 		const success = await operation
 		const invocation = validation.mock.results[0]
 		if (invocation?.type !== 'return') throw new Error('Expected output validation')
 		const validated = await invocation.value
-		if (!validated.valid || success.status !== 'success') throw new Error('Expected settled output')
+		if (!validated.valid || success.status !== 'success') throw new Error('Expected fulfilled output')
 		expect(success.value).toBe(validated.value)
 		expect(success.value).toEqual({ text: 'projected' })
 		expect(raw).toEqual({ status: 'success', value: {} })
-		expect(await node.settle({ status: 'error', error: {} })).toEqual({
+		expect(await node.fulfill({ status: 'error', error: {} })).toEqual({
 			status: 'error',
 			error: { text: 'projected' },
 		})
-		expect(await node.settle({ status: 'pause', pause: { type: 'wait' }, continuation: {} })).toEqual({
+		expect(await node.fulfill({ status: 'pause', pause: { type: 'wait' }, continuation: {} })).toEqual({
 			status: 'pause',
 			pause: { type: 'wait' },
 			continuation: { text: 'projected' },
@@ -296,7 +344,7 @@ if (import.meta.vitest) {
 		expect(synchronous).not.toHaveBeenCalled()
 	})
 
-	it('reports settlement validation failures instead of exposing rejected payloads', async () => {
+	it('reports fulfillment validation failures instead of exposing rejected payloads', async () => {
 		const node = Node.from({
 			output: s.string(),
 			error: s.string(),
@@ -308,7 +356,7 @@ if (import.meta.vitest) {
 			[{ status: 'error', error: 42 }, ['error']],
 			[{ status: 'pause', pause: { type: 'wait' }, continuation: 42 }, ['continuation']],
 		] as const) {
-			expect(await node.settle(outcome)).toEqual({
+			expect(await node.fulfill(outcome)).toEqual({
 				status: 'failure',
 				error: { code: 'validation', errors: [{ path, messages: ['is not a string'] }] },
 			})
@@ -322,13 +370,13 @@ if (import.meta.vitest) {
 			{ status: 'error' },
 			{ status: 'pause', pause: { type: 'wait' } },
 		])
-			expect(await node.settle(outcome)).toStrictEqual(outcome)
+			expect(await node.fulfill(outcome)).toStrictEqual(outcome)
 		for (const [outcome, field] of [
 			[{ status: 'success', value: undefined }, 'value'],
 			[{ status: 'error', error: undefined }, 'error'],
 			[{ status: 'pause', pause: { type: 'wait' }, continuation: undefined }, 'continuation'],
 		] as const) {
-			const result = await node.settle(outcome)
+			const result = await node.fulfill(outcome)
 			expect(result.status).toBe(outcome.status)
 			expect(Object.hasOwn(result, field)).toBe(true)
 		}
@@ -341,10 +389,10 @@ if (import.meta.vitest) {
 			{ status: 'error', error: null },
 			{ status: 'pause', pause: { type: 'wait' }, continuation: 42 },
 		])
-			expect(await node.settle(outcome)).toMatchObject({ status: 'failure', error: { code: 'validation' } })
+			expect(await node.fulfill(outcome)).toMatchObject({ status: 'failure', error: { code: 'validation' } })
 	})
 
-	it('requires own payload fields for supplied Schemas accepting undefined', async () => {
+	it('requires own payload fields for supplied Schemas admitting undefined', async () => {
 		const payload = s.optional(s.in([]))
 		const node = Node.from({
 			output: payload,
@@ -357,16 +405,16 @@ if (import.meta.vitest) {
 			{ status: 'error' },
 			{ status: 'pause', pause: { type: 'wait' } },
 		])
-			expect(await node.settle(outcome)).toMatchObject({ status: 'failure', error: { code: 'validation' } })
+			expect(await node.fulfill(outcome)).toMatchObject({ status: 'failure', error: { code: 'validation' } })
 		for (const outcome of [
 			{ status: 'success', value: undefined },
 			{ status: 'error', error: undefined },
 			{ status: 'pause', pause: { type: 'wait' }, continuation: undefined },
 		])
-			expect(await node.settle(outcome)).toStrictEqual(outcome)
+			expect(await node.fulfill(outcome)).toStrictEqual(outcome)
 	})
 
-	it('accepts wait, schedule and child-call pauses without a continuation declaration', async () => {
+	it('admits wait, schedule and child-call pauses without a continuation declaration', async () => {
 		const node = Node.from({ run: () => ({ status: 'success' }) })
 		for (const pause of [
 			{ type: 'wait' },
@@ -376,16 +424,15 @@ if (import.meta.vitest) {
 				children: { tool: { node: { source: 'local', package: 'pkg', node: 'entry' }, contract: {} } },
 			},
 		])
-			expect(await node.settle({ status: 'pause', pause })).toMatchObject({ status: 'pause', pause })
+			expect(await node.fulfill({ status: 'pause', pause })).toMatchObject({ status: 'pause', pause })
 		const resume = Node.from({
 			run: (context) => {
 				expect(context.getTurn()).toEqual({ type: 'resume' })
 				return { status: 'success' }
 			},
 		})
-		expect(
-			await resume.execute({ ...createContext(undefined), getTurn: () => ({ type: 'resume' as const }) }),
-		).toEqual({ status: 'success' })
+		const context = createContext(undefined)
+		expect(await resume.execute({ ...context, turn: { type: 'resume' } })).toEqual({ status: 'success' })
 	})
 
 	it('rejects malformed outcomes, unsupported pauses and unexpected envelope fields', async () => {
@@ -398,16 +445,7 @@ if (import.meta.vitest) {
 			{ status: 'pause', pause: { type: 'schedule', duration: 0 } },
 			{ status: 'success', unexpected: true },
 		])
-			expect(await node.settle(outcome)).toMatchObject({ status: 'failure' })
-	})
-
-	it('preserves actual framework failures without treating them as domain errors', async () => {
-		const node = Node.from({
-			error: s.string(),
-			run: () => ({ status: 'failure', error: { code: 'execution', phase: 'execute' } }),
-		})
-		const failure = { status: 'failure', error: { code: 'execution', phase: 'execute' } }
-		expect(await node.settle(failure)).toEqual(failure)
+			expect(await node.fulfill(outcome)).toMatchObject({ status: 'failure' })
 	})
 
 	it('attributes unexpected validator exceptions to their owning phase', async () => {
@@ -427,7 +465,10 @@ if (import.meta.vitest) {
 				throw expected
 			},
 		})
-		expect(await node.settle(outcome)).toEqual({ status: 'failure', error: { code: 'execution', phase: 'settle' } })
+		expect(await node.fulfill(outcome)).toEqual({
+			status: 'failure',
+			error: { code: 'execution', phase: 'fulfill' },
+		})
 	})
 
 	it('keeps all phases usable as detached functions', async () => {
@@ -435,7 +476,7 @@ if (import.meta.vitest) {
 		const results = await Promise.all([
 			node.prepare.bind(undefined)(),
 			node.execute.bind(undefined)(createContext(undefined)),
-			node.settle.bind(undefined)({ status: 'success', value: 'authored' }),
+			node.fulfill.bind(undefined)({ status: 'success', value: 'authored' }),
 		])
 		expect(results).toEqual([
 			{ status: 'success' },
