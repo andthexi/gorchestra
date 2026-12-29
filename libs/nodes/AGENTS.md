@@ -4,10 +4,11 @@
 
 - Start at the [package guidance](README.md), [Nodes context](../../docs/nodes/CONTEXT.md) and relevant [ADRs](../../docs/nodes/adr/). Keep work instructions here.
 - Consume value Schemas through `@gorchestra/schema-language`. NodeContract alone may import native `@gorchestra/schema` authoring APIs to construct its runtime-bound acquisition Schema; do not widen this exception to other Nodes code or add a catalog factory. Concrete Types/Rules remain separately owned.
-- Node changes: qualify precise authoring, broad Node assignment, protected subclasses, detached phases, argument/field presence and fresh receiving reads. Keep phase unit tests guarded in `src/nodes/node.ts`, using real native validators and explicit host contexts without duplicating dependency matrices.
-- `ExecuteContext` in `src/nodes/context.ts` owns lifecycle execution input. Derive the authored `RunContext` from it, never the reverse; `Node.execute` builds its narrow getter/lookup view from prepared input and the direct turn value. Child lookup is an independent type in `src/nodes/types.ts`; other lifecycle contexts remain unwired.
+- Keep phase unit tests guarded in `src/nodes/node.ts`. Construct successful prefixes through real admit/prepare/execute/fulfill methods; use real catalog Schemas and external host lookup fixtures without repeating dependency matrices. Qualify projection of undeclared outer outcome fields without weakening payload-value checks or raw-evidence isolation. Keep detached-phase regressions until that requirement is explicitly changed.
+- Lifecycle contexts are admit → prepare → execute → fulfill → attest, with successful prior results and explicit resolver/request data. Derive `RunContext` from `ExecuteContext`, never the reverse; its input is the prepared projection, its turn is direct data, and child lookup is independent. Lifecycle failures stop the chain; valid domain errors and pauses still fulfill, but pauses do not attest.
+- Processed fields may normalize missing and own undefined. Retain raw request/outcome evidence separately, reject concrete omitted-channel values and keep caller attestation projections erased rather than typed as producer outputs.
 - Shared references and schemas live in `src/types.ts`. Resolution owns Source wrapper validation/error classification and Resolver selection/cache/failure mapping. Keep their unit tests guarded in `resolution/source.ts` and `resolution/resolver.ts`; test their additions rather than repeating Schema validation matrices.
-- NodeContract preflight establishes shape/acquisition/exact identity only, never declaration compatibility or guarantees. Its synchronous call builder retains the contract and raw input without validation or acquisition. Node/Engine contract checkpoints, committed child-read replacement, persistence restoration, Sequence/Bindings and production loaders remain separate work.
+- NodeContract preflight establishes shape/acquisition/exact identity only, never declaration compatibility or guarantees. Its synchronous call builder retains Schema descriptions and raw input without validation or acquisition. Node restoration uses the matching language and explicit resolver; Engine checkpoints/recovery, committed child-read integration, Sequence/Bindings and production loaders remain separate work.
 
 ## Verification
 
@@ -22,6 +23,7 @@ Then run applicable root gates. [Parent library guidance](../AGENTS.md) and [pro
 
 - [`src/nodes/node.ts`](src/nodes/node.ts) — Node authoring, phases and guarded in-source tests.
 - [`src/nodes/context.ts`](src/nodes/context.ts) — lifecycle contexts and the derived authored RunContext.
+- [`src/nodes/outcomes.ts`](src/nodes/outcomes.ts) — domain outcomes, pauses and lifecycle failures.
 - [`src/nodes/contract.ts`](src/nodes/contract.ts) — NodeContract authoring, reference acquisition, description-only request building and guarded in-source tests.
 - [`src/resolution/source.ts`](src/resolution/source.ts) — Source wrapper and its in-source tests.
 - [`src/resolution/resolver.ts`](src/resolution/resolver.ts) — acquisition/cache and its in-source tests.

@@ -1,7 +1,7 @@
 import type { SchemaValue } from '@gorchestra/schema-language'
 import { s } from '@gorchestra/schema-language'
 
-import { resolutionErrorSchema } from '../resolution/resolver.js'
+import { resolutionErrorSchema } from '../resolution/errors.js'
 import type { IsSchema } from '../types.js'
 import { nodeReferenceSchema, pinnedNodeReferenceSchema, validationErrorSchema } from '../types.js'
 import { childRequestSchema } from './types.js'

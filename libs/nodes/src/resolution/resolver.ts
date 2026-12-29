@@ -1,18 +1,11 @@
-import type { SchemaValue } from '@gorchestra/schema-language'
 import { s } from '@gorchestra/schema-language'
 
 import type { Node } from '../nodes/index.js'
 import type { NodeReference, PinnedNodeReference } from '../types.js'
-import { nodeReferenceSchema, pinnedNodeReferenceSchema, validationErrorSchema } from '../types.js'
+import { nodeReferenceSchema, pinnedNodeReferenceSchema } from '../types.js'
+import type { ResolutionError } from './errors.js'
 import type { Source } from './source.js'
 import { SourceWrapper } from './source.js'
-
-export const resolutionErrorSchema = s.discriminate('code', {
-	validation: validationErrorSchema,
-	'not-found': s.object({ code: s.is('not-found'), target: s.in(['source', 'package', 'version', 'node']) }),
-	acquisition: s.object({ code: s.is('acquisition'), message: s.string() }),
-})
-export type ResolutionError = SchemaValue<typeof resolutionErrorSchema>
 
 export type LoadResult = { status: 'success'; node: Node } | { status: 'failure'; error: ResolutionError }
 export type ResolutionResult =
@@ -158,10 +151,13 @@ if (import.meta.vitest) {
 		const sources: Record<string, Source> = { local: source }
 		Object.setPrototypeOf(sources, { inherited: source })
 		const resolver = new NodeResolver({ sources })
-		const invalid = await resolver.resolve({ ...reference, source: '' })
+		const invalidReference = { ...reference, source: '' }
+		const expected = s.or([nodeReferenceSchema, pinnedNodeReferenceSchema]).validate(invalidReference)
+		if (expected.valid) throw new Error('Expected reference validation failure')
+		const invalid = await resolver.resolve(invalidReference)
 		if (invalid.status !== 'failure' || invalid.error.code !== 'validation')
 			throw new Error('Expected reference rejection')
-		expect(invalid.error.errors).toMatchObject([{ path: ['source'] }])
+		expect(invalid.error.errors).toEqual(expected.error.errors)
 		expect(await resolver.load({ ...pin, version: '' })).toMatchObject({
 			status: 'failure',
 			error: { code: 'validation' },
