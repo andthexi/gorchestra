@@ -1,7 +1,10 @@
-import type { Schema as SchemaInstance, TypeAuthoring, ValidationPathError } from '@gorchestra/schema'
+import type { Schema as SchemaInstance, SchemaValue, TypeAuthoring, ValidationPathError } from '@gorchestra/schema'
 import { Argument, Guarantee, Type } from '@gorchestra/schema'
 
-import { collectChildren } from '../utils/composite.js'
+import { collectChildren } from '../../utils/composite.js'
+import { nonEmptyRule } from './rules/non-empty.js'
+
+const rules = { nonEmpty: nonEmptyRule }
 
 export const recordType = Type.composite<
 	<Key extends string, Value, KeyAsync extends boolean, ValueAsync extends boolean>(
@@ -12,7 +15,7 @@ export const recordType = Type.composite<
 			Record<string, Value>,
 			[keySchema: typeof keySchema, valueSchema: typeof valueSchema],
 			KeyAsync | ValueAsync,
-			Record<never, never>
+			typeof rules
 		>
 	>
 >(
@@ -24,6 +27,7 @@ export const recordType = Type.composite<
 			Argument.schema<unknown, boolean>({ label: 'Value schema' }),
 		],
 		guarantee: Guarantee.none(),
+		rules,
 		compile:
 			<Key extends string, Value, KeyAsync extends boolean, ValueAsync extends boolean>(
 				keySchema: SchemaInstance<Key, Record<never, never>, KeyAsync>,
@@ -77,9 +81,9 @@ export const recordType = Type.composite<
 )
 
 if (import.meta.vitest) {
-	const { expect, it } = import.meta.vitest
-	const { stringType } = await import('./string/index.js')
-	const { numberType } = await import('./number/index.js')
+	const { expect, expectTypeOf, it } = import.meta.vitest
+	const { stringType } = await import('../string/index.js')
+	const { numberType } = await import('../number/index.js')
 	const use = recordType.use('record')
 	const string = stringType.use('string')()
 	const number = numberType.use('number')()
@@ -128,6 +132,16 @@ if (import.meta.vitest) {
 			error: {
 				errors: [{ path: ['name'], messages: ['collides with another record key'] }],
 			},
+		})
+	})
+
+	it('exposes nonEmpty while retaining the record value type', () => {
+		const schema = use(string, number).nonEmpty()
+		expectTypeOf<SchemaValue<typeof schema>>().toEqualTypeOf<Record<string, number>>()
+		expect(schema.validate({ age: 37 })).toEqual({ valid: true, value: { age: 37 } })
+		expect(schema.validate({})).toMatchObject({
+			valid: false,
+			error: { errors: [{ path: [], messages: ['must not be empty'] }] },
 		})
 	})
 

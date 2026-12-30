@@ -1,8 +1,8 @@
 # Explicit Source acquisition
 
-References name their Source explicitly. Source-owned version selection returns an exact version identity; the resolver acquires the named Node at that identity and pins it without interpreting selector text or trying fallback Sources. Metadata browsing is separate from executable Node acquisition. The resolver privately caches only successfully validated Nodes by Source, Package, exact version and Node name, sharing identical in-flight acquisitions but not metadata, selectors, absence, failures or caller-specific reference objects. Callers and Sources keep configuration, catalogs, results and Node instances stable after handoff; required Pipe defaulting is not defensive copying.
+References name their Source explicitly. Resolution checks Source-owned version metadata and returns a pin without acquiring executable code: free references select a version, while existing pins reject a different returned version. Keeping resolution separate from loading allows reference preflight without fetching code; it does not establish the named Node's existence or successful acquisition. Exact loading acquires the Node at the captured identity without version selection or fallback Sources. The resolver privately caches only successfully validated Nodes by Source, Package, exact version and Node name, sharing identical in-flight loads but not metadata, selectors, absence, failures or caller-specific reference objects. Callers and Sources keep configuration, catalogs, results and Node instances stable after handoff; required Pipe defaulting is not defensive copying.
 
-Source-success and catalog-leaf checks use native Valleyed `v.instanceOf(Node)` validation only. This confirms the validator's instance criterion, not constructor establishment, member integrity, or safety to execute an arbitrary prototype-shaped value.
+Node-instance validation confirms only the instance criterion, not constructor establishment, member integrity, or safety to execute an arbitrary prototype-shaped value.
 
 ### Superseded API and cache history
 

@@ -1,29 +1,30 @@
 # Nodes package DOX
 
-## Ownership and status
+## Local work
 
-- `libs/nodes` is the private ESM `@gorchestra/nodes` package for reusable Package-exported Nodes and explicit Source acquisition. Implemented usage and current limitations are recorded in the package README.
-- Read [package status](README.md), [domain context](../../docs/nodes/CONTEXT.md) and relevant [ADRs](../../docs/nodes/adr/) before implementing a slice.
-- The package root is the public import surface. Expose only established behavior and types required by package consumers or other modules.
-- `AnyNode` is the erased Node type for Source/resolver/catalog boundaries; preserve precise `Node.from` inference and native `v.instanceOf(Node)` admission.
-
-## Local contracts
-
-- `Node`, `NodeResolver`, and `Source` are behavior-owning classes. Use JavaScript `#` members for private fields and methods; TypeScript-private constructors are the exception. `Node.from` is an inference factory and does not add a runtime construction gate.
-- Node authors provide reusable Schemas for input, output, error and continuation values. Successful validation returns the Schema's output value, which may differ from its submitted value; Node phases pass transformed values forward using the declared contract type. Validation failures retain grouped path/message errors; Valleyed remains responsible for protocol and outcome-envelope validation.
-- Node owns the `prepare`, `execute` and `settle` phases; the authored callback is `run`. Pause variants are wait, scheduled duration, or keyed child call. Engine owns host lifecycle and execution evidence.
-- `Source` is abstract and requires six asynchronous metadata/acquisition methods. `NodeResolver.resolve` selects a Source-owned version and acquires that exact Node; `load` uses the pinned version without reselecting. Its private success cache is keyed by Source, Package, exact version and Node name; failures, metadata, selectors and caller-specific references are not cached.
-- Keep configuration registries, references, Source results, catalogs, Package export maps and Node instances stable after handing them to `NodeResolver`; it retains supplied values rather than defensively copying them. Typed `resolve` and `load` calls validate only nonblank identifier strings and preserve their exact values; reference shape and extra keys are trusted. Source results and unknown outcome-boundary references retain their protocol pipes.
-- Use native Valleyed pipes for protocol, Source result and outcome-envelope validation; custom predicates only add domain predicates not expressed natively. `AnyNode` uses native `v.instanceOf(Node)` without a marker or constructor token.
-- Declare Valleyed as `latest`; shared workspace overrides own its resolved version. Do not add Ajv, schema-export prerequisites or package-specific dependency overrides.
-- Organize functionality as modules: `src/node/` owns Node phases, outcome validation, shared types and runtime tests; `src/resolver/` owns resolution/acquisition and unit/integration tests; `src/source/` owns Source contracts and result validation; `src/protocol/` owns protocol pipes and runtime tests. Keep `src/index.ts` as the package facade.
-- TypeScript includes source, runtime tests and `vitest.config.ts` in one package project. Follow [project rules](../../docs/RULES.md) for module layout, minimal exports and behavior-focused testing.
-- Do not implement AST/Bindings/composite behavior, production Source loaders or Engine machinery here. Concrete providers live in separate packages.
+- Start at the [package guidance](README.md), [Nodes context](../../docs/nodes/CONTEXT.md) and relevant [ADRs](../../docs/nodes/adr/). Keep work instructions here.
+- Consume value Schemas through `@gorchestra/schema-language`. Native `@gorchestra/schema` authoring APIs are permitted only for NodeContract's runtime-bound reference Schema; do not widen this exception. Concrete Types/Rules remain separately owned.
+- Keep public Node lifecycle and NodeContract checks in the companion `src/nodes/node.test.ts` and `src/nodes/contract.test.ts` files so implementation modules do not import their consumers for testing. Private unit checks may remain guarded in their owning modules. Construct successful prefixes through real admit/prepare/execute/fulfill methods; use real catalog Schemas and external host lookup fixtures without repeating dependency matrices. Preserve existing projection and detached-call assertions.
+- Lifecycle contexts are admit → prepare → execute → fulfill → attest, with successful prior results and explicit resolver/request data. Derive `RunContext` from `ExecuteContext`, never the reverse; its input is the prepared projection, its turn is direct data, and child lookup is independent. Lifecycle failures stop the chain; valid domain errors and pauses still fulfill, but pauses do not attest.
+- Processed fields may normalize missing and own undefined. Retain raw request/outcome evidence separately, reject concrete omitted-channel values and keep caller attestation projections erased rather than typed as producer outputs.
+- Reference DTOs and shape validation belong to schema-language's `types/node.ts`. `src/types.ts` retains the shared aliases to `s.node()` and `s.pinnedNode()`; do not duplicate their validation or import Nodes from the lower-level catalog. Resolution owns Source wrapper validation/error classification and Resolver metadata resolution, exact loading, acquisition caching and failure mapping. Qualify that resolve never acquires Nodes, pins reject mismatched metadata and overlapping load calls share acquisition. Keep their unit tests guarded in `resolution/source.ts` and `resolution/resolver.ts`; test their additions rather than repeating Schema validation matrices.
+- NodeContract preflight establishes reference shape and version metadata only, never Node existence/acquisition, declaration compatibility or guarantees. Its resolver-bound description tag is `node-contract`, distinct from the catalog's shape-only `node` tag; do not restore it as a catalog Node Schema. Its synchronous call builder retains Schema descriptions and raw input without validation or acquisition. Node restoration uses the matching language and explicit resolver; Engine checkpoints/recovery, committed child-read integration, Sequence/Bindings and production loaders remain separate work.
 
 ## Verification
 
-- Run `pnpm --filter @gorchestra/nodes test` and `pnpm exec tsc -b libs/nodes --pretty false`, then applicable root gates.
-- Package declaration output and build metadata stay in distinct package-local `node_modules/.cache` paths. Keep generated artifacts out of authored source and Git.
-- Nodes internal implementation/tests use relative source imports; cross-package imports use public package surfaces.
-- Keep actual command results and limitations explicit; do not hide failures with dummy tests, skips, broad exclusions or `passWithNoTests`.
-- Keep the package README synchronized with implemented behavior.
+```sh
+pnpm --filter @gorchestra/nodes test
+pnpm exec tsc -b libs/nodes --pretty false
+```
+
+Then run applicable root gates. [Parent library guidance](../AGENTS.md) and [project rules](../../docs/RULES.md) own shared checks and conventions.
+
+## Module index
+
+- [`src/nodes/node.ts`](src/nodes/node.ts) — Node authoring and phases; public lifecycle checks live in [`node.test.ts`](src/nodes/node.test.ts).
+- [`src/nodes/context.ts`](src/nodes/context.ts) — lifecycle contexts and the derived authored RunContext.
+- [`src/nodes/outcomes.ts`](src/nodes/outcomes.ts) — domain outcomes, pauses and lifecycle failures.
+- [`src/nodes/contract.ts`](src/nodes/contract.ts) — NodeContract authoring, reference resolution and description-only request building; public checks live in [`contract.test.ts`](src/nodes/contract.test.ts).
+- [`src/resolution/source.ts`](src/resolution/source.ts) — Source wrapper and its in-source tests.
+- [`src/resolution/resolver.ts`](src/resolution/resolver.ts) — metadata resolution, exact acquisition/cache and its in-source tests.
+- [`src/types.ts`](src/types.ts) — shared types and reference schemas.

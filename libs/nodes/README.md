@@ -1,71 +1,68 @@
 # @gorchestra/nodes
 
-Private ESM package for reusable, Package-exported Nodes and explicit Source acquisition.
+Private ESM package for authored executable Nodes and explicit Source acquisition.
 
-## Status
+## Module documentation
 
-The package exports `Node.from`, the abstract six-method `Source` base class, `NodeResolver`, and the erased `AnyNode` type for heterogeneous Source acquisition and provider catalogs. `Node.from` infers authored Schema and callback types while preserving precise inference; it does not add a runtime construction token or gate. A Node owns `prepare`, `execute` and `settle`; its authored callback remains `run`. The four Node value-contract Schemas may return transformed payloads: preparation forwards successful input values to `run`, and settlement forwards successful output, error, or continuation values. These retain the existing declared Schema value types and grouped validation errors. Valleyed validates Source results, protocols, child requests and outcome envelopes. `NodeResolver.resolve` selects a Source-owned version, acquires that exact Node and pins the selected version; `load` uses that pin without reselecting. Its private cache stores successful Nodes by Source, Package, exact version and Node name. See the separate [`@gorchestra/source-inmemory` usage guide](../sources/inmemory/README.md) for a concrete provider.
+Each functionality owns its implemented usage and contracts:
 
-The [domain context](../../docs/nodes/CONTEXT.md) and [ADRs](../../docs/nodes/adr/) record accepted language and decisions. AST, Bindings, composite implementations and production Source loaders are outside this package; Engine owns host lifecycle and retained execution evidence.
+- [Nodes](src/nodes/index.ts) — Node authoring, phases and NodeContract.
+- [Lifecycle contexts](src/nodes/context.ts) — stage results, execution input and the authored RunContext.
+- [Resolution](src/resolution/index.ts) — Source result admission, selection, exact loading and acquisition caching.
+- [Shared types](src/types.ts) — references and validation diagnostics; [Node types](src/nodes/types.ts) own contract descriptions, requests and child lookup; [outcomes](src/nodes/outcomes.ts) own domain outcomes and lifecycle failures.
 
-## Usage
+The public import surface is `@gorchestra/nodes`. Consumers use the concrete [schema language](../schema-language/README.md) for validation and a [Source provider](../sources/inmemory/README.md) for acquisition. The [Nodes context](../../docs/nodes/CONTEXT.md) owns domain language and relationships.
 
-Create a Node from Schemas, usually the shared factories in `@gorchestra/schema-language`:
+NodeContract supplies reference-Schema, description restoration and synchronous request-building APIs. Its resolver-bound Schema uses the description tag `node-contract`, distinct from schema-language's shape-only `node` and `pinnedNode` factories; catalog restoration alone does not rebuild its resolver binding. Node supplies the five stateless lifecycle methods below. Engine coordination/persistence, committed child-result retrieval and Sequence/Bindings remain separate work.
+
+## Resolution and loading
+
+`NodeResolver.resolve()` validates a free or pinned reference and checks Source version metadata. Free references supply their selector; pins supply their exact version and reject a different returned version as an acquisition failure. Success returns only the pinned reference, without acquiring or caching executable code.
+
+`NodeResolver.load()` acquires the named Node at an exact pin without version selection. Successful acquisitions are cached by Source, Package, version and Node name; identical in-flight loads share acquisition. NodeContract's reference Schema uses resolution, so its preflight establishes version metadata, not Node existence or successful acquisition. Those checks remain at loading; declaration compatibility is not checked by either operation.
+
+## Lifecycle contexts
+
+The lifecycle is **admit → prepare → execute → fulfill → attest**. Every method returns a Promise. The host invokes the next method only after the preceding method returns a non-failure result; Node does not advance the lifecycle itself. Success, domain error and pause are domain outcomes, not lifecycle failures. A fulfilled pause suspends and does not enter terminal attestation.
+
+Each context retains `resolver` and the original `request`, then adds successful preceding results:
+
+| Method    | Additional context fields                         | Boundary                                                                                                                     |
+| --------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `admit`   | None                                              | Restore the optional caller contract and validate its input; no contract means raw-input passthrough.                        |
+| `prepare` | `admit`                                           | Validate the authoritative admitted input through the Node's own input Schema.                                               |
+| `execute` | `admit`, `prepare`, `turn`, `getChildOutcome`     | Invoke authored `run` using established prepared input and explicit turn/lookup services.                                    |
+| `fulfill` | `admit`, `prepare`, `execute`                     | Validate/project the raw domain outcome through the Node's own output/error/continuation Schemas.                            |
+| `attest`  | `admit`, `prepare`, `execute`, terminal `fulfill` | Validate/project the fulfilled success/domain error through the caller contract; no contract preserves the fulfilled result. |
+
+Caller admission and Node preparation are independent value boundaries. Their successful projections remain distinct from the original request input. Likewise, raw execution, Node fulfillment and caller attestation remain distinct evidence. Reprocessing fulfillment or attestation must not replay `run` or overwrite the earlier values. Host recovery must reuse committed results rather than replaying transformations.
+
+## Optional Schemas and normalized results
+
+An omitted authored Schema stays undefined. At a value boundary, an omitted channel accepts only undefined and rejects concrete data, including null, using the catalog's [Undefined value validator](../schema-language/README.md#types-and-rules). Omitted output/error/continuation does not disable success, domain error or pause/resume.
+
+Processed results treat a missing payload field and an explicitly undefined field as equivalent; validation may materialize an undefined field. A supplied Schema accepting undefined may therefore validate a missing payload. No separate processed-result property-presence gate is selected. Outer outcome Object validation projects declared fields and may discard undeclared envelope fields; strict rejection of those extra fields is not required. This does not relax payload-value validation or reference identity. Original raw request/outcome evidence remains separate and should be encoded losslessly by the host; see the [codec boundary](../schema-language/README.md#codecs).
+
+Attestation results have erased payload types because serialized caller-contract descriptions do not recover concrete TypeScript generics. They must not be typed as the producer Node's output/error Schemas after a caller projection.
+
+## Authored run context
+
+`RunContext` is derived from `ExecuteContext`, not the reverse. `getInput()` reads `prepare.input`; `getTurn()` returns the direct `turn` value; and `getChildOutcome()` delegates to the supplied lookup while preserving its receiver and result. Raw request data, the resolver and preceding-stage records are not exposed through this view. The lookup signature is independent of both contexts.
 
 ```ts
-import { Node, NodeResolver } from '@gorchestra/nodes'
-import type { ExecutionContext } from '@gorchestra/nodes'
-import { InMemorySource } from '@gorchestra/source-inmemory'
+import { Node } from '@gorchestra/nodes'
 import { s } from '@gorchestra/schema-language'
 
-const greet = Node.from({
+const echo = Node.from({
 	input: s.string(),
 	output: s.string(),
-	run: ({ getInput }) => ({ status: 'success', value: `hello ${getInput()}` }),
+	run: (context) => ({ status: 'success', value: context.getInput() }),
 })
-
-const continuation = s.string()
-const yielding = Node.from({
-	output: s.string(),
-	continuation,
-	run: (context: ExecutionContext<undefined, typeof continuation>) => {
-		const turn = context.getTurn()
-		return turn.type === 'start'
-			? { status: 'pause', continuation: 'resume', pause: { type: 'wait' } }
-			: { status: 'success', value: turn.continuation }
-	},
-})
-
-const source = new InMemorySource({
-	greetings: { versions: { '1.0.0': { nodes: { greet: { node: greet }, yielding: { node: yielding } } } } },
-})
-const resolver = new NodeResolver({ sources: { local: source } })
-const selected = await resolver.resolve({ source: 'local', package: 'greetings', node: 'greet', selector: '1.0.0' })
-if (selected.status === 'failure') throw new Error(selected.error.code)
-
-const prepared = selected.node.prepare({ getInput: () => 'there' })
-if (prepared.status !== 'success' || !('input' in prepared)) throw new Error('Input preparation failed')
-const raw = await selected.node.execute({
-	getInput: () => prepared.input,
-	getTurn: () => ({ type: 'start' }),
-	getChildOutcome: async () => ({ ok: true, value: { status: 'pending' } }),
-})
-const result = selected.node.settle({ getOutput: () => raw })
 ```
 
-A continuation-capable Node may return a single `pause` outcome carrying its continuation and one nested variant: untimed `wait`, `schedule` with positive finite milliseconds, or keyed `call` with child requests. `getChildOutcome` returns a Result of pending or committed terminal child outcomes, or a scoped operational error. Raw and settled values retain the same Schema contract.
+## Current limits
 
-`@gorchestra/schema-language` exports `language` and its inferred precompiled `s` factory map. Reuse `s` for common contracts; `language` remains available for descriptions and restoration. The generic `@gorchestra/schema` package is independent of the common-language catalog.
-
-`selected.reference` records the Source, Package, Node and selected version. Pass it to `resolver.load` to acquire the exact Node without repeating selection. Typed `resolve` and `load` calls require nonblank identifier strings but retain their exact values; they trust the reference object's shape and extra keys. Keep source registries, references, Source results, catalogs and Node instances stable after handoff; the resolver retains supplied values rather than defensively copying them. Source-result and unknown outcome-boundary protocol pipes remain in force.
-
-## Workspace conventions
-
-- The package root is the public import surface. Expose only established consumer contracts or values needed across modules; keep helper implementation file-local or inside its owning module.
-- Valleyed is declared as `latest`; shared workspace overrides own its resolved version. No Ajv dependency or schema-export prerequisite belongs to the Nodes design.
-- Root `tsconfig.json` owns declaration-only emit policy. Generated declaration output and build metadata stay within the package-local `node_modules/.cache` directories; package exports remain authored TypeScript.
-- Functionality modules keep implementation and behavior-focused tests together: `src/node/`, `src/resolver/` (including integration tests), `src/source/`, and `src/protocol/`. `src/index.ts` is the public package facade. Internal package tests import owned modules through relative source paths.
-- Vitest runs runtime tests, disables dotenv loading and uses the repository thread-pool convention. Follow [project rules](../../docs/RULES.md) for authored type checking, minimal exports and runtime test policy.
+Lifecycle methods are bound once in the Node constructor and support detached calls. Host transitions, claim/concurrency guards and persistence/recovery are not implemented by these wrappers.
 
 ## Verification
 
@@ -74,4 +71,4 @@ pnpm --filter @gorchestra/nodes test
 pnpm exec tsc -b libs/nodes --pretty false
 ```
 
-Then run applicable root quality gates. Ordinary TypeScript project checking enforces authored and consumer-facing type contracts; runtime tests cover Node phases, validation, acquisition and package composition. Keep generated files in package caches, and do not hide failures with dummy tests, skipped checks, broad exclusions or `passWithNoTests`.
+See [agent guidance](AGENTS.md) for local work and [project rules](../../docs/RULES.md) for shared conventions.

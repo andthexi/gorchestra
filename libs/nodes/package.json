@@ -10,7 +10,6 @@
 	},
 	"dependencies": {
 		"@gorchestra/schema": "workspace:*",
-		"@gorchestra/schema-language": "workspace:*",
-		"valleyed": "latest"
+		"@gorchestra/schema-language": "workspace:*"
 	}
 }
