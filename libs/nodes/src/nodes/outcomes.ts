@@ -1,9 +1,9 @@
 import type { SchemaValue } from '@gorchestra/schema-language'
 import { s } from '@gorchestra/schema-language'
 
-import { resolutionErrorSchema } from '../resolution/errors.js'
+import { resolutionErrorSchema } from '../resolution/types.js'
 import type { IsSchema } from '../types.js'
-import { nodeReferenceOrPinnedSchema, validationErrorSchema } from '../types.js'
+import { validationErrorSchema } from '../types.js'
 import { childRequestSchema } from './types.js'
 
 export const pauseSchema = s.discriminate('type', {
@@ -11,18 +11,17 @@ export const pauseSchema = s.discriminate('type', {
 	schedule: s.object({ type: s.is('schedule'), duration: s.number().gt(0) }),
 	call: s.object({ type: s.is('call'), children: s.record(s.string(), childRequestSchema).nonEmpty() }),
 })
-type Pause = SchemaValue<typeof pauseSchema>
 
 export type NodeOutcome<Output, Error, Continuation> =
 	| IsSchema<Output, { status: 'success'; value: SchemaValue<Output> }, { status: 'success'; value?: undefined }>
 	| IsSchema<Error, { status: 'error'; error: SchemaValue<Error> }, { status: 'error'; error?: undefined }>
 	| IsSchema<
 			Continuation,
-			{ status: 'pause'; pause: Pause; continuation: SchemaValue<Continuation> },
-			{ status: 'pause'; pause: Pause; continuation?: undefined }
+			{ status: 'pause'; pause: SchemaValue<typeof pauseSchema>; continuation: SchemaValue<Continuation> },
+			{ status: 'pause'; pause: SchemaValue<typeof pauseSchema>; continuation?: undefined }
 	  >
 
-export const failureErrorSchema = s.discriminate('code', {
+const _failureErrorSchema = s.discriminate('code', {
 	validation: validationErrorSchema,
 	execution: s.object({
 		code: s.is('execution'),
@@ -34,20 +33,20 @@ export const failureErrorSchema = s.discriminate('code', {
 		failures: s.list(
 			s.object({
 				key: s.string(),
-				node: nodeReferenceOrPinnedSchema,
+				node: s.node(),
 				cause: resolutionErrorSchema,
 			}),
 		),
 	}),
 	resolution: s.object({
 		code: s.is('resolution'),
-		node: nodeReferenceOrPinnedSchema,
+		node: s.node(),
 		cause: resolutionErrorSchema,
 	}),
 	interrupted: s.object({ code: s.is('interrupted') }),
 })
 
-export type FailureError = SchemaValue<typeof failureErrorSchema>
+export type FailureError = SchemaValue<typeof _failureErrorSchema>
 export type LifecycleFailure = { status: 'failure'; error: FailureError }
 
 export type TerminalNodeOutcome<_Input, Output, Error> =

@@ -9,6 +9,7 @@ import { discriminateType } from './types/discriminate.js'
 import { inType } from './types/in.js'
 import { isType } from './types/is.js'
 import { listType } from './types/list'
+import { nodeType, pinnedNodeType } from './types/node.js'
 import { nullType } from './types/null.js'
 import { nullableType } from './types/nullable.js'
 import { nullishType } from './types/nullish.js'
@@ -32,6 +33,8 @@ export type {
 	ValidationResult,
 } from '@gorchestra/schema'
 
+export type { NodeReference, PinnedNodeReference } from './types/node.js'
+
 export const language = Language.from({
 	types: {
 		string: stringType,
@@ -52,6 +55,8 @@ export const language = Language.from({
 		list: listType,
 		tuple: tupleType,
 		object: objectType,
+		node: nodeType,
+		pinnedNode: pinnedNodeType,
 	},
 	codecs: {
 		json: jsonCodec,
@@ -84,6 +89,8 @@ if (import.meta.vitest) {
 			'list',
 			'tuple',
 			'object',
+			'node',
+			'pinnedNode',
 		])
 		expect(language.describe().types).toEqual({
 			string: stringType.describe(),
@@ -104,6 +111,8 @@ if (import.meta.vitest) {
 			list: listType.describe(),
 			tuple: tupleType.describe(),
 			object: objectType.describe(),
+			node: nodeType.describe(),
+			pinnedNode: pinnedNodeType.describe(),
 		})
 		expect(language.encode('catalog', 'json')).toEqual({ codec: 'json', value: jsonCodec.encode('catalog') })
 		expect(language.encode('catalog', 'devalue')).toEqual({

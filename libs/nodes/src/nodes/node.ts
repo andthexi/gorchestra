@@ -23,25 +23,6 @@ import type { NodeOutcome } from './outcomes'
 import { pauseSchema } from './outcomes'
 import type { ContractDefinitionSchema, ContractDefintions } from './types'
 
-type NodeDefinition<
-	Definition extends ContractDefintions<['input', 'output', 'error', 'continuation']> = ContractDefintions<
-		['input', 'output', 'error', 'continuation']
-	>,
-> = {
-	run: (
-		context: RunContext<
-			ContractDefinitionSchema<Definition, 'input'>,
-			ContractDefinitionSchema<Definition, 'continuation'>
-		>,
-	) => MaybePromise<
-		NodeOutcome<
-			ContractDefinitionSchema<Definition, 'output'>,
-			ContractDefinitionSchema<Definition, 'error'>,
-			ContractDefinitionSchema<Definition, 'continuation'>
-		>
-	>
-}
-
 export class Node<
 	Input extends Schema | undefined = Schema | undefined,
 	Output extends Schema | undefined = Schema | undefined,
@@ -75,7 +56,20 @@ export class Node<
 	static from<Definition extends ContractDefintions<['input', 'output', 'error', 'continuation']> & { run: unknown }>(
 		definition: {
 			[Key in keyof Definition]: Definition[Key]
-		} & NodeDefinition<NoInfer<Definition>>,
+		} & {
+			run: (
+				context: RunContext<
+					ContractDefinitionSchema<NoInfer<Definition>, 'input'>,
+					ContractDefinitionSchema<NoInfer<Definition>, 'continuation'>
+				>,
+			) => MaybePromise<
+				NodeOutcome<
+					ContractDefinitionSchema<NoInfer<Definition>, 'output'>,
+					ContractDefinitionSchema<NoInfer<Definition>, 'error'>,
+					ContractDefinitionSchema<NoInfer<Definition>, 'continuation'>
+				>
+			>
+		},
 	) {
 		return new Node<
 			ContractDefinitionSchema<Definition, 'input'>,
@@ -125,8 +119,7 @@ export class Node<
 			const runContext: RunContext<Input, Continuation> = {
 				getInput: () => context.prepare.input,
 				getTurn: () => context.turn,
-				getChildOutcome: <ChildInput, ChildOutput, ChildError>(key: string) =>
-					context.getChildOutcome<ChildInput, ChildOutput, ChildError>(key),
+				getChildOutcome: (key: string) => context.getChildOutcome(key),
 			}
 			return (await Reflect.apply(this.#run, this, [runContext])) as ExecuteSuccess<Output, Error, Continuation>
 		} catch {
@@ -437,7 +430,7 @@ if (import.meta.vitest) {
 				expect(supplied.getInput()).toEqual({ text: 'raw', label: 'prepared' })
 				expect(supplied.getTurn()).toBe(context.turn)
 				expect(Object.keys(supplied)).toEqual(['getInput', 'getTurn', 'getChildOutcome'])
-				expect(await supplied.getChildOutcome<undefined, undefined, undefined>('tool')).toBe(child)
+				expect(await supplied.getChildOutcome('tool')).toBe(child)
 				return outcome
 			},
 		})
@@ -466,7 +459,7 @@ if (import.meta.vitest) {
 		const failure = { ok: false as const, error: { type: 'claim-lost' as const } }
 		const node = Node.from({
 			run: async (supplied) => {
-				expect(await supplied.getChildOutcome<undefined, undefined, undefined>('tool')).toBe(failure)
+				expect(await supplied.getChildOutcome('tool')).toBe(failure)
 				return { status: 'success' }
 			},
 		})

@@ -1,18 +1,13 @@
 import type { Schema, SchemaValue } from '@gorchestra/schema-language'
 
-import type { NodeResolver } from '../resolution/index.js'
+import type { ReferenceResolver } from '../resolution/types.js'
 import type { LifecycleFailure, NodeOutcome } from './outcomes.js'
-import type { ChildLookup, ContractDefinition } from './types.js'
-
-type LifecycleRequest = {
-	readonly contract?: ContractDefinition
-	readonly input?: unknown
-}
+import type { ChildLookup, LifecycleRequest } from './types.js'
 
 // 1. Admit
 
 export type AdmitContext = {
-	readonly resolver: NodeResolver
+	readonly resolver: ReferenceResolver
 	readonly request: LifecycleRequest
 }
 

@@ -13,7 +13,7 @@ Each functionality owns its implemented usage and contracts:
 
 The public import surface is `@gorchestra/nodes`. Consumers use the concrete [schema language](../schema-language/README.md) for validation and a [Source provider](../sources/inmemory/README.md) for acquisition. The [Nodes context](../../docs/nodes/CONTEXT.md) owns domain language and relationships.
 
-NodeContract supplies reference-Schema, description restoration and synchronous request-building APIs. Node supplies the five stateless lifecycle methods below. Engine coordination/persistence, committed child-result retrieval and Sequence/Bindings remain separate work.
+NodeContract supplies reference-Schema, description restoration and synchronous request-building APIs. Its resolver-bound Schema uses the description tag `node-contract`, distinct from schema-language's shape-only `node` and `pinnedNode` factories; catalog restoration alone does not rebuild its resolver binding. Node supplies the five stateless lifecycle methods below. Engine coordination/persistence, committed child-result retrieval and Sequence/Bindings remain separate work.
 
 ## Resolution and loading
 

@@ -1,8 +1,7 @@
 import type { SchemaValue, SyncSchema } from '@gorchestra/schema-language'
 import { s } from '@gorchestra/schema-language'
 
-import { Node } from '../nodes/index.js'
-import { nonblankStringSchema } from '../types.js'
+import { Node } from '../nodes/node.js'
 
 const sourceResultSchema = <T, const Targets extends readonly string[]>(
 	value: SyncSchema<T>,
@@ -18,10 +17,10 @@ const sourceResultSchema = <T, const Targets extends readonly string[]>(
 		failure: s.object({ status: s.is('failure'), error: s.string() }),
 	})
 
-const getVersionResultSchema = sourceResultSchema(
-	s.object({ version: nonblankStringSchema, description: s.string() }),
-	['package', 'version'],
-)
+const getVersionResultSchema = sourceResultSchema(s.object({ version: s.string().min(1), description: s.string() }), [
+	'package',
+	'version',
+])
 export type GetVersionResult = SchemaValue<typeof getVersionResultSchema>
 
 const getNodeResultSchema = sourceResultSchema(s.unknown<Node>(), ['package', 'version', 'node'])

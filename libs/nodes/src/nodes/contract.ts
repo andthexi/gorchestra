@@ -2,31 +2,29 @@ import { Guarantee, Schema as SchemaInstance, Validator } from '@gorchestra/sche
 import type { Schema, SchemaValue } from '@gorchestra/schema-language'
 import { language } from '@gorchestra/schema-language'
 
-import type { NodeResolver } from '../resolution/resolver.js'
 import type { Source } from '../resolution/source.js'
+import type { ReferenceResolver } from '../resolution/types.js'
 import type { NodeReference, PinnedNodeReference } from '../types.js'
-import type { ChildRequest, ContractDefinition, ContractDefinitionSchema, ContractDefintions } from './types.js'
-
-type NodeContractDefinition = ContractDefintions<['input', 'output', 'error']>
+import type { ChildRequest, ContractDefinition, ContractDefinitionSchema, NodeContractDefinition } from './types.js'
 
 export class NodeContract<
 	Input extends Schema | undefined = Schema | undefined,
 	Output extends Schema | undefined = Schema | undefined,
 	Error extends Schema | undefined = Schema | undefined,
 > {
-	readonly #resolver: NodeResolver
+	readonly #resolver: ReferenceResolver
 	readonly input: Input
 	readonly output: Output
 	readonly error: Error
 
-	private constructor(resolver: NodeResolver, definition: NodeContractDefinition) {
+	private constructor(resolver: ReferenceResolver, definition: NodeContractDefinition) {
 		this.#resolver = resolver
 		this.input = definition.input as Input
 		this.output = definition.output as Output
 		this.error = definition.error as Error
 	}
 
-	static from<Definition extends NodeContractDefinition>(resolver: NodeResolver, definition: Definition) {
+	static from<Definition extends NodeContractDefinition>(resolver: ReferenceResolver, definition: Definition) {
 		return new NodeContract<
 			ContractDefinitionSchema<Definition, 'input'>,
 			ContractDefinitionSchema<Definition, 'output'>,
@@ -34,7 +32,7 @@ export class NodeContract<
 		>(resolver, definition)
 	}
 
-	static restore(resolver: NodeResolver, definition: ContractDefinition) {
+	static restore(resolver: ReferenceResolver, definition: ContractDefinition) {
 		const input = definition.input ? language.restore(definition.input) : undefined
 		const output = definition.output ? language.restore(definition.output) : undefined
 		const error = definition.error ? language.restore(definition.error) : undefined
@@ -167,7 +165,7 @@ if (import.meta.vitest) {
 	})
 
 	it('returns the resolver pin through an async Schema without acquiring or executing code', async () => {
-		const { Node } = await import('./index.js')
+		const { Node } = await import('./node.js')
 		let executions = 0
 		const node = Node.from({
 			input: s.number(),

@@ -6,6 +6,8 @@
 
 The runtime facade exports only `language` and `s`, not framework constructors. `Schema<Value>` is the async-safe native consumer view, while `SyncSchema<Value>` is the known-sync view and assigns to it. These views retain the same instances; concrete factories keep their own inference. `SchemaValue`, `ValidationResult`, `ValidationError` and `ValidationPathError` are explicitly available as types.
 
+`NodeReference` and `PinnedNodeReference` are exported data types for the catalog's reference validation. Their TypeScript fields are mutually exclusive; the runtime factories below validate and project the selected reference shape.
+
 `Schema<Value>` callers use the universal async entry points; its widened capability does not make synchronous methods callable. The [Schema framework](../schema/README.md) owns execution and validation semantics.
 
 ```ts
@@ -107,6 +109,10 @@ if (!result.valid) {
 | `list(element)`                  | An array whose indexed items satisfy the element contract.                                                               |
 | `tuple(elements)`                | An array matching the declared positional contracts and exact length.                                                    |
 | `object(fields)`                 | A non-null, non-array object whose declared fields satisfy their contracts.                                              |
+| `node()`                         | Free or pinned reference shape, selected by an own `version` key; nonblank identity fields and optional selector.        |
+| `pinnedNode()`                   | Pinned reference shape with a required nonblank exact version. No metadata lookup or code acquisition.                   |
+
+Node and PinnedNode validate only reference data. Node delegates to the pinned shape when the original object has an own `version` key, otherwise to the free shape, and never retries another shape after failure. Both preserve the selected Object Schema's projections and diagnostics; extra fields are discarded. Their synchronous factories describe and restore through the catalog without a resolver. These shape checks do not establish version or Node existence, and they do not replace NodeContract's resolver-bound validation.
 
 Is and In preserve matching inputs; positive and negative zero compare equal. `min(minimum, message?)`, `max(maximum, message?)`, and `has(length, message?)` are available on strings and lists; they require lengths of at least `minimum`, at most `maximum`, and exactly `length`, respectively. Number supports `gt(threshold, message?)`, `gte(threshold, message?)`, `lt(threshold, message?)`, and `lte(threshold, message?)`. `int(message?)` accepts finite integer-valued numbers using `Number.isInteger`.
 

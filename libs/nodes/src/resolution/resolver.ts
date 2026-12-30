@@ -1,15 +1,14 @@
-import type { Node } from '../nodes/index.js'
+import { s } from '@gorchestra/schema-language'
+
+import type { Node } from '../nodes/node.js'
 import type { NodeReference, PinnedNodeReference } from '../types.js'
-import { nodeReferenceOrPinnedSchema, pinnedNodeReferenceSchema } from '../types.js'
-import type { ResolutionError } from './errors.js'
 import type { Source } from './source.js'
 import { SourceWrapper } from './source.js'
+import type { ReferenceResolver, ResolutionError, ResolutionResult } from './types.js'
 
 export type LoadResult = { status: 'success'; node: Node } | { status: 'failure'; error: ResolutionError }
-export type ResolutionResult =
-	{ status: 'success'; reference: PinnedNodeReference } | { status: 'failure'; error: ResolutionError }
 
-export class NodeResolver {
+export class NodeResolver implements ReferenceResolver {
 	readonly #sources: Readonly<Record<string, Source>>
 	readonly #nodes: Map<string, Node> = new Map()
 	readonly #inFlightNodes: Map<string, Promise<LoadResult>> = new Map()
@@ -20,7 +19,7 @@ export class NodeResolver {
 	}
 
 	async resolve(reference: NodeReference | PinnedNodeReference): Promise<ResolutionResult> {
-		const referenceValidation = nodeReferenceOrPinnedSchema.validate(reference)
+		const referenceValidation = s.node().validate(reference)
 		if (!referenceValidation.valid)
 			return { status: 'failure', error: { code: 'validation', errors: [...referenceValidation.error.errors] } }
 		reference = referenceValidation.value
@@ -51,7 +50,7 @@ export class NodeResolver {
 	}
 
 	async load(reference: PinnedNodeReference): Promise<LoadResult> {
-		const referenceValidation = pinnedNodeReferenceSchema.validate(reference)
+		const referenceValidation = s.pinnedNode().validate(reference)
 		if (!referenceValidation.valid)
 			return { status: 'failure', error: { code: 'validation', errors: [...referenceValidation.error.errors] } }
 		reference = referenceValidation.value
@@ -97,7 +96,7 @@ export class NodeResolver {
 
 if (import.meta.vitest) {
 	const { expect, it, vi } = import.meta.vitest
-	const { Node } = await import('../nodes/index.js')
+	const { Node } = await import('../nodes/node.js')
 	const createSource = (node: Node) => ({
 		getVersion: vi.fn<Source['getVersion']>(() =>
 			Promise.resolve({ status: 'success', value: { version: 'v1', description: '' } }),
@@ -105,7 +104,7 @@ if (import.meta.vitest) {
 		getNode: vi.fn<Source['getNode']>(() => Promise.resolve({ status: 'success', value: node })),
 	})
 	const reference: NodeReference = { source: 'local', package: 'pkg', node: 'entry' }
-	const pin: PinnedNodeReference = { ...reference, version: 'v1' }
+	const pin: PinnedNodeReference = { source: 'local', package: 'pkg', node: 'entry', version: 'v1' }
 
 	it('resolves free-reference metadata without acquiring code and caches explicit loads', async () => {
 		let effects = 0
@@ -174,7 +173,7 @@ if (import.meta.vitest) {
 		Object.setPrototypeOf(sources, { inherited: source })
 		const resolver = new NodeResolver({ sources })
 		const invalidReference = { ...reference, source: '' }
-		const expected = nodeReferenceOrPinnedSchema.validate(invalidReference)
+		const expected = s.node().validate(invalidReference)
 		if (expected.valid) throw new Error('Expected reference validation failure')
 		const invalid = await resolver.resolve(invalidReference)
 		if (invalid.status !== 'failure' || invalid.error.code !== 'validation')

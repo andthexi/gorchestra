@@ -1,8 +1,7 @@
-import type { Schema, SchemaDescription, SchemaValue, SyncSchema } from '@gorchestra/schema-language'
+import type { Schema, SchemaDescription, SyncSchema } from '@gorchestra/schema-language'
 import { s } from '@gorchestra/schema-language'
 
 import type { NodeReference, PinnedNodeReference, Result } from '../types.js'
-import { nodeReferenceOrPinnedSchema } from '../types.js'
 import type { TerminalNodeOutcome } from './outcomes.js'
 
 export type ContractDefinition = {
@@ -15,9 +14,8 @@ export type ContractDefintions<Keys extends string[]> = Partial<Record<Keys[numb
 export type ContractDefinitionSchema<Definition, Key extends PropertyKey> = Key extends keyof Definition
 	? Definition[Key]
 	: undefined
-export type ContractSchemaDefintionValue<Definition, Key extends PropertyKey> = Key extends keyof Definition
-	? SchemaValue<Definition[Key]>
-	: never
+
+export type NodeContractDefinition = ContractDefintions<['input', 'output', 'error']>
 
 export type ChildRequest = {
 	node: NodeReference | PinnedNodeReference
@@ -25,7 +23,7 @@ export type ChildRequest = {
 	contract: ContractDefinition
 }
 export const childRequestSchema = s.object({
-	node: nodeReferenceOrPinnedSchema,
+	node: s.node(),
 	input: s.optional(s.unknown()),
 	contract: s.object({
 		input: s.optional(s.unknown<SchemaDescription>()), // TODO: update to actual schema of schema description
@@ -34,12 +32,18 @@ export const childRequestSchema = s.object({
 	}),
 }) as SyncSchema<ChildRequest>
 
-type ChildOutcome<Input, Output, Error> = { status: 'pending' } | TerminalNodeOutcome<Input, Output, Error>
-type ChildOutcomeError =
-	| { type: 'storage' }
-	| { type: 'claim-lost' }
-	| { type: 'not-found'; target: { type: 'child'; parent: string; key: string } }
-
-export type ChildLookup = <Input, Output, Error>(
+export type ChildLookup = (
 	key: string,
-) => Promise<Result<ChildOutcome<Input, Output, Error>, ChildOutcomeError>>
+) => Promise<
+	Result<
+		{ status: 'pending' } | TerminalNodeOutcome<Schema | undefined, Schema | undefined, Schema | undefined>,
+		| { type: 'storage' }
+		| { type: 'claim-lost' }
+		| { type: 'not-found'; target: { type: 'child'; parent: string; key: string } }
+	>
+>
+
+export type LifecycleRequest = {
+	readonly contract?: ContractDefinition
+	readonly input?: unknown
+}
