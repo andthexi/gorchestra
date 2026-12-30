@@ -4,7 +4,7 @@
 
 - Start at the [package guidance](README.md), [Nodes context](../../docs/nodes/CONTEXT.md) and relevant [ADRs](../../docs/nodes/adr/). Keep work instructions here.
 - Consume value Schemas through `@gorchestra/schema-language`. Native `@gorchestra/schema` authoring APIs are permitted only for NodeContract's runtime-bound reference Schema; do not widen this exception. Concrete Types/Rules remain separately owned.
-- Keep phase unit tests guarded in `src/nodes/node.ts`. Construct successful prefixes through real admit/prepare/execute/fulfill methods; use real catalog Schemas and external host lookup fixtures without repeating dependency matrices. Qualify projection of undeclared outer outcome fields without weakening payload-value checks or raw-evidence isolation. Keep detached-phase regressions until that requirement is explicitly changed.
+- Keep public Node lifecycle and NodeContract checks in the companion `src/nodes/node.test.ts` and `src/nodes/contract.test.ts` files so implementation modules do not import their consumers for testing. Private unit checks may remain guarded in their owning modules. Construct successful prefixes through real admit/prepare/execute/fulfill methods; use real catalog Schemas and external host lookup fixtures without repeating dependency matrices. Preserve existing projection and detached-call assertions.
 - Lifecycle contexts are admit → prepare → execute → fulfill → attest, with successful prior results and explicit resolver/request data. Derive `RunContext` from `ExecuteContext`, never the reverse; its input is the prepared projection, its turn is direct data, and child lookup is independent. Lifecycle failures stop the chain; valid domain errors and pauses still fulfill, but pauses do not attest.
 - Processed fields may normalize missing and own undefined. Retain raw request/outcome evidence separately, reject concrete omitted-channel values and keep caller attestation projections erased rather than typed as producer outputs.
 - Reference DTOs and shape validation belong to schema-language's `types/node.ts`. `src/types.ts` retains the shared aliases to `s.node()` and `s.pinnedNode()`; do not duplicate their validation or import Nodes from the lower-level catalog. Resolution owns Source wrapper validation/error classification and Resolver metadata resolution, exact loading, acquisition caching and failure mapping. Qualify that resolve never acquires Nodes, pins reject mismatched metadata and overlapping load calls share acquisition. Keep their unit tests guarded in `resolution/source.ts` and `resolution/resolver.ts`; test their additions rather than repeating Schema validation matrices.
@@ -21,10 +21,10 @@ Then run applicable root gates. [Parent library guidance](../AGENTS.md) and [pro
 
 ## Module index
 
-- [`src/nodes/node.ts`](src/nodes/node.ts) — Node authoring, phases and guarded in-source tests.
+- [`src/nodes/node.ts`](src/nodes/node.ts) — Node authoring and phases; public lifecycle checks live in [`node.test.ts`](src/nodes/node.test.ts).
 - [`src/nodes/context.ts`](src/nodes/context.ts) — lifecycle contexts and the derived authored RunContext.
 - [`src/nodes/outcomes.ts`](src/nodes/outcomes.ts) — domain outcomes, pauses and lifecycle failures.
-- [`src/nodes/contract.ts`](src/nodes/contract.ts) — NodeContract authoring, reference resolution, description-only request building and guarded in-source tests.
+- [`src/nodes/contract.ts`](src/nodes/contract.ts) — NodeContract authoring, reference resolution and description-only request building; public checks live in [`contract.test.ts`](src/nodes/contract.test.ts).
 - [`src/resolution/source.ts`](src/resolution/source.ts) — Source wrapper and its in-source tests.
 - [`src/resolution/resolver.ts`](src/resolution/resolver.ts) — metadata resolution, exact acquisition/cache and its in-source tests.
 - [`src/types.ts`](src/types.ts) — shared types and reference schemas.

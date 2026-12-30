@@ -48,9 +48,8 @@ if (import.meta.vitest) {
 		}
 	})
 
-	it('accepts a caller-supplied output type without adding runtime validation', async () => {
-		const { s } = await import('../index.js')
-		const typed = s.unknown<{ name: string }>()
+	it('accepts a caller-supplied output type without adding runtime validation', () => {
+		const typed = unknownType.use('unknown')<{ name: string }>()
 		expectTypeOf<SchemaValue<typeof typed>>().toEqualTypeOf<{ name: string }>()
 		expectTypeOf<typeof typed.async>().toEqualTypeOf<false>()
 		const value = { name: 'Ada' }
