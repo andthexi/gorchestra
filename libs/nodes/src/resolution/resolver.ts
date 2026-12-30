@@ -7,7 +7,7 @@ import { SourceWrapper } from './source.js'
 
 export type LoadResult = { status: 'success'; node: Node } | { status: 'failure'; error: ResolutionError }
 export type ResolutionResult =
-	{ status: 'success'; node: Node; reference: PinnedNodeReference } | { status: 'failure'; error: ResolutionError }
+	{ status: 'success'; reference: PinnedNodeReference } | { status: 'failure'; error: ResolutionError }
 
 export class NodeResolver {
 	readonly #sources: Readonly<Record<string, Source>>
@@ -37,6 +37,8 @@ export class NodeResolver {
 			return { status: 'failure', error: { code: 'acquisition', message: selectionResult.error } }
 		if (selectionResult.status === 'not-found')
 			return { status: 'failure', error: { code: 'not-found', target: selectionResult.target } }
+		if ('version' in reference && reference.version !== selectionResult.value.version)
+			return { status: 'failure', error: { code: 'acquisition', message: 'version mismatch' } }
 
 		const pinnedReference: PinnedNodeReference = {
 			source: reference.source,
@@ -45,10 +47,7 @@ export class NodeResolver {
 			version: selectionResult.value.version,
 		}
 
-		const loaded = await this.#loadNode(source, pinnedReference)
-		if (loaded.status === 'failure') return loaded
-
-		return { status: 'success', node: loaded.node, reference: pinnedReference }
+		return { status: 'success', reference: pinnedReference }
 	}
 
 	async load(reference: PinnedNodeReference): Promise<LoadResult> {
@@ -108,7 +107,7 @@ if (import.meta.vitest) {
 	const reference: NodeReference = { source: 'local', package: 'pkg', node: 'entry' }
 	const pin: PinnedNodeReference = { ...reference, version: 'v1' }
 
-	it('selects a free reference, acquires the exact version, and reuses it for pinned loads', async () => {
+	it('resolves free-reference metadata without acquiring code and caches explicit loads', async () => {
 		let effects = 0
 		const node = Node.from({
 			run: () => {
@@ -120,15 +119,40 @@ if (import.meta.vitest) {
 		const resolver = new NodeResolver({ sources: { local: source } })
 		expect(await resolver.resolve({ ...reference, selector: 'release' })).toEqual({
 			status: 'success',
-			node,
 			reference: pin,
 		})
 		expect(source.getVersion).toHaveBeenCalledExactlyOnceWith('pkg', 'release')
-		expect(source.getNode).toHaveBeenCalledExactlyOnceWith('pkg', 'v1', 'entry')
+		expect(source.getNode).not.toHaveBeenCalled()
+		expect(await resolver.load(pin)).toEqual({ status: 'success', node })
 		expect(await resolver.load(pin)).toEqual({ status: 'success', node })
 		expect(source.getVersion).toHaveBeenCalledOnce()
-		expect(source.getNode).toHaveBeenCalledOnce()
+		expect(source.getNode).toHaveBeenCalledExactlyOnceWith('pkg', 'v1', 'entry')
 		expect(effects).toBe(0)
+	})
+
+	it('verifies matching pinned-version metadata without acquiring code', async () => {
+		const source = createSource(Node.from({ run: () => ({ status: 'success' }) }))
+		const resolver = new NodeResolver({ sources: { local: source } })
+		expect(await resolver.resolve(pin)).toEqual({ status: 'success', reference: pin })
+		expect(source.getVersion).toHaveBeenCalledExactlyOnceWith('pkg', 'v1')
+		expect(source.getNode).not.toHaveBeenCalled()
+	})
+
+	it('rejects mismatched pinned versions without acquiring code or caching the rejection', async () => {
+		const source = createSource(Node.from({ run: () => ({ status: 'success' }) }))
+		const resolver = new NodeResolver({ sources: { local: source } })
+		source.getVersion.mockResolvedValue({ status: 'success', value: { version: 'v2', description: '' } })
+		expect(await resolver.resolve(pin)).toEqual({
+			status: 'failure',
+			error: { code: 'acquisition', message: 'version mismatch' },
+		})
+		expect(source.getVersion).toHaveBeenCalledExactlyOnceWith('pkg', 'v1')
+		expect(pin.version).toBe('v1')
+		expect(source.getNode).not.toHaveBeenCalled()
+		source.getVersion.mockResolvedValue({ status: 'success', value: { version: 'v1', description: '' } })
+		expect(await resolver.resolve(pin)).toEqual({ status: 'success', reference: pin })
+		expect(source.getVersion).toHaveBeenCalledTimes(2)
+		expect(source.getNode).not.toHaveBeenCalled()
 	})
 
 	it('loads a pin directly without selecting a version or falling back after absence', async () => {
@@ -186,9 +210,16 @@ if (import.meta.vitest) {
 			status: 'failure',
 			error: { code: 'acquisition', message: 'selection unavailable' },
 		})
+		source.getVersion.mockResolvedValue({ status: 'not-found', target: 'version' })
+		expect(await resolver.resolve(reference)).toEqual({
+			status: 'failure',
+			error: { code: 'not-found', target: 'version' },
+		})
 		source.getVersion.mockResolvedValue({ status: 'success', value: { version: 'v1', description: '' } })
 		source.getNode.mockResolvedValue({ status: 'not-found', target: 'node' })
-		expect(await resolver.resolve(reference)).toEqual({
+		expect(await resolver.resolve(reference)).toEqual({ status: 'success', reference: pin })
+		expect(source.getNode).not.toHaveBeenCalled()
+		expect(await resolver.load(pin)).toEqual({
 			status: 'failure',
 			error: { code: 'not-found', target: 'node' },
 		})
@@ -199,7 +230,7 @@ if (import.meta.vitest) {
 		})
 	})
 
-	it('shares an overlapping exact acquisition across resolve and load calls', async () => {
+	it('shares an overlapping exact acquisition across load calls', async () => {
 		const node = Node.from({ run: () => ({ status: 'success' }) })
 		const source = createSource(node)
 		const entered = Promise.withResolvers<void>()
@@ -209,20 +240,18 @@ if (import.meta.vitest) {
 			return acquisition.promise
 		})
 		const resolver = new NodeResolver({ sources: { local: source } })
-		const first = resolver.resolve(reference)
-		const second = resolver.resolve(reference)
-		await entered.promise
-		const loaded = resolver.load(pin)
+		const pending = Promise.all([resolver.load(pin), resolver.load(pin), resolver.load(pin)])
 		try {
-			expect(source.getNode).toHaveBeenCalledOnce()
+			await entered.promise
+			expect(source.getNode).toHaveBeenCalledExactlyOnceWith('pkg', 'v1', 'entry')
 		} finally {
 			acquisition.resolve({ status: 'success', value: node })
+			await pending
 		}
-		const results = await Promise.all([first, second, loaded])
-		for (const result of results) expect(result).toMatchObject({ status: 'success', node })
+		for (const result of await pending) expect(result).toEqual({ status: 'success', node })
 		expect(await resolver.load(pin)).toEqual({ status: 'success', node })
 		expect(source.getNode).toHaveBeenCalledOnce()
-		expect(source.getVersion).toHaveBeenCalledTimes(2)
+		expect(source.getVersion).not.toHaveBeenCalled()
 	})
 
 	it('clears failed in-flight acquisitions and retries instead of caching failures', async () => {
@@ -283,8 +312,9 @@ if (import.meta.vitest) {
 		if (second.status !== 'success') throw new Error('Expected second selection')
 		expect(first.reference.version).toBe('v1')
 		expect(second.reference.version).toBe('v2')
+		expect(source.getNode).not.toHaveBeenCalled()
 		expect(await resolver.load(first.reference)).toEqual({ status: 'success', node })
 		expect(source.getVersion).toHaveBeenCalledTimes(2)
-		expect(source.getNode).toHaveBeenCalledTimes(2)
+		expect(source.getNode).toHaveBeenCalledExactlyOnceWith('pkg', 'v1', 'entry')
 	})
 }

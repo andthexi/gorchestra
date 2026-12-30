@@ -166,7 +166,7 @@ if (import.meta.vitest) {
 		expect(resolution).not.toHaveBeenCalled()
 	})
 
-	it('returns the resolver pin through an async Schema without checking Node declarations or executing it', async () => {
+	it('returns the resolver pin through an async Schema without acquiring or executing code', async () => {
 		const { Node } = await import('./index.js')
 		let executions = 0
 		const node = Node.from({
@@ -177,10 +177,11 @@ if (import.meta.vitest) {
 				return { status: 'success', value: 42 }
 			},
 		})
+		const getNode = vi.fn<Source['getNode']>(() => Promise.resolve({ status: 'success', value: node }))
 		const resolver = await createResolver({
 			local: {
 				getVersion: () => Promise.resolve({ status: 'success', value: { version: 'v2', description: '' } }),
-				getNode: () => Promise.resolve({ status: 'success', value: node }),
+				getNode,
 			},
 		})
 		const contract = NodeContract.from(resolver, { input: s.string(), output: s.string(), error: s.string() })
@@ -191,6 +192,7 @@ if (import.meta.vitest) {
 		const operation = schema.validateAsync(reference)
 		expect(operation).toBeInstanceOf(Promise)
 		expect(await operation).toEqual({ valid: true, value: { ...pin, version: 'v2' } })
+		expect(getNode).not.toHaveBeenCalled()
 		expect(executions).toBe(0)
 	})
 

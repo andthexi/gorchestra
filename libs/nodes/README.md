@@ -15,6 +15,12 @@ The public import surface is `@gorchestra/nodes`. Consumers use the concrete [sc
 
 NodeContract supplies reference-Schema, description restoration and synchronous request-building APIs. Node supplies the five stateless lifecycle methods below. Engine coordination/persistence, committed child-result retrieval and Sequence/Bindings remain separate work.
 
+## Resolution and loading
+
+`NodeResolver.resolve()` validates a free or pinned reference and checks Source version metadata. Free references supply their selector; pins supply their exact version and reject a different returned version as an acquisition failure. Success returns only the pinned reference, without acquiring or caching executable code.
+
+`NodeResolver.load()` acquires the named Node at an exact pin without version selection. Successful acquisitions are cached by Source, Package, version and Node name; identical in-flight loads share acquisition. NodeContract's reference Schema uses resolution, so its preflight establishes version metadata, not Node existence or successful acquisition. Those checks remain at loading; declaration compatibility is not checked by either operation.
+
 ## Lifecycle contexts
 
 The lifecycle is **admit → prepare → execute → fulfill → attest**. Every method returns a Promise. The host invokes the next method only after the preceding method returns a non-failure result; Node does not advance the lifecycle itself. Success, domain error and pause are domain outcomes, not lifecycle failures. A fulfilled pause suspends and does not enter terminal attestation.

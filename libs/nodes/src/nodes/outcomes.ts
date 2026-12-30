@@ -44,7 +44,7 @@ export const failureErrorSchema = s.discriminate('code', {
 		node: nodeReferenceOrPinnedSchema,
 		cause: resolutionErrorSchema,
 	}),
-	interrupted: s.object({ code: s.is('interruped') }),
+	interrupted: s.object({ code: s.is('interrupted') }),
 })
 
 export type FailureError = SchemaValue<typeof failureErrorSchema>

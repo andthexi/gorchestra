@@ -9,6 +9,7 @@ export type NodeReference = {
 	package: string
 	node: string
 	selector?: string | undefined
+	version?: never
 }
 const nodeReferenceSchema: SyncSchema<NodeReference> = s.object({
 	source: nonblankStringSchema,
@@ -22,6 +23,7 @@ export type PinnedNodeReference = {
 	package: string
 	node: string
 	version: string
+	selector?: never
 }
 
 export const pinnedNodeReferenceSchema: SyncSchema<PinnedNodeReference> = s.object({

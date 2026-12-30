@@ -9,4 +9,4 @@
 
 ## Local work
 
-Read [context](CONTEXT.md) and affected [ADRs](adr/) before changing Nodes language. Use admit → prepare → execute → fulfill → attest; distinguish successful domain outcomes from lifecycle failures and raw evidence from normalized projections. Keep Node-owned validation distinct from host coordination, provider selection and Schema semantics. Parent [documentation guidance](../AGENTS.md) owns shared documentation/ADR rules.
+Read [context](CONTEXT.md) and affected [ADRs](adr/) before changing Nodes language. Use admit → prepare → execute → fulfill → attest; distinguish successful domain outcomes from lifecycle failures and raw evidence from normalized projections. Keep Node-owned validation distinct from host coordination, provider selection and Schema semantics. Reference preflight resolves version metadata without acquiring code; exact loading establishes Node existence/acquisition separately. Parent [documentation guidance](../AGENTS.md) owns shared documentation/ADR rules.
